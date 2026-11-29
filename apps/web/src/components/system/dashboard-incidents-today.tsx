@@ -11,6 +11,7 @@ import { TableListFooter } from "./table-list-footer.js";
 import { inventoryTitle } from "../../lib/inventory-title.js";
 import { BoundedTableTitle } from "./bounded-table-title.js";
 import { TableRefreshButton } from "./table-refresh-button.js";
+import { TableTimestampCell, tableTimestampHeadClassName } from "./table-timestamp-cell.js";
 import { Badge } from "../ui/badge.js";
 import { Button } from "../ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.js";
@@ -30,8 +31,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 export function DashboardIncidentsToday({
   pageSize,
   setPageSize,
+  projectName,
+  clearFilter,
   pagination
 }: {
+  projectName?: string | undefined;
+  clearFilter?: () => void;
   pageSize: number;
   setPageSize: (size: number) => void;
   pagination: ReturnType<typeof useCursorPagination<IncidentRecord>>;
@@ -50,28 +55,29 @@ export function DashboardIncidentsToday({
   } = pagination;
 
   return (
-    <Card id="dashboard-incidents-today" className="min-w-0">
-      <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex w-full items-center justify-between gap-3 sm:w-auto">
-          <div className="space-y-1.5">
-            <CardTitle>{inventoryTitle("Incidents today", totalCount)}</CardTitle>
-            <CardDescription>
-              Incidents opened or regressed today across this workspace.
-            </CardDescription>
-          </div>
-          <TableRefreshButton
-            isLoading={isLoading}
-            onRefresh={refreshPage}
-            mobileIconOnly
-            className="shrink-0 sm:hidden"
-          />
+    <Card
+      id="dashboard-incidents-today"
+      tabIndex={-1}
+      className="min-w-0 gap-3 focus-visible:ring-2 focus-visible:ring-ring sm:gap-4"
+    >
+      <CardHeader className="flex items-start justify-between gap-3 sm:items-center sm:gap-4">
+        <div className="min-w-0 space-y-1.5">
+          <CardTitle>{inventoryTitle("Incidents today", totalCount)}</CardTitle>
+          <CardDescription>
+            {projectName ? (
+              <>
+                Opened or regressed in {projectName}.{" "}
+                <Button type="button" size="sm" variant="link" onClick={clearFilter}>
+                  Clear project filter
+                </Button>
+              </>
+            ) : (
+              "Incidents opened or regressed today across this workspace."
+            )}
+          </CardDescription>
         </div>
-        <div className="flex items-center gap-2">
-          <TableRefreshButton
-            isLoading={isLoading}
-            onRefresh={refreshPage}
-            className="hidden sm:inline-flex"
-          />
+        <div className="flex shrink-0 items-center gap-2">
+          <TableRefreshButton isLoading={isLoading} onRefresh={refreshPage} mobileIconOnly />
           <Button asChild variant="outline" size="sm" className="hidden sm:inline-flex">
             <Link to="/incidents">Open incidents</Link>
           </Button>
@@ -117,7 +123,7 @@ export function DashboardIncidentsToday({
                     <TableHead>Severity</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="whitespace-nowrap">Occurrences</TableHead>
-                    <TableHead className="text-right whitespace-nowrap">Last seen</TableHead>
+                    <TableHead className={tableTimestampHeadClassName}>Last seen</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -204,12 +210,7 @@ function DashboardIncidentRow(input: {
       <TableCell className="whitespace-nowrap">
         {incident.occurrence_count.toLocaleString()}
       </TableCell>
-      <TableCell className="pr-3 text-right text-sm text-muted-foreground whitespace-nowrap">
-        {new Date(incident.last_seen_at).toLocaleString(undefined, {
-          dateStyle: "medium",
-          timeStyle: "short"
-        })}
-      </TableCell>
+      <TableTimestampCell value={incident.last_seen_at} />
     </TableRow>
   );
 }

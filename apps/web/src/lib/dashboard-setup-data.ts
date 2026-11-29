@@ -67,6 +67,7 @@ export async function loadDashboardSetupFacts(
         project.shared_access_suspended !== true
     );
     facts.project = currentProjects.length > 0;
+    facts.notificationProjectId = currentProjects.length === 1 ? currentProjects[0]!.project_id : null;
     const analyticsProjects = currentProjects.filter((project) => {
       const role = getProjectEffectiveRole(project);
       return (

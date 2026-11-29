@@ -55,6 +55,7 @@ export interface AnalyticsSummaryCommandInput {
   utmCampaign?: string | undefined;
   customDimensions?: Record<string, string> | undefined;
   limit?: number | undefined;
+  includeSeries?: boolean | undefined;
   json?: boolean | undefined;
 }
 
@@ -170,7 +171,16 @@ function formatSummary(response: AnalyticsUsageSummaryResponse): string {
     `conversions: ${response.summary.conversions}`,
     formatTopSegments("top_device_types", response.breakdowns.device_types),
     formatTopSegments("top_browsers", response.breakdowns.browsers),
-    formatTopSegments("top_referrers", response.breakdowns.referrers)
+    formatTopSegments("top_referrers", response.breakdowns.referrers),
+    ...(response.series
+      ? [
+          `bucket_seconds: ${response.series.bucket_seconds}`,
+          ...response.series.points.map(
+            (point) =>
+              `${point.starts_at}: ${point.sessions ?? "—"} sessions, ${point.pageviews ?? "—"} pageviews, ${point.active_visitors ?? "—"} active visitors, ${point.conversions ?? "—"} conversions`
+          )
+        ]
+      : [])
   ].join("\n");
 }
 
@@ -181,7 +191,10 @@ export async function getAnalyticsSummaryCommand(
   }
 ): Promise<CliCommandResult> {
   try {
-    const response = await api.getUsageSummary(toAnalyticsMetricQueryInput(input));
+    const response = await api.getUsageSummary({
+      ...toAnalyticsMetricQueryInput(input),
+      ...(input.includeSeries ? { includeSeries: true } : {})
+    });
 
     return {
       exitCode: 0,
@@ -639,6 +652,7 @@ export async function getAnalyticsSummaryWithAuthCommand(
           utmCampaign: input.utmCampaign,
           customDimensions: input.customDimensions,
           limit: input.limit,
+          includeSeries: input.includeSeries,
           json: input.json
         },
         api

@@ -71,6 +71,16 @@ describe("worker runtime", () => {
     expect(env.WORKER_START_PAUSED).toBe("0");
   });
 
+  it("enables the production hosted references and respects self-host and explicit overrides", () => {
+    const production = { NODE_ENV: "production", ANALYTICS_HASH_SECRET: "test-analytics-secret" };
+    const references = (env: Record<string, string>) => parseWorkerEnv(env).AVAILABILITY_EGRESS_REFERENCE_URLS;
+    expect(references(production)).toEqual(["https://dns.google/", "https://cloudflare-dns.com/"]);
+    expect(references({ ...production, SELFHOST_MODE: "true" })).toEqual([]);
+    expect(references({ ...production, AVAILABILITY_EGRESS_REFERENCE_URLS: "" })).toEqual([]);
+    expect(references({ ...production, AVAILABILITY_EGRESS_REFERENCE_URLS: "https://a.example/,https://b.example/" }))
+      .toEqual(["https://a.example/", "https://b.example/"]);
+  });
+
   it.each(["0", "1"])("preserves worker startup pause setting %s", (value) => {
     const env = parseWorkerEnv({
       WORKER_START_PAUSED: value,

@@ -123,6 +123,42 @@ export function projectsOperations(): OperationSpec[] {
     },
 
     {
+      method: "post",
+      path: "/v1/projects/{id}/invites/{inviteId}/resend",
+      operationId: "resendProjectInvite",
+      summary: "Replace the link for a pending project invite and resend it",
+      tags: ["Projects"],
+      security: anyMemberAuth,
+      params: ProjectInviteParamsSchema,
+      responses: {
+        "200": {
+          description: "The email provider accepted the rotated invitation.",
+          schema: inviteResponse
+        },
+        "400": { description: "Invalid invitation ID.", schema: apiError },
+        "401": { description: "Authentication is invalid.", schema: apiError },
+        "403": {
+          description: "Administration, verified email and an eligible plan are required.",
+          schema: apiError
+        },
+        "404": { description: "The invitation is missing or no longer pending.", schema: apiError },
+        "409": {
+          description: "The recipient already has access or there is no seat available.",
+          schema: apiError
+        },
+        "429": {
+          description: "An invitation send limit applies. Observe Retry-After.",
+          schema: apiError
+        },
+        "503": {
+          description:
+            "Email is unavailable or the provider rejected or did not confirm delivery. If rotated, the response includes the saved invitation.",
+          schema: apiError
+        }
+      }
+    },
+
+    {
       method: "delete",
       path: "/v1/projects/{id}/invites/{inviteId}",
       operationId: "cancelProjectInvite",

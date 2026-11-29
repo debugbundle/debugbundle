@@ -14,7 +14,7 @@ import {
   type ReportContentInput
 } from "./report-published-run.js";
 import { createReportContentStore } from "./report-content-store.js";
-import { createPostgresBillingStore } from "./billing-store.js";
+import { readAlertAdmission } from "./alert-delivery-admission.js";
 import {
   lockReportEmailClaim,
   requireReportEmailRecipient,
@@ -83,17 +83,10 @@ export function createReportEmailStore(
         ]);
         let attemptId: string | null = null;
         if (reserve) {
-          const now = (await tx.query<{ now: Date }>("SELECT clock_timestamp() AS now", []))
-            .rows[0]!.now;
-          const summary = await createPostgresBillingStore(tx).getBillingSummaryForOrganization({
-            organization_id: z.uuid().parse(delivery["organization_id"]),
-            now: now.toISOString()
-          });
-          if (
-            !summary ||
-            summary.allowances.monthly_alert_deliveries.used >=
-              summary.allowances.monthly_alert_deliveries.limit
-          )
+          const { allowance } = await readAlertAdmission(
+            tx, z.uuid().parse(delivery["organization_id"])
+          );
+          if (allowance.used >= allowance.limit)
             throw new ReportEmailSuppressed("notification_allowance_exhausted");
           // This is the last lease/deadline check before committing the send intent.
           await createWorkerJobStore(tx).lock(claim);
@@ -114,8 +107,8 @@ export function createReportEmailStore(
             [
               delivery["id"],
               attemptId,
-              summary.usage_window.starts_at,
-              summary.usage_window.ends_at
+              allowance.starts_at,
+              allowance.ends_at
             ]
           );
         }

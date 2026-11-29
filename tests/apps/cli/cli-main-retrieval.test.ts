@@ -1,8 +1,47 @@
+import * as nodeHttp from "../../../packages/node-http/src/index.js";
+import * as authState from "../../../apps/cli/src/auth-state.js";
 import { describe, expect, it, vi } from "vitest";
 
 import { runCli } from "../../../apps/cli/src/main.js";
 
 describe("cli main retrieval routing", () => {
+  it("reads incident trends through the member API with the selected time zone", async () => {
+    const auth = vi
+      .spyOn(authState, "readCliAuthState")
+      .mockResolvedValue({ bearer_token: "synthetic", base_url: "https://demo.example.test" });
+    const summary = {
+      today: 0,
+      projects: [],
+      days: [],
+      week: null,
+      month: null,
+      month_allowed: false
+    };
+    const fetch = vi
+      .spyOn(nodeHttp, "nodeFetch")
+      .mockResolvedValue(new Response(JSON.stringify(summary)));
+    try {
+      const result = await runCli([
+        "incidents",
+        "trends",
+        "--timezone",
+        "Europe/Ljubljana",
+        "--json"
+      ]);
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.output)).toEqual(summary);
+      expect(fetch).toHaveBeenCalledWith(
+        "https://demo.example.test/v1/incidents/trends?timezone=Europe%2FLjubljana",
+        expect.objectContaining({
+          headers: expect.objectContaining({ authorization: "Bearer synthetic" })
+        })
+      );
+    } finally {
+      auth.mockRestore();
+      fetch.mockRestore();
+    }
+  });
+
   it("routes incidents filters into the stored-auth incidents command", async () => {
     const listIncidentsCommand = vi.fn().mockResolvedValue({
       exitCode: 0,

@@ -13,6 +13,7 @@ import {
 import type {
   AnalyticsFlowDefinition,
   AnalyticsSavedFunnel,
+  AnalyticsUsageSeries,
   AnalyticsBundleV1
 } from "../../packages/shared-types/src/index.js";
 import type { createDevMockFixtures, MockRecord } from "./fixtures.js";
@@ -21,6 +22,36 @@ import type { MockResponse } from "./api.js";
 const reply = (body: unknown, status = 200): MockResponse => ({ status, body });
 const missing = (): MockResponse => reply({ error: "mock_record_not_found" }, 404);
 const invalid = (): MockResponse => reply({ error: "invalid_mock_payload" }, 400);
+const MAX_USAGE_POINTS = 90;
+
+export function mockUsageSeries(range: {
+  from: string;
+  to: string;
+  granularity: "hour" | "day";
+}): AnalyticsUsageSeries {
+  const from = Date.parse(range.from);
+  const to = Date.parse(range.to);
+  const nativeWidth = range.granularity === "hour" ? 3_600_000 : 86_400_000;
+  const width =
+    nativeWidth * Math.max(1, Math.ceil((to - from) / (nativeWidth * (MAX_USAGE_POINTS - 1))));
+  const firstBucket = Math.ceil(from / nativeWidth) * nativeWidth;
+  const points: AnalyticsUsageSeries["points"] = [];
+  for (
+    let start = Math.floor(firstBucket / width) * width;
+    firstBucket < to && start < to;
+    start += width
+  ) {
+    const index = Math.floor(start / width);
+    points.push({
+      starts_at: new Date(start).toISOString(),
+      sessions: 30 + ((13 * index) % 57),
+      active_visitors: 20 + ((11 * index) % 38),
+      pageviews: 100 + ((43 * index) % 171),
+      conversions: 3 + ((7 * index) % 14)
+    });
+  }
+  return { bucket_seconds: width / 1000, points };
+}
 
 /** Synthetic artifact identifiers remain distinct from fixture-owned project identifiers. */
 export function mockProjectUuid(index: number): string {

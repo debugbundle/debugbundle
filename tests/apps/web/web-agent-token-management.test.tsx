@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -55,7 +56,7 @@ it("lists and confirms revocation using project-scoped management routes", async
   const fetchMock = mockTokens();
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/tokens"]} />);
-  await user.click(await screen.findByRole("button", { name: "Revoke agent credential" }));
+  await selectRowAction(user, /^Actions for credential /, "Revoke");
   expect(screen.getByRole("alertdialog")).toHaveTextContent(token.label);
   expect(fetchMock.mock.calls.some(([input]) => requestUrl(input).endsWith("/revoke"))).toBe(false);
   await user.click(

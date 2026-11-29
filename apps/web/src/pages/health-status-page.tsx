@@ -185,6 +185,14 @@ function ProjectStatusRow({
     key: project.project.project_id,
     name: project.project.name,
     current_state: project.current_state,
+    maintenance_active: project.checks.some(({ check }) => check.maintenance_active)
+      ? (true as const)
+      : undefined,
+    maintenance_verification_pending: project.checks.some(
+      ({ check }) => check.maintenance_verification_pending
+    )
+      ? (true as const)
+      : undefined,
     uptime_percentage: project.uptime_percentage,
     last_verified_at: null,
     days: project.days,
@@ -192,6 +200,10 @@ function ProjectStatusRow({
       key: c.check.check_id,
       name: c.check.name,
       current_state: mapCheckStatusToDayState(c.check.status),
+      maintenance_active: c.check.maintenance_active ? (true as const) : undefined,
+      maintenance_verification_pending: c.check.maintenance_verification_pending
+        ? (true as const)
+        : undefined,
       uptime_percentage: c.uptime_percentage,
       last_verified_at: null,
       days: c.days
@@ -238,7 +250,8 @@ async function loadHealthStatusProjects(
       .filter((project) => !isSharedProjectAccessSuspended(project))
       .map(async (project): Promise<ProjectHealthStatusInput> => {
         const { checks } = await listProjectAvailabilityChecks(project.project_id, 100, {
-          refresh
+          refresh,
+          includeMaintenance: true
         });
         const rollupEntries = await Promise.all(
           checks.map(async (check) => {
@@ -246,7 +259,7 @@ async function loadHealthStatusProjects(
               project.project_id,
               check.check_id,
               STATUS_HISTORY_DAYS,
-              { refresh }
+              { refresh, includeMaintenance: true }
             );
             return [check.check_id, rollups] as const;
           })

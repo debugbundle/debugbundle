@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { openRowMenu, selectRowAction } from "./web-table-menu-helpers.js";
 import { parseRequestBody } from "./helpers/request-body.js";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { useState } from "react";
@@ -64,7 +65,7 @@ it("round-trips disabled subscriptions and false/empty filters in the shared edi
   const { fetchMock, webhook } = mockWebhook();
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
-  await user.click(await screen.findByRole("button", { name: /^edit webhook$/i }));
+  await selectRowAction(user, /^Actions for webhook /, "Edit webhook");
   expect(screen.getByRole("switch", { name: /^enabled$/i })).not.toBeChecked();
   await user.click(screen.getByRole("button", { name: /^save webhook$/i }));
   await waitFor(() =>
@@ -81,6 +82,8 @@ it("uses complete test-event selection and retries disabled deliveries through s
   const { fetchMock } = mockWebhook("owner", "usr_123", true);
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
+  expect(screen.queryByLabelText(/^test event$/i)).toBeNull();
+  await selectRowAction(user, /^Actions for webhook /, "Send test webhook");
   const trigger = await screen.findByLabelText(/^test event$/i);
   trigger.focus();
   fireEvent.keyDown(trigger, { key: "ArrowDown", code: "ArrowDown" });
@@ -95,7 +98,7 @@ it("uses complete test-event selection and retries disabled deliveries through s
       )
     ).toBe(true)
   );
-  await user.click(await screen.findByRole("button", { name: "Retry delivery" }));
+  await selectRowAction(user, /^Actions for delivery /, "Retry delivery");
   await waitFor(() =>
     expect(
       fetchMock.mock.calls.some(
@@ -110,7 +113,7 @@ it("requires named deletion confirmation and hides another member's management a
   const { fetchMock, webhook } = mockWebhook();
   const user = userEvent.setup();
   const view = render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
-  await user.click(await screen.findByRole("button", { name: /^delete webhook$/i }));
+  await selectRowAction(user, /^Actions for webhook /, "Delete webhook");
   expect(screen.getByRole("alertdialog")).toHaveTextContent(webhook.url);
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
   await user.click(screen.getByRole("button", { name: /^delete endpoint$/i }));
@@ -122,9 +125,10 @@ it("requires named deletion confirmation and hides another member's management a
   mockWebhook("member", "usr_other");
   render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
   await screen.findByText(webhook.url);
-  expect(screen.queryByRole("button", { name: /^edit webhook$/i })).toBeNull();
-  expect(screen.queryByRole("button", { name: /^delete webhook$/i })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Retry delivery" })).toBeNull();
+  const menu = within(await openRowMenu(user, /^Actions for webhook /));
+  expect(menu.queryByRole("menuitem", { name: "Edit webhook" })).toBeNull();
+  expect(menu.queryByRole("menuitem", { name: "Delete webhook" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Actions for delivery / })).toBeNull();
 });
 
 it("discards a pending creation response after leaving the page, including its secret and success toast", async () => {
@@ -147,7 +151,7 @@ it("discards a pending creation response after leaving the page, including its s
   firstView.unmount();
   resetBrowserSessionClientState();
   render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
-  await screen.findByRole("button", { name: "Send test webhook" });
+  await screen.findByRole("button", { name: /^Actions for webhook / });
   await act(async () => {
     finish(jsonResponse(201, { webhook: { ...webhook, signing_secret: "delayed-secret" } }));
   });
@@ -158,7 +162,11 @@ it("discards a pending creation response after leaving the page, including its s
 it("requires enabling an endpoint before retrying its disabled deliveries", async () => {
   mockWebhook();
   render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
-  expect(await screen.findByRole("button", { name: "Retry delivery" })).toBeDisabled();
+  expect(
+    within(await openRowMenu(userEvent.setup(), /^Actions for delivery /)).getByRole("menuitem", {
+      name: "Retry delivery"
+    })
+  ).toHaveAttribute("aria-disabled", "true");
 });
 it("does not reveal a pending secret in a different project context", async () => {
   const { fetchMock, webhook } = mockWebhook();

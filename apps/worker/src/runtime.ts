@@ -1,3 +1,8 @@
+import { createPostgresRawIngestionAdmissionStore } from "../../../packages/storage/src/raw-ingestion-admission.js";
+import { expireUnfinishedAnalyticsIngestionClaims } from "../../../packages/storage/src/analytics-ingestion-admission.js";
+import { reconcileRawIngestionAdmissions } from "../../../packages/storage/src/raw-ingestion-reconciliation.js";
+import { fenceObjectNamespaceWrites } from "../../../packages/storage/src/object-namespace-writer.js";
+import { createObjectNamespaceCleanup } from "../../../packages/storage/src/object-namespace-cleanup.js";
 import { createReferralProcessingLane } from "./referral-processing-lane.js";
 import { createSmartReportProcessor } from "./smart-report-runtime.js";
 import { createBillingContactProcessor } from "./billing-contact-processor.js";
@@ -78,6 +83,7 @@ import {
   type AnalyticsOpportunityEvaluationQueue
 } from "./analytics-opportunity-evaluation.js";
 import { processAvailabilityCheckBatch } from "./availability-checks.js";
+import { createAvailabilityNetworkVerifier } from "../../../packages/storage/src/availability-network-verification.js";
 import { processNextDeliverOperationalEmailJob } from "./operational-email-processor.js";
 import { createCreatorEmailProcessor } from "./creator-email-processor.js";
 import {
@@ -250,6 +256,7 @@ export async function runWorkerFromEnv(
   const queue = createDurableWorkerQueue(queryable, redisQueue);
   const deliveryQueue = createDurableWorkerQueue(queryable, redisQueue, false);
   const durableJobs = createWorkerJobStore(queryable);
+  const rawAdmission = createPostgresRawIngestionAdmissionStore(queryable);
   // Background availability producers must not inherit an unrelated lane's active job identity.
   const producerQueue = {
     ...redisQueue,
@@ -258,13 +265,18 @@ export async function runWorkerFromEnv(
     }) as typeof redisQueue.enqueue
   };
 
-  const objectStore = createS3ObjectStoreClient({
+  const objectStore = fenceObjectNamespaceWrites(queryable, createS3ObjectStoreClient({
     endpoint: env.S3_ENDPOINT,
     region: env.S3_REGION,
     bucket: env.S3_BUCKET,
     accessKeyId: env.AWS_ACCESS_KEY_ID,
     secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
     forcePathStyle: true
+  }));
+  const cleanupObjectNamespace = createObjectNamespaceCleanup({
+    db: queryable,
+    objects: objectStore,
+    onFailure: (summary) => logger.warn(summary, "object_namespace_cleanup_failed")
   });
 
   const incidentStore = createPostgresMetadataStore(queryable);
@@ -292,7 +304,9 @@ export async function runWorkerFromEnv(
   const alertDeliveryStore = createPostgresAlertDeliveryStore(queryable);
   const operationalEmailDeliveryStore = createPostgresOperationalEmailDeliveryStore(queryable);
   const slackDestinationStore = createPostgresSlackDestinationStore(queryable);
-  const webhookDeliveryStore = createPostgresWebhookDeliveryStore(queryable);
+  const webhookDeliveryStore = createPostgresWebhookDeliveryStore(queryable, {
+    enforceMonthlyAllowance: env.WEBHOOK_MONTHLY_ATOMIC_ADMISSION_ENABLED === "true"
+  });
   const githubStore = createPostgresGitHubStore(queryable);
   const incidentLifecycle = createIncidentLifecycleService({
     incidentStore,
@@ -441,6 +455,7 @@ export async function runWorkerFromEnv(
     lifecycleWebhookPublisher,
     githubDispatchPublisher,
     improvementWorker: {
+      atomicMonthlyBundleAdmission: env.BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED === "true",
       improvementOpportunityStore,
       billingStore,
       webhookDeliveryStore,
@@ -475,6 +490,7 @@ export async function runWorkerFromEnv(
       availability_check_loop_interval_ms: env.AVAILABILITY_CHECK_LOOP_INTERVAL_MS,
       availability_check_claim_batch_size: env.AVAILABILITY_CHECK_CLAIM_BATCH_SIZE,
       availability_check_concurrency: env.AVAILABILITY_CHECK_CONCURRENCY,
+      availability_network_verification_enabled: env.AVAILABILITY_EGRESS_REFERENCE_URLS.length === 2,
       analytics_opportunity_evaluation_interval_ms:
         env.ANALYTICS_OPPORTUNITY_EVALUATION_INTERVAL_MS,
       run_once: env.WORKER_RUN_ONCE === "1"
@@ -491,6 +507,7 @@ export async function runWorkerFromEnv(
     return result;
   };
 
+  const verifyNetworkResult = createAvailabilityNetworkVerifier(env.AVAILABILITY_EGRESS_REFERENCE_URLS);
   let lastAvailabilityRetentionPurgeAt = 0;
   const processAvailabilityBatch = async (): Promise<{ processed: boolean; reason?: string }> => {
     const now = Date.now();
@@ -501,6 +518,7 @@ export async function runWorkerFromEnv(
 
     return await processAvailabilityCheckBatch({
       availabilityCheckStore,
+      verifyNetworkResult,
       incidentStore,
       incidentLifecycle,
       queue: producerQueue,
@@ -539,6 +557,7 @@ export async function runWorkerFromEnv(
     await runDeliveryProcessStep("sync-billing-contact", () => syncBillingContact(queue));
     await runDeliveryProcessStep("evaluate-alerts", async () =>
       processNextEvaluateAlertsJob({
+        atomicMonthlyAlertAdmission: env.ALERT_MONTHLY_ATOMIC_ADMISSION_ENABLED === "true",
         queue,
         alertStore: alertDeliveryStore,
         alertTransport,
@@ -704,6 +723,8 @@ export async function runWorkerFromEnv(
 
     await runDeliveryProcessStep("publish-incident-lifecycle", deliveryProcessing.publishLifecycle);
     await runDeliveryProcessStep("delete-retained-object", deliveryProcessing.deleteRetainedObject);
+    if (env.OBJECT_NAMESPACE_CLEANUP_ENABLED === "true")
+      await runDeliveryProcessStep("delete-object-namespace", cleanupObjectNamespace);
     return { processed };
   }
 
@@ -832,6 +853,7 @@ export async function runWorkerFromEnv(
           queue,
           logger,
           env: envInput,
+          atomicMonthlyBundleAdmission: env.BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED === "true",
           incidentStore,
           objectStore,
           billingStore,
@@ -847,6 +869,7 @@ export async function runWorkerFromEnv(
           logger,
           dependencies: {
             projectJobAuthorization,
+            atomicMonthlyBundleAdmission: env.BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED === "true",
             improvementOpportunityStore,
             billingStore,
             webhookDeliveryStore,
@@ -909,6 +932,12 @@ export async function runWorkerFromEnv(
         await runWorkerStep(logger, "worker-job-maintenance", async () => {
           // Drain full retention batches promptly without an unbounded cleanup loop or log flood.
           jobMaintenanceIntervalMs = (await durableJobs.maintain()) ? 1000 : 60_000;
+          const admissionMaintenance = await Promise.allSettled([
+            reconcileRawIngestionAdmissions(rawAdmission, objectStore),
+            expireUnfinishedAnalyticsIngestionClaims(queryable)
+          ]);
+          if (admissionMaintenance.some((result) => result.status === "rejected"))
+            throw new Error("ingestion_admission_maintenance_retry");
           if (Date.now() - lastJobSummaryAt >= 60_000) {
             lastJobSummaryAt = Date.now();
             const summary = await durableJobs.summary();

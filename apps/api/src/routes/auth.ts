@@ -1,3 +1,4 @@
+import { withBrowserInternalAccess } from "../browser-internal-access.js";
 import { registerSessionRenewalRoute } from "./auth-session-renewal.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
@@ -923,12 +924,13 @@ export function registerAuthRoutes(app: FastifyInstance, dependencies: ApiDepend
       );
     }
 
-    return reply.status(200).send({
-      ...buildSessionResponse(sessionToken, {
-        ...session,
-        organization_plan: plan.organization_plan
-      })
+    const response = buildSessionResponse(sessionToken, {
+      ...session,
+      organization_plan: plan.organization_plan
     });
+    return reply
+      .status(200)
+      .send(withBrowserInternalAccess(response, request, session, dependencies));
   });
 
   app.post("/v1/auth/logout", async (request, reply) => {

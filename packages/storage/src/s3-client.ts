@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   DeleteObjectsCommand,
+  GetBucketVersioningCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -35,7 +36,10 @@ function toNodeBuffer(body: unknown): Promise<Buffer> {
 
 export function createS3ObjectStoreClient(
   input: CreateS3ObjectStoreClientInput
-): ObjectStoreClient & ObjectStoreReader & ObjectStorePrefixDeleter {
+): ObjectStoreClient &
+  ObjectStoreReader &
+  ObjectStorePrefixDeleter &
+  Required<Pick<ObjectStorePrefixDeleter, "deletePrefixPage">> {
   const s3 = new S3Client({
     endpoint: input.endpoint,
     region: input.region,
@@ -45,6 +49,18 @@ export function createS3ObjectStoreClient(
       secretAccessKey: input.secretAccessKey
     }
   });
+
+  let unversionedVerifiedUntil = 0;
+  async function deleteKeys(keys: string[], signal?: AbortSignal): Promise<void> {
+    const result = await s3.send(
+      new DeleteObjectsCommand({
+        Bucket: input.bucket,
+        Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true }
+      }),
+      signal === undefined ? undefined : { abortSignal: signal }
+    );
+    if ((result?.Errors?.length ?? 0) > 0) throw new Error("s3_batch_delete_incomplete");
+  }
 
   return {
     async putObject(request: ObjectStorePutInput): Promise<void> {
@@ -113,21 +129,37 @@ export function createS3ObjectStoreClient(
           .map((obj) => obj.Key)
           .filter((key): key is string => key !== undefined);
 
-        if (keys.length > 0) {
-          await s3.send(
-            new DeleteObjectsCommand({
-              Bucket: input.bucket,
-              Delete: {
-                Objects: keys.map((key) => ({ Key: key })),
-                Quiet: true
-              }
-            })
-          );
-        }
+        if (keys.length > 0) await deleteKeys(keys);
 
         continuationToken =
           listResult.IsTruncated === true ? listResult.NextContinuationToken : undefined;
       } while (continuationToken !== undefined);
+    },
+
+    async deletePrefixPage(prefix): Promise<boolean> {
+      const signal = AbortSignal.timeout(10_000);
+      if (performance.now() >= unversionedVerifiedUntil) {
+        const versioning = await s3.send(new GetBucketVersioningCommand({ Bucket: input.bucket }), {
+          abortSignal: signal
+        });
+        if (versioning.Status !== undefined) throw new Error("s3_versioned_cleanup_unavailable");
+        unversionedVerifiedUntil = performance.now() + 300_000;
+      }
+      const page = await s3.send(
+        new ListObjectsV2Command({ Bucket: input.bucket, Prefix: prefix, MaxKeys: 250 }),
+        { abortSignal: signal }
+      );
+      const keys = (page.Contents ?? []).map(({ Key }) => {
+        if (Key === undefined || !Key.startsWith(prefix))
+          throw new Error("s3_invalid_prefix_listing");
+        return Key;
+      });
+      if (keys.length === 0) {
+        if (page.IsTruncated) throw new Error("s3_incomplete_prefix_listing");
+        return true;
+      }
+      await deleteKeys(keys, signal);
+      return false;
     },
 
     async getObject(request: ObjectStoreReadInput): Promise<Buffer> {

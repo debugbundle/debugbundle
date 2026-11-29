@@ -1,4 +1,5 @@
 import { offerOperations } from "./openapi-offers.js";
+import { availabilityMaintenanceOperations } from "./openapi-availability-maintenance.js";
 import { notificationPreferencesOperations } from "./openapi-notification-preferences.js";
 import { organizationOperations } from "./openapi-organizations.js";
 import { referralOperations } from "./openapi-referrals.js";
@@ -84,6 +85,7 @@ export function buildPublicOpenApiSpec(): Record<string, unknown> {
     ...projectServicesOperations(),
     ...projectMergeOperations(),
     ...configurationOperations(),
+    ...availabilityMaintenanceOperations(),
     ...notificationsOperations(),
     ...captureOperations(),
     ...publicStatusOperations(),
@@ -176,6 +178,13 @@ export function buildPublicOpenApiSpec(): Record<string, unknown> {
           name: "X-DebugBundle-Operator-Authorization",
           description:
             "Bearer <temporary proof> issued only by an allowlisted verified email-code browser session. Must accompany the exact unrestricted member token. Expires after 15 minutes; no automatic refresh, Analytics or payout authority."
+        },
+        availabilityMaintenanceAuthorization: {
+          type: "apiKey",
+          in: "header",
+          name: "X-DebugBundle-Operator-Authorization",
+          description:
+            "Bearer <maintenance proof> issued by an allowlisted verified email-code browser session. Must accompany the bound unrestricted member token. Read and manage actions are scoped and expire after 15 minutes."
         },
         memberBearerToken: {
           type: "http",

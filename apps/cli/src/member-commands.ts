@@ -19,7 +19,7 @@ export class MemberApiError extends Error {
   public readonly status: number;
   public readonly code: string;
 
-  public constructor(status: number, code: string) {
+  public constructor(status: number, code: string, readonly retryAfterSeconds?: number) {
     super(`member_api_error: ${status}:${code}`);
     this.name = "MemberApiError";
     this.status = status;
@@ -29,7 +29,12 @@ export class MemberApiError extends Error {
 
 function toApiError(status: number, body: unknown): MemberApiError {
   if (typeof body === "object" && body !== null && "error" in body && typeof body.error === "string") {
-    return new MemberApiError(status, body.error);
+    const retry = "retry_after_seconds" in body ? body.retry_after_seconds : undefined;
+    return new MemberApiError(
+      status,
+      body.error,
+      typeof retry === "number" && Number.isSafeInteger(retry) && retry > 0 ? retry : undefined
+    );
   }
 
   return new MemberApiError(status, "unknown_error");
@@ -50,6 +55,12 @@ interface InviteLike {
   expires_at: string;
 }
 
+interface ProjectInviteAction {
+  bearerToken: string;
+  projectId: string;
+  inviteId: string;
+}
+
 export function createMemberApi(httpClient: {
   request(request: MemberHttpRequest): Promise<MemberHttpResponse>;
 }): {
@@ -57,6 +68,7 @@ export function createMemberApi(httpClient: {
   listInvites(input: { bearerToken: string; projectId: string }): Promise<{ invites: InviteLike[] }>;
   inviteMember(input: { bearerToken: string; projectId: string; email: string; role: string }): Promise<{ invite: InviteLike }>;
   cancelInvite(input: { bearerToken: string; projectId: string; inviteId: string }): Promise<{ invite: InviteLike }>;
+  resendInvite(input: ProjectInviteAction): Promise<{ invite: InviteLike }>;
   updateMemberRole(input: { bearerToken: string; projectId: string; userId: string; role: string }): Promise<{ member: MemberLike }>;
   removeMember(input: { bearerToken: string; projectId: string; userId: string }): Promise<{ member: MemberLike }>;
   leaveProject(input: { bearerToken: string; projectId: string }): Promise<{ member: MemberLike }>;
@@ -102,6 +114,16 @@ export function createMemberApi(httpClient: {
         throw toApiError(response.status, response.body);
       }
 
+      return response.body as { invite: InviteLike };
+    },
+
+    async resendInvite(input) {
+      const response = await httpClient.request({
+        method: "POST",
+        path: `/v1/projects/${input.projectId}/invites/${input.inviteId}/resend`,
+        bearerToken: input.bearerToken
+      });
+      if (response.status !== 200) throw toApiError(response.status, response.body);
       return response.body as { invite: InviteLike };
     },
 
@@ -427,6 +449,42 @@ export async function cancelInviteWithAuthCommand(
         },
         api
       )
+  });
+}
+
+export async function resendInviteWithAuthCommand(
+  input: { projectId: string; inviteId: string; json?: boolean; authFilePath?: string },
+  dependencies?: Parameters<typeof createAuthenticatedMemberApi>[1]
+): Promise<CliCommandResult> {
+  return runAuthenticatedCliCommand(input, {
+    createApi: createAuthenticatedMemberApi,
+    dependencies,
+    async runCommand(authState, api) {
+      try {
+        const result = await api.resendInvite({
+          bearerToken: authState.bearer_token,
+          projectId: input.projectId,
+          inviteId: input.inviteId
+        });
+        return {
+          exitCode: 0,
+          output: input.json ? JSON.stringify(result) : `Invite resent to ${result.invite.email}.`
+        };
+      } catch (error) {
+        if (error instanceof MemberApiError && error.retryAfterSeconds !== undefined) {
+          return {
+            exitCode: mapErrorToExitCode(error),
+            output: input.json
+              ? JSON.stringify({ error: error.code, retry_after_seconds: error.retryAfterSeconds })
+              : `Wait ${error.retryAfterSeconds} seconds before resending this invitation.`
+          };
+        }
+        return {
+          exitCode: mapErrorToExitCode(error),
+          output: error instanceof MemberApiError ? error.code : String(error)
+        };
+      }
+    }
   });
 }
 

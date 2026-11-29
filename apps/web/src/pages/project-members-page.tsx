@@ -1,28 +1,27 @@
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
 import { PendingButton } from "../components/system/pending-button.js";
 import { usePendingAction } from "../lib/use-pending-action.js";
-import { LogOutIcon, MailCheckIcon, PlusIcon, Trash2Icon, UsersIcon, XIcon } from "lucide-react";
+import {
+  EyeIcon,
+  LogOutIcon,
+  MailCheckIcon,
+  PlusIcon,
+  SendIcon,
+  ShieldIcon,
+  Trash2Icon,
+  UserIcon,
+  UsersIcon,
+  XIcon
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 
 import { CalloutCard } from "../components/system/callout-card.js";
 import { DialogFormContent } from "../components/system/dialog-form-content.js";
-import { PageHeader } from "../components/system/page-header.js";
 import { PlanUpgradeCallout } from "../components/system/plan-upgrade-callout.js";
-import type { ProjectContext } from "../components/system/project-layout.js";
+import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { UserAvatar } from "../components/system/user-avatar.js";
-import { TableActionButton } from "../components/system/table-action-button.js";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger
-} from "../components/ui/alert-dialog.js";
 import { Button } from "../components/ui/button.js";
 import {
   Card,
@@ -60,12 +59,16 @@ import {
   listProjectInvites,
   listProjectMembers,
   removeProjectMember,
+  resendProjectInvite,
   updateProjectMemberRole,
   type ProjectInviteRecord,
   type ProjectMemberRecord
 } from "../lib/project-sharing-api.js";
+import { ApiRequestError } from "../lib/api-client.js";
 import { useSession } from "../lib/session.js";
 import { cn } from "../lib/utils.js";
+
+const roleIcons = { viewer: EyeIcon, member: UserIcon, admin: ShieldIcon };
 
 const roleLabels: Record<ProjectMemberRecord["role"], string> = {
   owner: "Owner",
@@ -81,6 +84,8 @@ export function ProjectMembersPage(): JSX.Element {
   const navigate = useNavigate();
   const [members, setMembers] = useState<ProjectMemberRecord[] | null>(null);
   const [invites, setInvites] = useState<ProjectInviteRecord[] | null>(null);
+  const [resendingInviteId, setResendingInviteId] = useState<string | null>(null);
+  const { run: runResend } = usePendingAction();
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"admin" | "member" | "viewer">("member");
@@ -189,6 +194,43 @@ export function ProjectMembersPage(): JSX.Element {
     }
   }
 
+  async function handleResendInvite(inviteId: string): Promise<void> {
+    await runResend(async () => {
+      setResendingInviteId(inviteId);
+      try {
+        const { invite, delivery } = await resendProjectInvite(projectId, inviteId);
+        setInvites(
+          (current) => current?.map((row) => (row.invite_id === inviteId ? invite : row)) ?? null
+        );
+        if (delivery === "accepted") {
+          showSuccessToast("Invitation resent.");
+        } else if (delivery === "rejected") {
+          showErrorToast(
+            "The email provider rejected the new invitation. You can resend in one minute."
+          );
+        } else {
+          showErrorToast(
+            "Delivery of the new link could not be confirmed. You can resend in one minute."
+          );
+        }
+      } catch (error) {
+        if (error instanceof ApiRequestError && error.code === "project_invite_resend_cooldown") {
+          const seconds = Math.ceil((error.retryAfterMs ?? 60000) / 1000);
+          showErrorToast(`You can resend this invitation in ${seconds} seconds.`);
+        } else if (error instanceof ApiRequestError && error.code === "invite_not_found") {
+          setInvites(
+            (current) => current?.filter((invite) => invite.invite_id !== inviteId) ?? null
+          );
+          showErrorToast("This invitation is no longer pending.");
+        } else {
+          showErrorToast("Could not resend the invitation.");
+        }
+      } finally {
+        setResendingInviteId(null);
+      }
+    });
+  }
+
   async function handleLeaveProject(): Promise<void> {
     try {
       await leaveProjectMembership(projectId);
@@ -206,71 +248,68 @@ export function ProjectMembersPage(): JSX.Element {
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        className="items-end lg:justify-end"
-        actions={
-          canInvite ? (
-            <Dialog
-              open={isInviteOpen}
-              onOpenChange={(next) => {
-                if (!isInviting) setIsInviteOpen(next);
-              }}
+      <ProjectTabActions>
+        {canInvite ? (
+          <Dialog
+            open={isInviteOpen}
+            onOpenChange={(next) => {
+              if (!isInviting) setIsInviteOpen(next);
+            }}
+          >
+            <DialogTrigger asChild>
+              <Button type="button">
+                <PlusIcon data-icon="inline-start" />
+                Invite collaborator
+              </Button>
+            </DialogTrigger>
+            <DialogFormContent
+              title="Invite collaborator"
+              busy={isInviting}
+              description="Invite someone to this project."
+              footer={
+                <PendingButton type="submit" pending={isInviting} pendingLabel="Sending…">
+                  Send invite
+                </PendingButton>
+              }
+              onSubmit={(event) => void handleInvite(event)}
             >
-              <DialogTrigger asChild>
-                <Button type="button">
-                  <PlusIcon data-icon="inline-start" />
-                  Invite collaborator
-                </Button>
-              </DialogTrigger>
-              <DialogFormContent
-                title="Invite collaborator"
-                busy={isInviting}
-                description="Invite someone to this project."
-                footer={
-                  <PendingButton type="submit" pending={isInviting} pendingLabel="Sending…">
-                    Send invite
-                  </PendingButton>
-                }
-                onSubmit={(event) => void handleInvite(event)}
-              >
-                <FieldGroup>
-                  <Field>
-                    <FieldLabel htmlFor="project-invite-email">Email address</FieldLabel>
-                    <Input
-                      disabled={isInviting}
-                      id="project-invite-email"
-                      type="email"
-                      value={inviteEmail}
-                      onChange={(event) => setInviteEmail(event.currentTarget.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel id="project-invite-role-label" htmlFor="project-invite-role">
-                      Role
-                    </FieldLabel>
-                    <ToggleGroup
-                      type="single"
-                      variant="outline"
-                      id="project-invite-role"
-                      aria-labelledby="project-invite-role-label"
-                      disabled={isInviting}
-                      value={inviteRole}
-                      onValueChange={(value) => {
-                        if (value === "admin" || value === "member" || value === "viewer")
-                          setInviteRole(value);
-                      }}
-                    >
-                      <ToggleGroupItem value="viewer">Viewer</ToggleGroupItem>
-                      <ToggleGroupItem value="member">Member</ToggleGroupItem>
-                      <ToggleGroupItem value="admin">Admin</ToggleGroupItem>
-                    </ToggleGroup>
-                  </Field>
-                </FieldGroup>
-              </DialogFormContent>
-            </Dialog>
-          ) : undefined
-        }
-      />
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="project-invite-email">Email address</FieldLabel>
+                  <Input
+                    disabled={isInviting}
+                    id="project-invite-email"
+                    type="email"
+                    value={inviteEmail}
+                    onChange={(event) => setInviteEmail(event.currentTarget.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel id="project-invite-role-label" htmlFor="project-invite-role">
+                    Role
+                  </FieldLabel>
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    id="project-invite-role"
+                    aria-labelledby="project-invite-role-label"
+                    disabled={isInviting}
+                    value={inviteRole}
+                    onValueChange={(value) => {
+                      if (value === "admin" || value === "member" || value === "viewer")
+                        setInviteRole(value);
+                    }}
+                  >
+                    <ToggleGroupItem value="viewer">Viewer</ToggleGroupItem>
+                    <ToggleGroupItem value="member">Member</ToggleGroupItem>
+                    <ToggleGroupItem value="admin">Admin</ToggleGroupItem>
+                  </ToggleGroup>
+                </Field>
+              </FieldGroup>
+            </DialogFormContent>
+          </Dialog>
+        ) : null}
+      </ProjectTabActions>
 
       {!canManage ? (
         <CalloutCard
@@ -317,7 +356,7 @@ export function ProjectMembersPage(): JSX.Element {
                     <TableHead>Email</TableHead>
                     <TableHead>Role</TableHead>
                     <TableHead>Added</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableActionsHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -340,80 +379,51 @@ export function ProjectMembersPage(): JSX.Element {
                             <span>{member.email}</span>
                           </div>
                         </TableCell>
-                        <TableCell>
-                          {canEditRole ? (
-                            <ToggleGroup
-                              type="single"
-                              variant="outline"
-                              size="sm"
-                              aria-label={`role for ${member.email}`}
-                              value={member.role}
-                              onValueChange={(value) => {
-                                if (value === "admin" || value === "member" || value === "viewer")
-                                  void handleRoleChange(member.user_id, value);
-                              }}
-                            >
-                              <ToggleGroupItem value="viewer">Viewer</ToggleGroupItem>
-                              <ToggleGroupItem value="member">Member</ToggleGroupItem>
-                              <ToggleGroupItem value="admin">Admin</ToggleGroupItem>
-                            </ToggleGroup>
-                          ) : (
-                            roleLabels[member.role]
-                          )}
-                        </TableCell>
+                        <TableCell>{roleLabels[member.role]}</TableCell>
                         <TableCell>{formatDate(member.created_at)}</TableCell>
-                        <TableCell className="text-right">
-                          {canRemove ? (
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <TableActionButton label="Remove access" icon={Trash2Icon} />
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Remove access</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    This removes {member.email} from this project immediately.
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction
-                                    onClick={() => void handleRemoveMember(member.user_id)}
-                                  >
-                                    Remove access
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          ) : canLeave ? (
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <TableActionButton label="Leave project" icon={LogOutIcon} />
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Leave project</AlertDialogTitle>
-                                  <AlertDialogDescription>
-                                    You will lose access to {project.name} immediately.
-                                  </AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Stay on project</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => void handleLeaveProject()}>
-                                    Leave project
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          ) : (
-                            <span
-                              className="text-muted-foreground"
-                              aria-label="No action available"
-                            >
-                              —
-                            </span>
-                          )}
-                        </TableCell>
+                        <TableRowActions
+                          label={`Actions for ${member.email}`}
+                          actions={[
+                            ...(canEditRole
+                              ? (["viewer", "member", "admin"] as const)
+                                  .filter((nextRole) => nextRole !== member.role)
+                                  .map((nextRole) => ({
+                                    label: `Set role to ${roleLabels[nextRole]}`,
+                                    icon: roleIcons[nextRole],
+                                    onSelect: () => void handleRoleChange(member.user_id, nextRole)
+                                  }))
+                              : []),
+                            ...(canRemove
+                              ? [
+                                  {
+                                    label: "Remove access",
+                                    icon: Trash2Icon,
+                                    destructive: true,
+                                    confirm: {
+                                      title: "Remove access",
+                                      description: `This removes ${member.email} from this project immediately.`
+                                    },
+                                    onSelect: () => void handleRemoveMember(member.user_id)
+                                  }
+                                ]
+                              : []),
+                            ...(canLeave
+                              ? [
+                                  {
+                                    label: "Leave project",
+                                    icon: LogOutIcon,
+                                    destructive: true,
+                                    confirm: {
+                                      title: "Leave project",
+                                      description: `You will lose access to ${project.name} immediately.`,
+                                      cancelLabel: "Stay on project"
+                                    },
+                                    onSelect: () => void handleLeaveProject()
+                                  }
+                                ]
+                              : [])
+                          ]}
+                        />
                       </TableRow>
                     );
                   })}
@@ -427,7 +437,11 @@ export function ProjectMembersPage(): JSX.Element {
           <Card>
             <CardHeader>
               <CardTitle>Pending invites</CardTitle>
-              <CardDescription>Invitations waiting to be accepted.</CardDescription>
+              <CardDescription>
+                {canInvite
+                  ? "Resending replaces the previous link and gives the recipient seven days to accept."
+                  : "Invitations waiting to be accepted."}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               {invites === null ? (
@@ -454,38 +468,47 @@ export function ProjectMembersPage(): JSX.Element {
                       <TableHead>Email</TableHead>
                       <TableHead>Role</TableHead>
                       <TableHead>Expires</TableHead>
-                      <TableHead className="text-right">Action</TableHead>
+                      <TableActionsHead />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {invites.map((invite) => (
                       <TableRow key={invite.invite_id}>
-                        <TableCell className="font-medium">{invite.email}</TableCell>
+                        <TableCell className="font-medium">
+                          <div className="flex items-center gap-3">
+                            <UserAvatar email={invite.email} size="sm" />
+                            <span>{invite.email}</span>
+                          </div>
+                        </TableCell>
                         <TableCell>{roleLabels[invite.role]}</TableCell>
                         <TableCell>{formatDate(invite.expires_at)}</TableCell>
-                        <TableCell className="text-right">
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <TableActionButton label="Cancel invite" icon={XIcon} />
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Cancel invite</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  This will revoke the pending invitation for {invite.email}.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Keep invite</AlertDialogCancel>
-                                <AlertDialogAction
-                                  onClick={() => void handleCancelInvite(invite.invite_id)}
-                                >
-                                  Cancel invite
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
-                        </TableCell>
+                        <TableRowActions
+                          label={`Actions for invitation to ${invite.email}`}
+                          actions={[
+                            ...(canInvite
+                              ? [
+                                  {
+                                    label: "Resend invitation",
+                                    icon: SendIcon,
+                                    disabled: resendingInviteId !== null,
+                                    onSelect: () => void handleResendInvite(invite.invite_id)
+                                  }
+                                ]
+                              : []),
+                            {
+                              label: "Cancel invite",
+                              icon: XIcon,
+                              destructive: true,
+                              disabled: resendingInviteId === invite.invite_id,
+                              confirm: {
+                                title: "Cancel invite",
+                                description: `Revoke the pending invitation for ${invite.email}.`,
+                                cancelLabel: "Keep invite"
+                              },
+                              onSelect: () => void handleCancelInvite(invite.invite_id)
+                            }
+                          ]}
+                        />
                       </TableRow>
                     ))}
                   </TableBody>

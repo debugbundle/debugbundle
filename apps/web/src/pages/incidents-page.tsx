@@ -1,10 +1,14 @@
 import { inventoryTitle } from "../lib/inventory-title.js";
 import { ChevronRightIcon, SirenIcon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { CursorPaginationControls } from "../components/system/cursor-pagination-controls.js";
 import { TableListFooter } from "../components/system/table-list-footer.js";
+import {
+  TableTimestampCell,
+  tableTimestampHeadClassName
+} from "../components/system/table-timestamp-cell.js";
 import { BoundedTableTitle } from "../components/system/bounded-table-title.js";
 import { ProjectColorTagDot } from "../components/system/project-color-tag-dot.js";
 import { PageHeader } from "../components/system/page-header.js";
@@ -64,7 +68,16 @@ import { useCursorPagination } from "../lib/use-cursor-pagination.js";
 
 export function IncidentsPage(): JSX.Element {
   const navigate = useNavigate();
-  const [statusFilter, setStatusFilter] = useState<IncidentStatusFilter>("active");
+  const [query, setQuery] = useSearchParams();
+  const statusFilter =
+    INCIDENT_STATUS_FILTER_OPTIONS.find((option) => option.value === query.get("status"))?.value ??
+    "active";
+  function setStatusFilter(status: string): void {
+    const next = new URLSearchParams(query);
+    if (status === "active") next.delete("status");
+    else next.set("status", status);
+    setQuery(next, { replace: true });
+  }
   const [pageSize, setPageSize] = useState(20);
   const [sort, setSort] = useState<SortState<IncidentSortField>>({
     field: "last_seen_at",
@@ -170,10 +183,7 @@ export function IncidentsPage(): JSX.Element {
             >
               Status
             </label>
-            <Select
-              value={statusFilter}
-              onValueChange={(value) => setStatusFilter(value as IncidentStatusFilter)}
-            >
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger
                 id="workspace-incidents-status-filter"
                 aria-labelledby="workspace-incidents-status-filter-label workspace-incidents-status-filter"
@@ -319,7 +329,7 @@ export function IncidentsPage(): JSX.Element {
                         field="last_seen_at"
                         sort={sort}
                         onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                        className="text-right whitespace-nowrap"
+                        className={tableTimestampHeadClassName}
                         align="right"
                       />
                     </TableRow>
@@ -391,9 +401,7 @@ export function IncidentsPage(): JSX.Element {
                         <TableCell className="whitespace-nowrap">
                           {formatOccurrenceSummary(incident.occurrence_count)}
                         </TableCell>
-                        <TableCell className="pr-3 text-right text-sm text-muted-foreground whitespace-nowrap">
-                          {formatDate(incident.last_seen_at)}
-                        </TableCell>
+                        <TableTimestampCell value={incident.last_seen_at} />
                       </TableRow>
                     ))}
                   </TableBody>
@@ -471,13 +479,6 @@ const statusVariantMap: Record<IncidentRecord["status"], "destructive" | "warnin
 
 function formatOccurrenceSummary(value: number): string {
   return `${value} occurrence${value === 1 ? "" : "s"}`;
-}
-
-function formatDate(value: string): string {
-  return new Date(value).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short"
-  });
 }
 
 function formatServiceName(value: string | null): string {

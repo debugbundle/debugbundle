@@ -78,6 +78,7 @@ Every capability must be available through all applicable interfaces. Operations
 | List pending project invites                 | `GET /v1/projects/{id}/invites`                                     | `project members invites`                 | `list_project_member_invites`                                                                                        | Browser Session or Access token, owner/admin only                                                                                                                               |
 | Invite project member                        | `POST /v1/projects/{id}/invite`                                     | `project members invite`                  | `invite_project_member`                                                                                              | Browser Session or Access token, owner/admin only, Team or Business                                                                                                             |
 | Cancel project invite                        | `DELETE /v1/projects/{id}/invites/{inviteId}`                       | `project members cancel-invite`           | `cancel_project_member_invite`                                                                                       | Browser Session or Access token, owner/admin only                                                                                                                               |
+| Resend project invite | `POST /v1/projects/{id}/invites/{inviteId}/resend` | `project members resend-invite` | `resend_project_member_invite` | Verified owner/admin with project write authority |
 | Update project member role                   | `PATCH /v1/projects/{id}/members/{userId}`                          | `project members update-role`             | `update_project_member_role`                                                                                         | Browser Session or Access token, owner/admin only                                                                                                                               |
 | Remove project member                        | `DELETE /v1/projects/{id}/members/{userId}`                         | `project members remove`                  | `remove_project_member`                                                                                              | Browser Session or Access token, owner/admin only                                                                                                                               |
 | Leave project membership                     | `DELETE /v1/projects/{id}/membership`                               | `project members leave`                   | `leave_project`                                                                                                      | Browser Session or Access token, any collaborator on that project                                                                                                               |
@@ -140,6 +141,7 @@ Every capability must be available through all applicable interfaces. Operations
 | List health check results                    | `GET /v1/projects/{id}/availability-checks/{checkId}/results`       | `health checks results`                   | `list_health_check_results`                                                                                          | Browser Session or Access token; readable to any authorized project member                                                                                                      |
 | List health check daily rollups              | `GET /v1/projects/{id}/availability-checks/{checkId}/daily-rollups` | `health checks daily-rollups`             | `list_health_check_daily_rollups`                                                                                    | Browser Session or Access token; readable to any authorized project member                                                                                                      |
 | Get capture policy                           | `GET /v1/projects/{id}/capture-policy`                              | `capture-policy get`                      | `get_capture_policy`                                                                                                 | Browser Session or Access token; member receives preview-only payload                                                                                                           |
+| Review 404 route evidence | `GET /v1/projects/{id}/capture-policy/404-suggestions` | `capture-policy 404-suggestions` | `list_request_route_suggestions` | Authorized project reader |
 | Update capture policy                        | `PATCH /v1/projects/{id}/capture-policy`                            | `capture-policy set`                      | `update_capture_policy`                                                                                              | Browser Session or Access token, owner/admin only                                                                                                                               |
 | List capture rules                           | `GET /v1/projects/{id}/capture-rules`                               | `capture-rule list`                       | `list_capture_rules`                                                                                                 | Browser Session or Access token; members receive preview-only payload                                                                                                           |
 | Create capture rule                          | `POST /v1/projects/{id}/capture-rules`                              | `capture-rule create`                     | `create_capture_rule`                                                                                                | Browser Session or Access token, owner/admin only                                                                                                                               |
@@ -289,7 +291,7 @@ Browser-session bootstrap endpoints exist for the SPA flow only. The separate Gi
 
 `GET /review/access?token=<secret>&next=/login` is an internal reviewer bootstrap surface enabled only when `REVIEW_ACCESS_SECRET` is configured. It validates the token with a constant-time comparison, rate-limits like other auth-adjacent endpoints, sets only a short-lived HttpOnly review grant cookie, and redirects to the app. The reviewer still signs in normally; when their owner session resolves, the server applies the existing internally managed Team override path and clears the review grant cookie. The API also accepts `/v1/auth/review/access` as a versioned alias for the same handler.
 
-`GET /v1/admin/analytics/summary` is an internal browser-only operator surface for the hosted `/analytics` page. It is intentionally excluded from CLI/MCP parity because it is not a customer or automation capability. Access requires a valid browser session with verified email-code auth plus a normalized email present in `ADMIN_ANALYTICS_ACCESS_EMAILS`; access tokens are never accepted. Every unauthorized or unavailable state returns `404 { "error": "not_found" }` with `Cache-Control: no-store`, and the response body is aggregate-only with no account, user, project, email, token, or raw-event identifiers.
+`GET /v1/admin/analytics/summary` is an internal browser-only operator surface for the hosted `/internal/analytics` page. It is intentionally excluded from CLI/MCP parity because it is not a customer or automation capability. Access requires a valid browser session with verified email-code auth plus a normalized email present in `ADMIN_ANALYTICS_ACCESS_EMAILS`; access tokens are never accepted. Every unauthorized or unavailable state returns `404 { "error": "not_found" }` with `Cache-Control: no-store`, and the response body is aggregate-only with no account, user, project, email, token, or raw-event identifiers.
 
 `GET /v1/admin/analytics/malformed-rejections` is a second internal browser-only operator surface for tracing malformed ingestion spikes. It uses the same access controls and `404 { "error": "not_found" }` fail-closed behavior as the summary route. Unlike the summary route, this response may include internal project/service identifiers plus SDK/version, event-type, and schema-validation metadata so operators can identify a misbehaving sender quickly. It must never include raw payload values, tokens, email addresses, or stack traces.
 
@@ -890,6 +892,19 @@ active-definition limit enforcement as the API.
 }
 ```
 
+Project overview charts use `GET /v1/analytics/series` for a compact projection.
+Analytics Overview requests the same series alongside its existing summary using
+`GET /v1/analytics/summary?...&include_series=true`. CLI exposes it through
+`debugbundle analytics summary --project <uuid> --include-series --json`, and
+ordinary MCP exposes it through `get_usage_summary` with `includeSeries: true`.
+The series contains UTC bucket starts and counts for sessions, active visitors,
+page views and conversions. It returns at most 90 buckets by grouping adjacent
+hour or day rollups when needed. Counts describe each bucket and retain the
+source rollups' uniqueness semantics. Unknown activity is null. For exact route
+filters, the series uses route sessions, page views and route conversions.
+Active-visitor counts are unavailable at that scope. The original summary
+projection and OpenAI aggregate catalog retain their existing behavior.
+
 The implemented aggregate metrics read surface includes `GET /v1/analytics/summary`, `/routes`, `/journey-patterns`, `/devices`, `/referrers`, `/actions`, `/funnels`, `/funnels/{key}`, and `/incidents/{id}/impact` plus matching `debugbundle analytics summary|routes|journeys|devices|referrers|actions|funnels|funnel|incident-impact` commands and MCP `get_usage_summary`, `get_route_metrics`, `get_journey_patterns`, `get_device_breakdown`, `get_referrer_metrics`, `get_action_metrics`, `list_funnel_metrics`, `get_funnel_analysis`, and `get_incident_impact` tools. All metric adapters support the same bounded route/device/browser/OS/language/country/auth/referrer/UTM/custom-dimension filters. Incident impact verifies the requested incident belongs to the accessible project, reads only correlation links and aggregate ledgers, returns affected sessions/routes/funnels, top device/browser segments, linked session journey patterns, and the latest incident-impact AnalyticsBundle state. Its conversion delta is explicitly `unavailable` until a correlation-safe baseline exists; the API does not infer a number from unrelated aggregate rows. Journey-pattern rows remain aggregate transition metrics but may include up to three retained redacted `sample_ids` that match the transition tag and requested time window so agents can fetch representative journeys through the journey-sample detail route. Retained redacted journey samples are readable through `GET /v1/analytics/journey-samples` and `/journey-samples/{id}`, matching `debugbundle analytics journey-samples list|get` and MCP `list_analytics_journey_samples` / `get_analytics_journey_sample`; list responses expose metadata only and detail reads fetch the compressed redacted sample artifact from object storage without exposing its object key. Stored analytics opportunities are also readable through `GET /v1/analytics/opportunities` and `/opportunities/{id}`, matching `debugbundle analytics opportunities`, `debugbundle analytics opportunity get`, and MCP `list_analytics_opportunities` / `get_analytics_opportunity`. Deterministic evaluators cover funnel dropoff, route loops and fixed friction markers, route-exit regression, deploy conversion regression, and correlation-backed incident reach; recurring resolved signals reopen, snoozed signals remain snoozed, and stale open signals resolve after a complete evaluation window. AnalyticsBundle generation can be requested through `POST /v1/analytics/bundles`, `debugbundle analytics bundle create`, and MCP `generate_analytics_bundle`; successful requests reserve a deterministic generation record and enqueue `build-analytics-bundle`, returning pending state until the worker completes it. An optional `opportunity_id` derives the exact authorized opportunity scope/evidence and complete related incident/deploy sets; conflicting caller context is rejected. AnalyticsBundle generation records can be inventoried through `GET /v1/analytics/bundles`, `debugbundle analytics bundle list`, and MCP `list_analytics_bundles`, returning lightweight metadata including analysis kind, status, timestamps, failure reason, input fingerprint, and whether an artifact exists. Existing AnalyticsBundle generation records are readable through `GET /v1/analytics/bundles/{id}`, `debugbundle analytics bundle get`, and MCP `get_analytics_bundle`; completed generations return the validated `AnalyticsBundleV1` artifact, while pending/running and failed generations return explicit state payloads. These endpoints are project-authorized browser-session/member-token read surfaces; project tokens remain write-only for analytics ingestion.
 
 `GET /v1/analytics/opportunities` and `GET /v1/analytics/bundles` accept optional `include_total=true|false` (default false). Initial requests with `include_total=true` include `total_pages` for the filtered result set; cursor requests omit it and avoid recounting. Both also accept `include_total_count=true|false` (default false): true returns exact authorised, filtered `total_count` alongside `total_pages` on the first page only. Existing default/false and `include_total=true` without the count opt-in retain their original keys. `GET /v1/analytics/journey-samples` accepts the same count opt-in, returning `total_count` and `total_pages` for the current project/service/environment/tag filter and unexpired retained artifacts; cursor pages and default/false requests retain their existing shape. Dashboard project inventories and current bundle/sample CLI and ordinary MCP readers request exact first-page totals. CLI/MCP readers retry once without this option only on a strict predecessor's `400 invalid_query`; access failures are not retried. Deploy the API before the web assets and updated clients. Unknown totals are omitted from dashboard inventory titles rather than estimated from page size. No schema migration is required for these count reads.
@@ -1252,10 +1267,13 @@ Current API implementation scope (Phase 7 kickoff slice):
 | GET    | `/v1/projects/{id}/members/{userId}/avatar` | Browser Session or Access token                                 | Return a cached project member avatar for authorized project viewers |
 | GET    | `/v1/projects/{id}/invites`                 | Browser Session or Access token (owner/admin only)              | List pending, non-expired project invites                            |
 | POST   | `/v1/projects/{id}/invite`                  | Browser Session or Access token (owner/admin only)              | Create a pending project collaborator invite                         |
+| POST | `/v1/projects/{id}/invites/{inviteId}/resend` | Browser Session or Access token (verified owner/admin with write authority) | Replace the pending invitation link and resend |
 | DELETE | `/v1/projects/{id}/invites/{inviteId}`      | Browser Session or Access token (owner/admin only)              | Cancel a pending project invite                                      |
 | PATCH  | `/v1/projects/{id}/members/{userId}`        | Browser Session or Access token (owner/admin only)              | Update a collaborator role between `admin` and `member`              |
 | DELETE | `/v1/projects/{id}/members/{userId}`        | Browser Session or Access token (owner/admin only)              | Remove a collaborator from the project                               |
 | DELETE | `/v1/projects/{id}/membership`              | Browser Session or Access token (collaborator only)             | Leave a shared project as the authenticated collaborator             |
+
+Resend returns `200 { invite }` when the email provider accepts the message. The committed rotation keeps the original invitation and grant, replaces the token hash and gives the recipient another seven days. A closed or expired invitation returns `404 invite_not_found`. Requests within 60 seconds of creation or rotation return `429 project_invite_resend_cooldown` and `Retry-After`. A known missing mailer returns `503 project_invite_email_unavailable` before rotation. A rejected or unconfirmed provider response returns `503` with the saved invitation and cooldown. The previous link has already expired in those two cases.
 
 **Member list response shape:**
 
@@ -1763,7 +1781,27 @@ Visible Slack metadata retains the field order Alert, optional Project, Severity
 `severity_lifecycle_scope` applies only to `condition_type: "severity_threshold"` and may be `new_incident`, `incident_regressed`, or `both`; omitted severity-threshold rules default to `both`, while non-threshold rules return `null`.
 `cooldown_seconds` is optional, defaults to `0`, and may be set between `0` and `604800` seconds (7 days).
 
-Email `config` also accepts `aggregation_window_seconds` (integer 1–300, default 10). Eligible incidents to the same project/recipient join the first pending digest without extending its deadline. Slack, Discord and alert-webhook configs accept `cooldown_scope: "incident" | "project"` (default `incident`). Project scope applies the rule's cooldown across distinct incidents, separately per environment and severity, so escalation remains eligible. Distinct alert rules and signed lifecycle webhook subscriptions remain independent. Browser resource burst suppression uses a separate fixed ten-second capture-time bucket key; delayed worker processing cannot reopen the same bucket, and this does not replace per-resource cooldown identity. All custom alert-webhook deliveries are signed. To receive the secret at creation and opt into group-reference payloads, include `signing: "hmac_sha256_v1"` alongside `channel: "webhook"` in the create request. Updated CLI/MCP clients add this opt-in automatically and must be released after the API accepts it. The response returns the per-rule `alert.signing_secret` once, and the worker signs the exact transmitted JSON with HMAC-SHA256 in `X-DebugBundle-Signature: sha256=<hex>`. Store the secret in the receiver; later list and ordinary update responses omit it. Older strict clients omit `signing`, so their create response and JSON body remain compatible. New legacy-shaped rules receive a private key at creation; historical rules receive one atomically before delivery. Concurrent evaluators share the persisted winner key. Explicit rotation lets the owner configure receiver verification. Missing keys fail delivery closed. Rotate an existing rule using `PATCH /v1/alerts/{id}?project_id=...` with `{"channel":"webhook","rotate_signing_secret":true}`; the response reveals the new secret once. CLI uses `debugbundle alert update <id> --project-id <id> --channel webhook --rotate-signing-secret true`; MCP uses the additive `rotate_alert_webhook_secret` tool; the existing `update_alert` tool schema stays unchanged. Rotation changes the active key immediately, so update the receiver before expecting it to verify later deliveries. No extra host service or global signing-key setting is required.
+Preview a concrete notification scope with
+`GET /v1/projects/{id}/alert-coverage?service=api&environment=production&severity=critical`.
+Use `availability=true` for health-check notification policy. An empty service
+value selects the implicit availability service only in that mode. The response
+maps each channel to `configured`, `paused`, `off`, `unknown` or `unconfigured`
+independently for `new_incident` and `incident_regressed` and indicates whether the
+bounded rule read was complete. The response contains no destination or secret
+values. A configured channel is eligibility evidence. Provider receipt is a
+distinct observation. Use `debugbundle alert coverage` or ordinary MCP
+`get_alert_coverage` for the same read.
+
+Use `include_environments=true` on `GET /v1/alerts` to read each rule’s environment filter.
+Create and update accept an `environments` array and return the saved list when supplied.
+Names match exactly after trimming, with up to 25 selections of up to 120 characters each.
+An explicit `[]` clears the filter. On update omission preserves the saved value.
+The filter applies together with any service restriction. The CLI uses
+`--include-environments true` and `--environments-json '["production"]'`.
+Ordinary MCP accepts `includeEnvironments` and `environments` respectively.
+Predecessor API schemas reject the new write field before mutation.
+
+Email `config` also accepts `aggregation_window_seconds` (integer 1–300, default 10). Eligible incidents to the same project/recipient join the first pending digest without extending its deadline. Slack, Discord and alert-webhook configs accept `cooldown_scope: "incident" | "project"` (default `incident`). Project scope applies the rule's cooldown across distinct incidents, separately per environment and severity, so escalation remains eligible. Distinct alert rules and signed lifecycle webhook subscriptions remain independent. Browser resource burst suppression uses a separate fixed ten-second capture-time bucket key; delayed worker processing cannot reopen the same bucket, and this does not replace per-resource cooldown identity. All custom alert-webhook deliveries are signed. To receive the secret at creation and opt into group-reference payloads, include `signing: "hmac_sha256_v1"` alongside `channel: "webhook"` in the create request. Updated CLI/MCP clients add this opt-in automatically and must be released after the API accepts it. The response returns the per-rule `alert.signing_secret` once, and the worker signs the exact transmitted JSON with HMAC-SHA256 in `X-DebugBundle-Signature: sha256=<hex>`. Store the secret in the receiver; later list and ordinary update responses omit it. Older strict clients omit `signing`, so their create response and JSON body remain compatible. New legacy-shaped rules receive a private key at creation; historical rules receive one atomically before delivery. Concurrent evaluators share the persisted winner key. Explicit rotation lets the owner configure receiver verification. Missing keys fail delivery closed. Rotate an existing rule using `PATCH /v1/alerts/{id}?project_id=...` with `{"channel":"webhook","rotate_signing_secret":true}`; the response reveals the new secret once. CLI uses `debugbundle alert update <id> --project-id <id> --channel webhook --rotate-signing-secret true`; MCP uses the additive `rotate_alert_webhook_secret` tool. Rotation changes the active key immediately, so update the receiver before expecting it to verify later deliveries. No extra host service or global signing-key setting is required.
 Large email digests retain all accepted matches in storage while the email renders at most 25 severity-prioritized distinct incidents, preserves each sampled incident's matched condition labels, and reports the full distinct-incident count. It links to the project incident list when the application base URL is configured. This affects email presentation only; it does not alter alert rule matching or lifecycle webhook delivery.
 
 Examples: `{"to":"ops@example.com","aggregation_window_seconds":30}` and `{"target_url":"https://example.com/alerts","cooldown_scope":"project"}`. CLI passes these through `--config-json`; ordinary MCP passes them through `config` in `create_alert`/`update_alert`. No new SDK version is required for hosted enforcement. Lifecycle matcher management through distributed clients requires a CLI/MCP release built with the updated shared schemas; old installed clients remain compatible with their existing fields. Until that release, use the API for lifecycle-aware matchers: older management clients can omit unknown predicates and must not create or replace those matchers.
@@ -1973,6 +2011,11 @@ Current implementation behavior:
 ```
 
 Lifecycle webhook delivery creation is paused when the shared `monthly_webhook_deliveries` allowance is exhausted. Existing incidents, bundles, webhook configuration, delivery history, and manual retry of already-created failed deliveries remain available. Synthetic test deliveries also consume this meter and return `429 { "error": "monthly_quota_exceeded" }` with `Retry-After` when the allowance is exhausted.
+
+An admitted intent consumes one unit in the owning organisation's billing
+window. Worker replays of an existing lifecycle intent and retries of its
+delivery reuse that unit. Removing the webhook or its project preserves the
+charge in the active window.
 
 **Create webhook request:**
 
@@ -2266,6 +2309,9 @@ limit. These options require no SDK protocol change.
 `expires_at` controls the passive polling window. `trigger_expires_at` controls how long the trigger token remains valid (can be up to 24h after creation). The `trigger_token` is HMAC-SHA256 signed and scoped to this activation's labels, service, and environment. Attach it to a specific HTTP request via query parameter `_debug_probe` or header `X-DebugBundle-Probe-Trigger` to activate matching probes for that single request without waiting for SDK polling.
 
 If the shared `monthly_remote_activations` allowance is exhausted, activation requests are rejected before creation with `429 { "error": "monthly_quota_exceeded", "retry_after_ms": <ms> }` and a `Retry-After` header.
+Each successful activation consumes one unit in the owning organization's authoritative
+billing window. Deactivation, expiry and project deletion keep that charge in the
+window. A paid window remains authoritative until billing reconciles renewal.
 
 **List response:**
 
@@ -2343,6 +2389,14 @@ Free-tier projects may receive their enabled project analytics block when both p
 | Backend config delivery (remote)              | N/A                 | 60s polling (CDN-cached)                     |
 
 ### 1.8a Availability Checks
+
+Pass `incident_severity` as `medium`, `high`, or `critical` on health-check create
+and update. The write response includes the saved value when requested in the body.
+List and detail reads use `include_incident_severity=true`. The CLI accepts
+`--incident-severity`, and ordinary MCP accepts `incidentSeverity`. Changes affect
+the next outage episode. For new checks the project environment is resolved before
+defaulting severity. Old API readers keep the existing response shape.
+
 
 Availability checks are hosted external HTTP checks executed by DebugBundle infrastructure, not by customer SDKs. V1 supports `GET` and `HEAD` targets only. Failures reuse the same incident, bundle, alert, webhook, CLI, MCP, and project-navigation model as the rest of DebugBundle rather than creating a separate uptime product. Saved checks remain visible after entitlement changes; deterministic excess checks beyond project or organization count limits are marked paused, while stored intervals below the current floor execute at that floor without a row rewrite.
 
@@ -2468,6 +2522,8 @@ Availability checks are hosted external HTTP checks executed by DebugBundle infr
 ```
 
 Daily rollup `state` is intentionally less sensitive than raw execution status. A failed execution below the configured consecutive `failure_threshold` records failed checks, downtime estimate, and a `degraded` day. Reaching the threshold persists `down` immediately, including while asynchronous incident linkage is pending. Continued verified failures preserve `down` on each affected UTC day and append the linked open/regressed incident id without emitting another failure transition. Later successes preserve the day's worst confirmed state and deduplicated incident references; a later healthy day does not inherit a resolved incident. Rollup reads honor persisted `down` even when incident linkage is absent. These semantics use the existing fields and require no database migration; API, CLI, and MCP retain their existing response shapes.
+
+Scheduled worker checks retain a network observation as `status: "internal_error"` with `error_kind: "monitor_network_unverified"` when both independent HTTPS references also fail to connect. The raw result includes the original failure class in its message. That observation preserves the last verified status, both threshold counters, incident linkage and daily rollups. Any HTTP response from a reference proves reachability. Operator maintenance keeps its own window and audit semantics.
 
 The workspace Health Status page labels its workspace, project, and check percentages `30-day uptime`: `100 * sum(successful_checks) / sum(total_checks)` over the displayed UTC-day window. Only verified endpoint outcomes count, unmonitored/unknown days do not fill the denominator, and no verified checks yields no measured percentage. Aggregates weight by check counts; this is the existing check-based estimate, not a wall-clock SLA calculation. Explicitly daily dashboard summaries continue to use the latest measured day. Current status badges remain independent of historical impact.
 
@@ -2612,6 +2668,8 @@ Response `200`: same shape as GET response with updated values.
 - `401` — missing or invalid auth
 - `403` — insufficient role (non-owner) or tier restriction
 - `404` — project not found or not in caller's organization
+
+**List post-deploy 404 route suggestions.** `GET /v1/projects/{id}/capture-policy/404-suggestions` returns `{ coverage, suggestions }`. Limited capture returns `coverage: "limited"` with an empty list. With `coverage: "all_requests"`, each result contains the safe literal route, method, service, environment, prior verified success, deploy and 404 timestamps, retained count, current immediate-rule match and `policy_scope: "project"`. The signed-in UI presents this evidence in Project Improvements. Reads do not edit policy. Use the existing explicit capture-policy update to apply a reviewed, deliberately project-wide effect.
 
 ### 1.9a Capture Rules
 
@@ -3181,9 +3239,9 @@ debugbundle setup [--agent <codex|claude-code|gemini-cli|muse-code|none>]... [--
 debugbundle connect [--auth-file <path>] [--json]
 debugbundle doctor [--check-relay] [--privacy] [--auth-file <path>] [--json]
 debugbundle validate [--fix] [--json]
-debugbundle ingest <file> --format <debugbundle-ndjson|php-error|apache-error> [--json]
-debugbundle watch --log <file> --format <debugbundle-ndjson|php-error|apache-error> [--json]
-debugbundle watch --cloud --log <file> --format <debugbundle-ndjson|php-error|apache-error> [--json]
+debugbundle ingest <file> --format <debugbundle-ndjson|php-error|apache-error|pino-json|go-slog-json> [--json]
+debugbundle watch --log <file> --format <debugbundle-ndjson|php-error|apache-error|pino-json|go-slog-json> [--json]
+debugbundle watch --cloud --log <file> --format <debugbundle-ndjson|php-error|apache-error|pino-json|go-slog-json> [--json]
 debugbundle process [--json]
 ```
 
@@ -3201,13 +3259,13 @@ Current local CLI doctor behavior validates the generated `.debugbundle/` scaffo
 
 Current local CLI validate behavior checks the generated DebugBundle local files and validates `.debugbundle/profile.json` against the v1 profile schema. `--fix` safely recreates missing generated files (`.agents/skills/debugbundle/SKILL.md`, `.debugbundle/local/connection.json`) when they are absent, without overwriting existing files. It does not delete cached cloud artifacts; cache pruning now lives in `debugbundle clean` plus the existing opportunistic connected-mode cache maintenance path.
 
-Current local CLI ingest behavior is `debugbundle ingest <file> --format <debugbundle-ndjson|php-error|apache-error> [--json]`. It parses supported log files into deterministic local `EventEnvelope[]` batches, derives a stable local `project_id` from `.debugbundle/profile.json`, writes the resulting batch atomically into `.debugbundle/local/events/`, and then invokes the existing local processing pipeline so bundles, reproductions, and `.debugbundle/local/state.json` stay aligned with SDK file-transport ingestion. `debugbundle-ndjson` accepts either the documented minimal NDJSON error shape or full event-envelope lines; `php-error` and `apache-error` currently target fatal/error incident extraction.
+Current local CLI ingest behavior is `debugbundle ingest <file> --format <debugbundle-ndjson|php-error|apache-error|pino-json|go-slog-json> [--json]`. It parses supported log files into deterministic local `EventEnvelope[]` batches, derives a stable local `project_id` from `.debugbundle/profile.json`, writes the resulting batch atomically into `.debugbundle/local/events/`, and then invokes the existing local processing pipeline so bundles, reproductions, and `.debugbundle/local/state.json` stay aligned with SDK file-transport ingestion. `debugbundle-ndjson` accepts either the documented minimal NDJSON error shape or full event-envelope lines; `php-error` and `apache-error` currently target fatal/error incident extraction.
 
-The accepted first-party CLI input formats are currently `debugbundle-ndjson`, `php-error`, and `apache-error`. Among those, `debugbundle-ndjson` is the canonical structured interchange format for zero-install capture; the others are first-party adapters for common existing server log formats.
+`debugbundle-ndjson` is the canonical structured interchange format. The CLI also accepts `php-error`, `apache-error`, `pino-json` and `go-slog-json`. File reads are bounded, per-record identity is independent of batch boundaries, and sanitized event batches keep the existing file format. Ingest stages all bounded batches before publishing any of them. The JSON summary keeps `event_file` and adds `event_files_written` when there is more than one file. Watch follows inode changes or truncation. [Format matrix and conversions](../spec/cli-log-formats.md)
 
-Current local CLI watch behavior is `debugbundle watch --log <file> --format <debugbundle-ndjson|php-error|apache-error> [--json]`. It tails a supported log file from the current end-of-file, parses only newly appended complete records into the same deterministic local `EventEnvelope[]` shapes as `debugbundle ingest`, writes each appended batch into `.debugbundle/local/events/`, and invokes the existing local processing pipeline after each batch.
+Current local CLI watch behavior is `debugbundle watch --log <file> --format <debugbundle-ndjson|php-error|apache-error|pino-json|go-slog-json> [--json]`. It tails a supported log file from the current end-of-file, parses only newly appended complete records into the same deterministic local `EventEnvelope[]` shapes as `debugbundle ingest`, writes each appended batch into `.debugbundle/local/events/`, and invokes the existing local processing pipeline after each batch.
 
-Current connected CLI watch behavior is `debugbundle watch --cloud --log <file> --format <debugbundle-ndjson|php-error|apache-error> [--json]`. It requires `.debugbundle/local/connection.json` to already be in connected mode with a production `cloud_base_url`, requires `DEBUGBUNDLE_PROJECT_TOKEN` in the environment, tails the supported log file from the current end-of-file, parses only newly appended complete records into the same deterministic `EventEnvelope[]` shapes as `debugbundle ingest`, and preflights each appended batch into final UTF-8 requests of at most 256 KiB, including the `{events}` wrapper and commas, before sending to `POST /v1/events` without local event files. Optional evidence can be reduced while retaining the latest primary; an unfit primary fails the command before that appended batch sends. Every chunk must acknowledge exactly its submitted count with no rejections/errors. Partial acceptance stops the command without claiming its unsent tail. Existing `events_ingested`/`batches_shipped` count acknowledged records/requests. Local `ingest` and local watch keep their existing file format.
+Current connected CLI watch behavior is `debugbundle watch --cloud --log <file> --format <debugbundle-ndjson|php-error|apache-error|pino-json|go-slog-json> [--json]`. It requires `.debugbundle/local/connection.json` to already be in connected mode with a production `cloud_base_url`, requires `DEBUGBUNDLE_PROJECT_TOKEN` in the environment, tails the supported log file from the current end-of-file, parses only newly appended complete records into the same deterministic `EventEnvelope[]` shapes as `debugbundle ingest`, and preflights each appended batch into final UTF-8 requests of at most 256 KiB, including the `{events}` wrapper and commas, before sending to `POST /v1/events` without local event files. Optional evidence can be reduced while retaining the latest primary; an unfit primary fails the command before that appended batch sends. Every chunk must acknowledge exactly its submitted count with no rejections/errors. Partial acceptance stops the command without claiming its unsent tail. Existing `events_ingested`/`batches_shipped` count acknowledged records/requests. Local `ingest` and local watch keep their existing file format.
 
 Current local CLI clean behavior is `debugbundle clean [--events] [--bundles] [--all] [--older-than <Nd>] [--json]`. With no flags it applies the documented local retention policy: remove processed local event files older than 7 days, prune delivered browser relay spool files in `.debugbundle/local/browser-relay-spool/` older than 24 hours and undelivered spool files older than 7 days, trim `.debugbundle/local/state.json` to the most recent 50 local incidents while prioritizing resolved incidents for eviction, delete the evicted incidents' local bundle/reproduction artifacts, and prune cloud cache files older than 30 days since last access. Delivered relay spool entries are identified by `.events.json.delivered` sidecars; files without that sidecar are treated as undelivered. `--events` removes all processed event files up to the current watermark. `--bundles` scopes the command to cloud-cache pruning only, and `--older-than` requires `--bundles` and accepts day-based values like `30d`. `--all` resets runtime data to an empty state by clearing `.debugbundle/local/events/`, `.debugbundle/local/browser-relay-spool/`, `.debugbundle/bundles/local/`, `.debugbundle/bundles/cloud/`, and rewriting `.debugbundle/local/state.json`, while preserving generated config such as `.debugbundle/profile.json`, `.debugbundle/local/connection.json`, and the managed agent-skill scaffold.
 
@@ -3267,6 +3325,7 @@ All setup and verification commands with `--json` must return:
 
 ```
 debugbundle incidents [--source <local|cloud>] [--project-id <id>] [--environment <env>] [--service <name>] [--status <active|open|resolved|regressed|all>] [--severity <level>] [--first-seen-after <ISO8601>] [--attention-after <ISO8601>] [--cursor <cursor>] [--limit <n>] [--json]
+debugbundle incidents trends [--project-id <uuid>] [--timezone <IANA-zone>] [--auth-file <path>] [--json]
 debugbundle inspect <incident-id> [--source <local|cloud>] [--json]
 debugbundle resolve <incident-id> [incident-id ...] [--source <local|cloud>] [--json]
 debugbundle reopen <incident-id> [incident-id ...] [--source <local|cloud>] [--json]
@@ -3274,7 +3333,7 @@ debugbundle bundle <incident-id> [--source <local|cloud>] [--json]
 debugbundle logs <incident-id> [--level <level>] [--cursor <cursor>] [--limit <n>] [--json]
 debugbundle reproduce <incident-id> [--source <local|cloud>] [--json]
 debugbundle services [--json]
-debugbundle analytics summary --project-id <id> [--from <ISO8601>] [--to <ISO8601>] [--last <duration>] [--json]
+debugbundle analytics summary --project <id> [--from <ISO8601>] [--to <ISO8601>] [--last <duration>] [--granularity <hour|day>] [--service <name>] [--environment <name>] [--limit <n>] [--include-series] [--auth-file <path>] [--json]
 debugbundle analytics routes --project-id <id> [--from <ISO8601>] [--to <ISO8601>] [--last <duration>] [--json]
 debugbundle analytics devices --project-id <id> [--from <ISO8601>] [--to <ISO8601>] [--last <duration>] [--json]
 debugbundle analytics referrers --project-id <id> [--from <ISO8601>] [--to <ISO8601>] [--last <duration>] [--json]
@@ -3316,11 +3375,12 @@ Analytics CLI commands are hosted/self-host API-backed commands. They require ac
 ### 2.5 Alert Commands
 
 ```
-debugbundle alert list --project-id <id> [--limit <n>] [--include-scope <true|false>] [--auth-file <path>] [--json]
+debugbundle alert list --project-id <id> [--limit <n>] [--include-scope <true|false>] [--include-environments <true|false>] [--auth-file <path>] [--json]
+debugbundle alert coverage --project-id <id> --service <name> --environment <name> --severity <level> [--availability <true|false>] [--json]
 debugbundle alert groups --project-id <id> [--limit <n>] [--cursor <cursor>] [--auth-file <path>] [--json]
 debugbundle alert group <direct|email_digest> <group-id> --project-id <id> [--limit <n>] [--cursor <cursor>] [--auth-file <path>] [--json]
-debugbundle alert create --project-id <id> --channel <channel> --condition <condition> [--service-id <id>] [--severity-min <level>] [--cooldown <seconds>] --config-json <json> [--is-enabled <true|false>] [--auth-file <path>] [--json]
-debugbundle alert update <id> --project-id <id> [--service-id <id|null>] [--channel <channel>] [--condition <condition>] [--severity-min <level|null>] [--cooldown <seconds>] [--config-json <json|null>] [--is-enabled <true|false>] [--auth-file <path>] [--json]
+debugbundle alert create --project-id <id> --channel <channel> --condition <condition> [--service-id <id>] [--environments-json <array>] [--severity-min <level>] [--severity-lifecycle-scope <new_incident|incident_regressed|both>] [--cooldown <seconds>] --config-json <json> [--is-enabled <true|false>] [--auth-file <path>] [--json]
+debugbundle alert update <alert-id> --project-id <id> [--service-id <id|null>] [--channel <channel>] [--condition <condition>] [--environments-json <array>] [--severity-min <level|null>] [--severity-lifecycle-scope <new_incident|incident_regressed|both|null>] [--cooldown <seconds>] [--config-json <json|null>] [--rotate-signing-secret <true|false>] [--is-enabled <true|false>] [--project-scope current_project] [--auth-file <path>] [--json]
 debugbundle alert delete <id> --project-id <id> [--auth-file <path>] [--json]
 ```
 
@@ -3401,8 +3461,8 @@ These commands manage remote probe activations. `probe activate` remains a Solo+
 ```
 debugbundle health checks list --project-id <id> [--limit <n>] [--auth-file <path>] [--json]
 debugbundle health checks get <check-id> --project-id <id> [--auth-file <path>] [--json]
-debugbundle health checks create --project-id <id> --name <name> --url <url> --interval-seconds <n> [--method <GET|HEAD>] [--expected-status-min <code>] [--expected-status-max <code>] [--timeout-ms <n>] [--failure-threshold <n>] [--recovery-threshold <n>] [--environment <name>] [--service <name|null>] [--enabled <true|false>] [--auth-file <path>] [--json]
-debugbundle health checks update <check-id> --project-id <id> [--name <name>] [--url <url>] [--method <GET|HEAD>] [--expected-status-min <code>] [--expected-status-max <code>] [--timeout-ms <n>] [--interval-seconds <n>] [--failure-threshold <n>] [--recovery-threshold <n>] [--environment <name>] [--service <name|null>] [--enabled <true|false>] [--auth-file <path>] [--json]
+debugbundle health checks create --project-id <id> --name <name> --url <url> --interval-seconds <n> [--method <GET|HEAD>] [--expected-status-min <code>] [--expected-status-max <code>] [--timeout-ms <n>] [--failure-threshold <n>] [--recovery-threshold <n>] [--environment <name>] [--incident-severity <medium|high|critical>] [--service <name|null>] [--enabled <true|false>] [--auth-file <path>] [--json]
+debugbundle health checks update <check-id> --project-id <id> [--name <name>] [--url <url>] [--method <GET|HEAD>] [--expected-status-min <code>] [--expected-status-max <code>] [--timeout-ms <n>] [--interval-seconds <n>] [--failure-threshold <n>] [--recovery-threshold <n>] [--environment <name>] [--incident-severity <medium|high|critical>] [--service <name|null>] [--enabled <true|false>] [--auth-file <path>] [--json]
 debugbundle health checks delete <check-id> --project-id <id> [--auth-file <path>] [--json]
 debugbundle health checks test --project-id <id> --url <url> [--method <GET|HEAD>] [--expected-status-min <code>] [--expected-status-max <code>] [--timeout-ms <n>] [--auth-file <path>] [--json]
 debugbundle health checks results <check-id> --project-id <id> [--limit <n>] [--auth-file <path>] [--json]
@@ -3411,10 +3471,23 @@ debugbundle health checks daily-rollups <check-id> --project-id <id> [--limit <n
 
 These commands manage hosted health checks without requiring SDK changes. Read commands are available to any authorized project member. Create, update, delete, and test require owner/admin authorization. `health checks test` is side-effect-free and does not create incidents or retained history. Passing `--service null` during create or update clears the optional service label.
 
+### Hosted Availability Maintenance
+
+Allowlisted operators use `/internal/maintenance` or the supported `GET/POST /v1/operator/availability-maintenance` and `POST /v1/operator/availability-maintenance/{id}/end` routes. Each window stores its reason and operator identities. CLI and ordinary MCP require the bound short-lived maintenance proof issued in a verified email-code session. Operators can end an active window early. The deadline ends it automatically. Before activation, qualify compatible workers, since the storage boundary rejects in-window writes from older workers.
+
+```sh
+debugbundle health maintenance list --operator-proof-file <path>
+debugbundle health maintenance start --operator-proof-file <path> --expires-at <iso-time> --reason <reason>
+debugbundle health maintenance end <window-id> --operator-proof-file <path>
+```
+
+The corresponding ordinary MCP tools are `list_availability_maintenance_windows`, `start_availability_maintenance_window` and `end_availability_maintenance_window`. Health check list and detail reads accept `include_maintenance=true` for active maintenance and pending verification. Results accept it for the private window ID, and daily rollups accept it for the excluded count. The CLI and ordinary MCP request these fields and retry the predecessor projection when the API rejects the new query. Public status and owner preview accept the same query option and expose safe aggregate flags and counts only.
+
 ### 2.12 Capture Policy Commands
 
 ```
 debugbundle capture-policy get [--project <id>] [--json]
+debugbundle capture-policy 404-suggestions --project <id> [--auth-file <path>] [--json]
 debugbundle capture-policy set [--project <id>] --preset <minimal|balanced|investigative> [--json]
 debugbundle capture-policy set [--project <id>] --override capture_logs=warning --override capture_request_events=failures_only [--json]
 debugbundle capture-policy set [--project <id>] --override capture_diagnostic_context=<true|false|null> [--json]
@@ -3497,6 +3570,7 @@ debugbundle project members list --project-id <id> [--auth-file <path>] [--json]
 debugbundle project members invites --project-id <id> [--auth-file <path>] [--json]
 debugbundle project members invite --project-id <id> --email <email> --role <admin|member> [--auth-file <path>] [--json]
 debugbundle project members cancel-invite <invite-id> --project-id <id> [--auth-file <path>] [--json]
+debugbundle project members resend-invite <invite-id> --project-id <id> [--auth-file <path>] [--json]
 debugbundle project members update-role <user-id> --project-id <id> --role <admin|member> [--auth-file <path>] [--json]
 debugbundle project members remove <user-id> --project-id <id> [--auth-file <path>] [--json]
 debugbundle project members leave --project-id <id> [--auth-file <path>] [--json]
@@ -3679,6 +3753,7 @@ These tools expose the hosted health-check management surface for agents and aut
 
 ```
 get_capture_policy            → same result as GET /v1/projects/{id}/capture-policy
+list_request_route_suggestions → same result as GET /v1/projects/{id}/capture-policy/404-suggestions
 update_capture_policy         → same result as PATCH /v1/projects/{id}/capture-policy
 ```
 
@@ -3745,6 +3820,7 @@ list_project_members         → same result as GET /v1/projects/{id}/members
 list_project_member_invites  → same result as GET /v1/projects/{id}/invites
 invite_project_member        → same result as POST /v1/projects/{id}/invite
 cancel_project_member_invite → same result as DELETE /v1/projects/{id}/invites/{inviteId}
+resend_project_member_invite → same result as POST /v1/projects/{id}/invites/{inviteId}/resend
 update_project_member_role   → same result as PATCH /v1/projects/{id}/members/{userId}
 remove_project_member        → same result as DELETE /v1/projects/{id}/members/{userId}
 leave_project                → same result as DELETE /v1/projects/{id}/membership
@@ -4547,3 +4623,25 @@ The CLI uses `offers creator_code_status`, `offers code --code CODE
 --expected-code CURRENT`, and `offers creator_analytics --days 30`. Ordinary MCP
 uses `get_creator_code_status`, `claim_creator_code` with optional
 `expected_code`, and `get_creator_referral_analytics`.
+
+### Signed-in project and operator navigation
+
+Project browser links include a name prefix and an encoded project UUID. UUID
+links and older name prefixes resolve through the same project access check and
+preserve descendant paths, query parameters and fragments. The API, CLI and MCP
+continue to address projects by UUID.
+
+The signed-in Internal area links to `/internal/analytics`,
+`/internal/programmes` and `/internal/maintenance` according to each surface’s
+existing browser access check. Older operator URLs redirect to the matching tab.
+The shared email-code prompt restores the selected tab after verification. The web client opts into
+visibility hints on its existing session read and email-code verification using
+`Accept: application/json; profile=debugbundle-internal`. The response's
+`internal_access` object contains only eligible sections. Each section still
+checks the request against its server-owned operator gate.
+
+### Workspace incident trends
+
+`GET /v1/incidents/trends?timezone=Europe%2FLjubljana` uses the same live member, organisation and retained-origin access checks as the incident list. The optional IANA zone defaults to UTC. Supply `project_id` to constrain the existing read to that project and its authorised origins. Ordinary MCP exposes `get_incident_trends` with optional `projectId`. CLI exposes `debugbundle incidents trends --project-id <uuid> --timezone Europe/Ljubljana --json`.
+
+The result contains `today`, project counts, seven local dates in `days` and week/month comparisons. The additive `month_days` field covers the local date one calendar month earlier through today when the month comparison is available. It is null when monthly access or comparison coverage is unavailable. Today includes distinct retained incidents opened or regressed since local midnight. Earlier dates count distinct incidents observed on each day. Each comparison carries the signed change in active and regressed backlog and the distinct activity on the earlier day through the same local time. Coverage before the forward migration yields null. Month comparison requires paid access for every contributing project, or self-host. Only identifiers, timestamps and numeric changes are retained in the 33-day transition window. Project deletion removes its history.

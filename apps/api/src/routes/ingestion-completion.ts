@@ -31,6 +31,7 @@ interface IngestionCompletion {
   rejected_metrics: IngestionRejectedMetricEvent[];
   rejected_diagnostics: IngestionRejectedDiagnosticEvent[];
   billed_count: number;
+  usage_already_recorded?: boolean;
   usage_starts_at: string | null;
   usage_ends_at: string | null;
   previous_used: number | null;
@@ -47,6 +48,7 @@ type IngestionResponse = ReturnType<typeof evidenceCapabilityResponse> & {
 export async function completeIngestion(input: IngestionCompletion): Promise<IngestionResponse> {
   const { dependencies, project, request } = input;
   if (
+    !input.usage_already_recorded &&
     input.billed_count > 0 &&
     input.usage_starts_at !== null &&
     project.organization_id !== undefined &&
@@ -59,6 +61,7 @@ export async function completeIngestion(input: IngestionCompletion): Promise<Ing
     });
   }
   if (
+    !input.usage_already_recorded &&
     input.billed_count > 0 &&
     input.usage_starts_at !== null &&
     dependencies.billingManagement?.incrementProjectUsageCounter !== undefined

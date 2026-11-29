@@ -46,6 +46,7 @@ async function mutateIncident(path: string): Promise<IncidentRecord> {
     })
   );
   invalidateDashboardReads("/v1/projects", "resource");
+  invalidateDashboardReads("/v1/incidents/trends", "resource");
   return normalizeIncidentRecord(body.incident);
 }
 
@@ -67,6 +68,7 @@ async function mutateIncidents(path: string, incidentIds: string[]): Promise<Inc
     })
   );
   invalidateDashboardReads("/v1/projects", "resource");
+  invalidateDashboardReads("/v1/incidents/trends", "resource");
   return body.incidents.map(normalizeIncidentRecord);
 }
 
@@ -89,6 +91,7 @@ async function mutateImprovement(
       headers: buildBrowserSessionHeaders()
     })
   );
+  invalidateDashboardReads("/v1/improvements", "resource");
   return normalizeImprovementRecord(body.improvement);
 }
 
@@ -104,6 +107,7 @@ export async function snoozeImprovement(
       body: JSON.stringify({ snoozed_until: snoozedUntil })
     })
   );
+  invalidateDashboardReads("/v1/improvements", "resource");
   return normalizeImprovementRecord(body.improvement);
 }
 
@@ -314,7 +318,8 @@ export async function listProjectIncidents(
   projectId: string,
   limit = 50,
   cursor?: string,
-  status?: IncidentStatusFilter
+  status?: IncidentStatusFilter,
+  options: { attentionAfter?: string | undefined } = {}
 ): Promise<{
   incidents: IncidentRecord[];
   nextCursor: string | null;
@@ -324,6 +329,7 @@ export async function listProjectIncidents(
   const searchParams = new URLSearchParams({ project_id: projectId, limit: String(limit) });
   if (cursor !== undefined) searchParams.set("cursor", cursor);
   if (status !== undefined) searchParams.set("status", status);
+  if (options.attentionAfter) searchParams.set("attention_after", options.attentionAfter);
   if (cursor === undefined) searchParams.set("include_total_count", "true");
   const body = await readJson<{
     incidents: IncidentRecord[];

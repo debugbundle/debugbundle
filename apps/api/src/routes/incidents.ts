@@ -1,3 +1,4 @@
+import { IncidentTrendsQuerySchema } from "../../../../packages/shared-types/src/incident-trends.js";
 import { memberReadScope, memberJobRequest } from "../member-access-scope.js";
 import type { ProjectJobInitiator } from "../../../../packages/storage/src/project-job-authorization.js";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -203,6 +204,35 @@ async function resolveBulkIncidentOrganizationGroups(input: {
 }
 
 export function registerIncidentRoutes(app: FastifyInstance, dependencies: ApiDependencies): void {
+  app.get("/v1/incidents/trends", async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const member = await requireRateLimitedMemberAuth(
+      request,
+      reply,
+      dependencies,
+      "retrieval-read"
+    );
+    if (!member) return;
+    const query = IncidentTrendsQuerySchema.safeParse(request.query);
+    if (!query.success) return reply.status(400).send({ error: "invalid_query" });
+    let timezone: string;
+    try {
+      timezone = new Intl.DateTimeFormat("en", { timeZone: query.data.timezone }).resolvedOptions()
+        .timeZone;
+    } catch {
+      return reply.status(400).send({ error: "invalid_query" });
+    }
+    if (!dependencies.incidentRetrieval.readTrends)
+      return reply.status(503).send({ error: "incident_trends_unavailable" });
+    return reply.send(
+      await dependencies.incidentRetrieval.readTrends({
+        user_id: member.member_id,
+        ...memberReadScope(member),
+        ...(query.data.project_id ? { project_id: query.data.project_id } : {}),
+        timezone
+      })
+    );
+  });
   app.get("/v1/incidents", async (request, reply) => {
     const member = await requireRateLimitedMemberAuth(
       request,

@@ -1,5 +1,5 @@
 import { formatAnalyticsDimensionValue } from "../../lib/analytics-presentation.js";
-import { ArrowRightIcon, LoaderCircleIcon, RefreshCwIcon } from "lucide-react";
+import { ArrowRightIcon, LoaderCircleIcon, RefreshCwIcon, RouteIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -14,6 +14,8 @@ import { Badge } from "../ui/badge.js";
 import { Button } from "../ui/button.js";
 import { Notice } from "../ui/notice.js";
 import { Skeleton } from "../ui/skeleton.js";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.js";
+import { TableActionsHead, TableRowActions } from "./table-row-actions.js";
 
 type ImpactState =
   | { status: "loading" }
@@ -221,42 +223,35 @@ export function IncidentAnalyticsImpact({
       {impact.journey_patterns.length === 0 ? null : (
         <div className="flex flex-col gap-3">
           <h4 className="text-sm font-medium">Linked journey patterns</h4>
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full min-w-[34rem] text-sm">
-              <thead className="bg-muted/40 text-left text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Transition</th>
-                  <th className="px-3 py-2 text-right font-medium">Affected sessions</th>
-                  <th className="px-3 py-2 text-right font-medium">Evidence</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {impact.journey_patterns.map((pattern, patternIndex) => (
-                  <tr key={`${pattern.from_route_key}:${pattern.to_route_key}:${patternIndex}`}>
-                    <td className="px-3 py-2 font-medium">
-                      {pattern.from_route_key} to {pattern.to_route_key}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {pattern.affected_sessions}
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="flex flex-wrap justify-end gap-2">
-                        {pattern.sample_ids.map((sampleId, sampleIndex) => (
-                          <Link
-                            key={sampleId}
-                            to={`/projects/${projectId}/analytics/journeys/${sampleId}`}
-                            className="font-medium hover:underline"
-                          >
-                            View journey {sampleIndex + 1}
-                          </Link>
-                        ))}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Transition</TableHead>
+                <TableHead className="text-right">Affected sessions</TableHead>
+                <TableActionsHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {impact.journey_patterns.map((pattern, patternIndex) => (
+                <TableRow key={`${pattern.from_route_key}:${pattern.to_route_key}:${patternIndex}`}>
+                  <TableCell className="font-medium">
+                    {pattern.from_route_key} to {pattern.to_route_key}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {pattern.affected_sessions}
+                  </TableCell>
+                  <TableRowActions
+                    label={`Actions for ${pattern.from_route_key} to ${pattern.to_route_key}`}
+                    actions={pattern.sample_ids.map((sampleId, sampleIndex) => ({
+                      label: `View journey ${sampleIndex + 1}`,
+                      icon: RouteIcon,
+                      to: `/projects/${projectId}/analytics/journeys/${sampleId}`
+                    }))}
+                  />
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
       )}
 

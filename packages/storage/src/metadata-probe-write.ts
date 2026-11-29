@@ -1,4 +1,6 @@
-import { ProjectProbeError } from "./project-probe-errors.js";
+import { ProjectProbeAllowanceError, ProjectProbeError } from "./project-probe-errors.js";
+import { readBillingUsageContext } from "./billing-usage-context.js";
+import { readProbeActivationUsage } from "./probe-activation-usage-schema.js";
 import { resolveProbeSigningContext } from "./metadata-probe-signing.js";
 import { getTierCapabilities } from "../../shared-types/src/index.js";
 import { randomUUID } from "node:crypto";
@@ -24,6 +26,15 @@ export function createMetadataProbeWrites(
   return {
     async createProbeActivationForProjectInOrganization(input) {
       return runInTransaction(db, async (tx) => {
+        let monthlyAllowance: import("./project-probe-errors.js").ProbeMonthlyAllowance | undefined;
+        let admittedAt: string | undefined;
+        if (input.enforce_monthly_allowance) {
+          // Billing updates and deletion lock the organisation first. Fetch the
+          // authoritative window in the same transaction that inserts the charge.
+          await tx.query("SELECT id FROM organizations WHERE id=$1 FOR NO KEY UPDATE", [
+            input.organization_id
+          ]);
+        }
         // Membership/configuration writes take this same root lock. Recheck access
         // after the fence, so a pre-cutover or revoked actor cannot commit a probe.
         await tx.query("SELECT debugbundle_assert_project_scope_write($1::uuid)", [
@@ -52,6 +63,27 @@ export function createMetadataProbeWrites(
           throw new ProjectProbeError("shared_access_suspended", 403);
         if (!getTierCapabilities(project.organization_plan).remote_probes)
           throw new ProjectProbeError("upgrade_required", 403);
+        if (input.enforce_monthly_allowance) {
+          const clock = await tx.query<{ now: string }>(
+            "SELECT clock_timestamp()::text AS now",
+            []
+          );
+          const time = clock.rows[0]?.now;
+          if (!time) throw new Error("probe_admission_clock_unavailable");
+          admittedAt = time;
+          const billing = await readBillingUsageContext(tx, {
+            organization_id: input.organization_id,
+            now: new Date(time)
+          });
+          if (billing === null) throw new Error("probe_admission_billing_unavailable");
+          monthlyAllowance = {
+            ...billing.usageWindow,
+            used: await readProbeActivationUsage(tx, input.organization_id, billing.usageWindow),
+            limit: billing.capabilities.monthly_remote_activations * billing.totalCapacityUnits
+          };
+          if (monthlyAllowance.used >= monthlyAllowance.limit)
+            throw new ProjectProbeAllowanceError(monthlyAllowance);
+        }
         const active = await tx.query<{ cnt: string }>(
           `
           SELECT count(*)::text AS cnt FROM probe_activations WHERE project_id=ANY(debugbundle_project_origins($1::uuid))
@@ -115,6 +147,22 @@ export function createMetadataProbeWrites(
           ...(input.sdk_service ? { sdk_service: input.sdk_service } : {})
         });
         const activationId = randomUUID();
+        if (monthlyAllowance !== undefined) {
+          // Renewal owns the window boundary. Attribute a late activation to the
+          // authoritative window while preserving its actual creation time below.
+          await tx.query(
+            `INSERT INTO probe_activation_usage(activation_id,organization_id,accounted_at)
+             VALUES($1,$2,LEAST(GREATEST($3::timestamptz,$4::timestamptz),
+              $5::timestamptz - interval '1 microsecond'))`,
+            [
+              activationId,
+              input.organization_id,
+              admittedAt,
+              monthlyAllowance.starts_at,
+              monthlyAllowance.ends_at
+            ]
+          );
+        }
         const trigger = generateProbeTriggerToken({
           projectId: signing.project_id,
           scopeOriginIds: signing.origins,
@@ -131,8 +179,8 @@ export function createMetadataProbeWrites(
         >(
           `
           INSERT INTO probe_activations(id,project_id,created_by_member_id,label_pattern,service,environment,trigger_token_hash,
-            trigger_expires_at,expires_at,scope_origin_ids,service_definition_id)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::uuid[],$11)
+            trigger_expires_at,expires_at,scope_origin_ids,service_definition_id,created_at)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::uuid[],$11,COALESCE($12::timestamptz,now()))
           RETURNING id AS activation_id,label_pattern,service,environment,created_at::text,expires_at::text,trigger_expires_at::text`,
           [
             activationId,
@@ -145,7 +193,8 @@ export function createMetadataProbeWrites(
             input.trigger_expires_at,
             input.expires_at,
             origins,
-            definition?.id ?? null
+            definition?.id ?? null,
+            admittedAt ?? null
           ]
         );
         const activation = inserted.rows[0];
@@ -168,6 +217,7 @@ export function createMetadataProbeWrites(
             trigger_expires_at: activation.trigger_expires_at
           },
           trigger_token: trigger.plaintext,
+          ...(monthlyAllowance === undefined ? {} : { monthly_allowance: monthlyAllowance }),
           runtime_project_id: signing.project_id,
           runtime_scope_origin_ids: signing.origins,
           runtime_service: signing.service

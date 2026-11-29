@@ -1,3 +1,5 @@
+import { AvailabilityIncidentSeveritySchema } from "../../../packages/shared-types/src/availability-severity.js";
+import { AlertEnvironmentsSchema } from "../../../packages/shared-types/src/alert-environments.js";
 import {
   AlertEmailConfigSchema,
   AlertSlackConfigSchema,
@@ -388,6 +390,7 @@ export const WebhookTestBodySchema = z
 export const AlertsQuerySchema = z
   .object({
     project_id: z.string().guid(),
+    include_environments: z.literal("true").optional(),
     include_scope: z
       .enum(["true", "false"])
       .transform((value) => value === "true")
@@ -455,6 +458,7 @@ export const ProjectSlackDestinationDeleteParamsSchema = z
   .strict();
 
 const BaseCreateAlertBodySchema = {
+  environments: AlertEnvironmentsSchema.optional(),
   project_id: z.string().guid(),
   service_id: z.string().guid().optional(),
   condition_type: AlertConditionTypeSchema,
@@ -497,6 +501,7 @@ export const CreateAlertBodySchema = z.discriminatedUnion("channel", [
 ]);
 
 const BaseUpdateAlertBodySchema = {
+  environments: AlertEnvironmentsSchema.optional(),
   project_scope: z.literal("current_project").optional(),
   service_id: z.string().guid().nullable().optional(),
   condition_type: AlertConditionTypeSchema.optional(),
@@ -737,7 +742,16 @@ export const MemberTokenListQuerySchema = TokenListQuerySchema.extend({
   include_scope: z.enum(["true", "false"]).optional()
 });
 
+export const AvailabilityCheckListQuerySchema = TokenListQuerySchema.extend({
+  include_incident_severity: z.literal("true").optional(),
+  include_maintenance: z.literal("true").optional()
+});
+export const AvailabilityCheckHistoryQuerySchema = TokenListQuerySchema.extend({
+  include_maintenance: z.literal("true").optional()
+});
+
 const AvailabilityCheckBodyShape = {
+  incident_severity: AvailabilityIncidentSeveritySchema.optional(),
   name: z.string().min(1).max(120),
   url: z.string().url(),
   method: z.enum(["GET", "HEAD"]).default("GET"),

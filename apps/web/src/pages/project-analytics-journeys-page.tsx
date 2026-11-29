@@ -1,6 +1,8 @@
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { RouteIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { useOutletContext } from "react-router-dom";
 
 import { AnalyticsJourneySamplesCard } from "../components/system/analytics-journey-samples-card.js";
 import { AnalyticsSectionHeader } from "../components/system/analytics-section-header.js";
@@ -75,7 +77,11 @@ export function ProjectAnalyticsJourneysPage(): JSX.Element {
         onRefresh={() => setAttempt((current) => current + 1)}
       />
 
-      {isLoading && response === null ? <Skeleton className="h-64 w-full" /> : null}
+      {isLoading && response === null ? (
+        <PendingContent className="min-h-64">
+          <Skeleton className="h-64 w-full" />
+        </PendingContent>
+      ) : null}
 
       {hasError ? (
         <Notice title="Could not load journey patterns" tone="destructive">
@@ -117,6 +123,7 @@ export function ProjectAnalyticsJourneysPage(): JSX.Element {
               <TableHead className="text-right">Unique sessions</TableHead>
               <TableHead className="text-right">Share</TableHead>
               <TableHead>Retained samples</TableHead>
+              <TableActionsHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -133,21 +140,15 @@ export function ProjectAnalyticsJourneysPage(): JSX.Element {
                 <TableCell className="text-right tabular-nums">
                   {PERCENT_FORMAT.format(pattern.transition_share)}
                 </TableCell>
-                <TableCell>
-                  {pattern.sample_ids.length === 0 ? (
-                    <span className="text-sm text-muted-foreground">None retained</span>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {pattern.sample_ids.map((sampleId, index) => (
-                        <Button key={sampleId} asChild variant="outline" size="xs">
-                          <Link to={`/projects/${projectId}/analytics/journeys/${sampleId}`}>
-                            Sample {index + 1}
-                          </Link>
-                        </Button>
-                      ))}
-                    </div>
-                  )}
-                </TableCell>
+                <TableCell>{pattern.sample_ids.length || "None retained"}</TableCell>
+                <TableRowActions
+                  label={`Actions for ${pattern.from_route_key} to ${pattern.to_route_key}`}
+                  actions={pattern.sample_ids.map((sampleId, index) => ({
+                    label: `Sample ${index + 1}`,
+                    icon: RouteIcon,
+                    to: `/projects/${projectId}/analytics/journeys/${sampleId}`
+                  }))}
+                />
               </TableRow>
             ))}
           </TableBody>

@@ -9,20 +9,9 @@ import {
   formatSeverity,
   formatAlertCooldown
 } from "../../lib/alert-form.js";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger
-} from "../ui/alert-dialog.js";
 import { Badge } from "../ui/badge.js";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.js";
-import { TableActionButton } from "./table-action-button.js";
+import { TableActionsHead, TableRowActions } from "./table-row-actions.js";
 import { AlertScopeSummary } from "./alert-scope-summary.js";
 
 export function AlertRulesTable({
@@ -51,7 +40,7 @@ export function AlertRulesTable({
           <TableHead>Minimum severity</TableHead>
           <TableHead>Cooldown</TableHead>
           <TableHead>Status</TableHead>
-          <TableHead className="text-right">Actions</TableHead>
+          <TableActionsHead />
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -63,6 +52,11 @@ export function AlertRulesTable({
             <TableCell>{formatAlertCondition(alert.condition_type)}</TableCell>
             <TableCell className="max-w-xs whitespace-normal break-words">
               <AlertScopeSummary alert={alert} />
+              {alert.environments?.length ? (
+                <div className="text-muted-foreground">
+                  Environments: {alert.environments.join(", ")}
+                </div>
+              ) : null}
             </TableCell>
             <TableCell>{formatSeverityLifecycleScopeForAlert(alert)}</TableCell>
             <TableCell>
@@ -74,35 +68,28 @@ export function AlertRulesTable({
                 {alert.is_enabled ? "enabled" : "disabled"}
               </Badge>
             </TableCell>
-            <TableCell className="text-right">
-              {canManageAlertRule(alert, userId, effectiveRole) ? (
-                <div className="flex items-center justify-end gap-1">
-                  <TableActionButton label="Edit" icon={PencilIcon} onClick={() => onEdit(alert)} />
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <TableActionButton label="Delete" icon={Trash2Icon} />
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Delete alert rule</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          This will permanently remove this alert rule. Incident lifecycle events
-                          will no longer be delivered through this channel.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => void onDelete(alert.alert_id)}>
-                          Delete alert
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </div>
-              ) : (
-                <span className="text-sm text-muted-foreground">-</span>
-              )}
-            </TableCell>
+            <TableRowActions
+              label={`Actions for alert ${formatAlertChannelWithDestination(alert, slackDestinations)}`}
+              actions={
+                canManageAlertRule(alert, userId, effectiveRole)
+                  ? [
+                      { label: "Edit", icon: PencilIcon, onSelect: () => onEdit(alert) },
+                      {
+                        label: "Delete",
+                        icon: Trash2Icon,
+                        destructive: true,
+                        confirm: {
+                          title: "Delete alert rule",
+                          description:
+                            "This will permanently remove this alert rule. Incident lifecycle events will no longer be delivered through this channel.",
+                          label: "Delete alert"
+                        },
+                        onSelect: () => void onDelete(alert.alert_id)
+                      }
+                    ]
+                  : []
+              }
+            />
           </TableRow>
         ))}
       </TableBody>

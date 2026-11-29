@@ -1,5 +1,9 @@
+import { readAnalyticsOverviewSeries } from "../../../packages/storage/src/analytics-overview-series.js";
 import { createPostgresAnalyticsFilterOptionsStore } from "../../../packages/storage/src/analytics-filter-options-store.js";
-import type { AnalyticsSettingsUpdate } from "../../../packages/shared-types/src/index.js";
+import {
+  isSelfHostMode,
+  type AnalyticsSettingsUpdate
+} from "../../../packages/shared-types/src/index.js";
 import {
   createPostgresAnalyticsBundleGenerationStore,
   createPostgresAnalyticsJourneySampleStore,
@@ -28,7 +32,9 @@ type DefaultAnalyticsDependencies = {
 export function createDefaultAnalyticsDependencies(input: {
   db: Queryable;
   queue: QueueClient;
+  atomicMonthlyAllowance?: boolean;
 }): DefaultAnalyticsDependencies {
+  const enforceMonthlyAllowance = input.atomicMonthlyAllowance === true && !isSelfHostMode();
   const bundleGenerationStore = createPostgresAnalyticsBundleGenerationStore(input.db);
   const journeySampleStore = createPostgresAnalyticsJourneySampleStore(input.db);
   const metricsStore = createPostgresAnalyticsMetricsStore(input.db);
@@ -69,6 +75,7 @@ export function createDefaultAnalyticsDependencies(input: {
         void request.organization_id;
         return metricsStore.getUsageSummary(request);
       },
+      getUsageSeriesForProject: (request) => readAnalyticsOverviewSeries(input.db, request),
       getRouteMetricsForProject: (
         request: ProjectScoped<Parameters<typeof metricsStore.getRouteMetrics>[0]>
       ) => {
@@ -137,6 +144,7 @@ export function createDefaultAnalyticsDependencies(input: {
       }
     },
     analyticsBundles: {
+      enforcesMonthlyAllowance: enforceMonthlyAllowance,
       listAnalyticsBundleGenerationsForProject: (
         request: ProjectScoped<
           Parameters<typeof bundleGenerationStore.listAnalyticsBundleGenerationsForProject>[0]
@@ -157,6 +165,7 @@ export function createDefaultAnalyticsDependencies(input: {
       ) => {
         void request.organization_id;
         const generation = await bundleGenerationStore.reserveAnalyticsBundleGeneration({
+          ...(enforceMonthlyAllowance ? { billing_organization_id: request.organization_id } : {}),
           project_id: request.project_id,
           opportunity_id: request.opportunity_id ?? null,
           requested_by_user_id: request.requested_by_user_id,
@@ -167,7 +176,10 @@ export function createDefaultAnalyticsDependencies(input: {
           analysis_spec: request.analysis_spec
         });
 
-        if (generation.status === "pending" || generation.status === "running") {
+        if (
+          !enforceMonthlyAllowance &&
+          (generation.status === "pending" || generation.status === "running")
+        ) {
           await input.queue.enqueue("build-analytics-bundle", {
             ...(generation.initiating_authority === undefined
               ? {}

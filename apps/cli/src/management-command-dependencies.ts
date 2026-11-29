@@ -89,6 +89,7 @@ import type {
   listInvitesWithAuthCommand as defaultListInvitesCommand,
   listMembersWithAuthCommand as defaultListMembersCommand,
   removeMemberWithAuthCommand as defaultRemoveMemberCommand,
+  resendInviteWithAuthCommand as defaultResendInviteCommand,
   updateMemberRoleWithAuthCommand as defaultUpdateMemberRoleCommand
 } from "./member-commands.js";
 import type {
@@ -234,6 +235,7 @@ export type ManagementCommandDependencies = {
   listInvitesCommand?: typeof defaultListInvitesCommand;
   inviteMemberCommand?: typeof defaultInviteMemberCommand;
   cancelInviteCommand?: typeof defaultCancelInviteCommand;
+  resendInviteCommand?: typeof defaultResendInviteCommand;
   updateMemberRoleCommand?: typeof defaultUpdateMemberRoleCommand;
   removeMemberCommand?: typeof defaultRemoveMemberCommand;
   leaveProjectCommand?: typeof defaultLeaveProjectCommand;

@@ -109,8 +109,10 @@ describe("analytics journey sample store", () => {
     ).resolves.toBe("created");
   });
 
-  it("reports existing retained sample reservations without counting them as new", async (): Promise<void> => {
-    const queryMock = vi.fn().mockResolvedValue({ rows: [] });
+  it.each([true, false])("reports retained sample reservations with artifact readiness %s", async (hasArtifact): Promise<void> => {
+    const queryMock = vi.fn()
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ has_artifact: hasArtifact }] });
     const store = createPostgresAnalyticsJourneySampleStore(createDb(queryMock));
 
     await expect(
@@ -131,7 +133,7 @@ describe("analytics journey sample store", () => {
         expires_at: "2026-07-16T10:00:00.000Z",
         created_at: "2026-07-09T10:00:00.000Z"
       })
-    ).resolves.toBe("exists");
+    ).resolves.toBe(hasArtifact ? "exists" : "pending");
   });
 
   it("records retained sample metadata with idempotent merge semantics", async (): Promise<void> => {

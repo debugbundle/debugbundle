@@ -26,6 +26,7 @@ export interface AvailabilityCheckFormState {
   failure_threshold: string;
   recovery_threshold: string;
   environment: string;
+  incident_severity?: AvailabilityCheckRecord["incident_severity"];
   service_name: string;
   enabled: boolean;
 }
@@ -94,6 +95,7 @@ export function buildCheckDraft(formState: AvailabilityCheckFormState): {
   failure_threshold: number;
   recovery_threshold: number;
   environment?: string;
+  incident_severity?: AvailabilityCheckRecord["incident_severity"];
   service_name?: string | null;
   enabled: boolean;
 } | null {
@@ -133,6 +135,7 @@ export function buildCheckDraft(formState: AvailabilityCheckFormState): {
     failure_threshold: failureThreshold,
     recovery_threshold: recoveryThreshold,
     enabled: formState.enabled,
+    ...(formState.incident_severity === undefined ? {} : { incident_severity: formState.incident_severity }),
     ...(formState.environment.trim() === "" ? {} : { environment: formState.environment.trim() }),
     ...(formState.service_name.trim() === ""
       ? { service_name: null }
@@ -276,6 +279,8 @@ export function getAvailabilityErrorMessage(error: unknown): string {
 
   if (error instanceof Error) {
     switch (error.message) {
+      case "availability_severity_writes_disabled":
+        return "Incident severity editing is temporarily unavailable. Try again later.";
       case "availability_check_limit_reached":
         return "This project or organization already uses the health-check capacity allowed by the current plan.";
       case "availability_check_interval_too_low":
@@ -299,7 +304,7 @@ export async function loadProjectAvailabilityChecks(input: {
   setLoadErrorMessage: (value: string | null) => void;
 }): Promise<void> {
   try {
-    const response = await listProjectAvailabilityChecks(input.projectId, 50);
+    const response = await listProjectAvailabilityChecks(input.projectId, 50, { includeIncidentSeverity: true, includeMaintenance: true });
     input.setChecks(response.checks);
     input.setLimits(response.limits);
     input.setLoadErrorMessage(null);
@@ -318,7 +323,7 @@ export async function refreshProjectAvailabilityChecks(input: {
   preferredCheckId: string | null;
   setSelectedCheckId: (value: string | null) => void;
 }): Promise<AvailabilityChecksRefreshState> {
-  const response = await listProjectAvailabilityChecks(input.projectId, 50, { refresh: true });
+  const response = await listProjectAvailabilityChecks(input.projectId, 50, { refresh: true, includeIncidentSeverity: true, includeMaintenance: true });
   input.setChecks(response.checks);
   input.setLimits(response.limits);
   input.setLoadErrorMessage(null);
@@ -351,22 +356,20 @@ export async function loadProjectAvailabilityCheckHistory(input: {
   selectedCheckId: string;
   setResults: (value: AvailabilityCheckResultRecord[] | null) => void;
   setRollups: (value: AvailabilityCheckDailyRollupRecord[] | null) => void;
+  setHistoryError?: (value: string | null) => void;
+  refresh?: boolean;
 }): Promise<void> {
-  try {
-    const [nextResults, nextRollups] = await Promise.all([
-      listProjectAvailabilityCheckResults(input.projectId, input.selectedCheckId, 20),
-      listProjectAvailabilityCheckDailyRollups(input.projectId, input.selectedCheckId, 30)
-    ]);
-    input.setResults(nextResults);
-    input.setRollups(nextRollups);
-  } catch (error) {
-    if (isInvalidSessionError(error)) {
-      input.setResults([]);
-      input.setRollups([]);
-      return;
-    }
-
-    input.setResults([]);
-    input.setRollups([]);
-  }
+  const [results, rollups] = await Promise.allSettled([
+    listProjectAvailabilityCheckResults(input.projectId, input.selectedCheckId, 20, true),
+    listProjectAvailabilityCheckDailyRollups(input.projectId, input.selectedCheckId, 30, {
+      refresh: input.refresh === true,
+      includeMaintenance: true
+    })
+  ]);
+  input.setResults(results.status === "fulfilled" ? results.value : []);
+  input.setRollups(rollups.status === "fulfilled" ? rollups.value : []);
+  input.setHistoryError?.(
+    rollups.status === "rejected" && !isInvalidSessionError(rollups.reason)
+      ? getAvailabilityErrorMessage(rollups.reason) : null
+  );
 }

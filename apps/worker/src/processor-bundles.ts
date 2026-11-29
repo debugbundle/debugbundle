@@ -1,3 +1,7 @@
+import {
+  BundleRequestAllowanceError,
+  type BundleRequestAllowance
+} from "../../../packages/storage/src/bundle-request-admission.js";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { isProjectJobRequestAuthorized } from "./project-job-authorization.js";
 import { collectDiagnosticContext } from "./processor-evidence-context.js";
@@ -90,61 +94,72 @@ export async function processNextBuildBundleJob(
       return { processed: false, reason: "incident_missing" };
     }
 
-    const alreadyRecorded =
-      (await dependencies.incidentStore.hasBundleGenerationForSourceEvent?.({
+    const enforceMonthlyAllowance = dependencies.atomicMonthlyBundleAdmission === true;
+    const alreadyRecorded = !enforceMonthlyAllowance &&
+      ((await dependencies.incidentStore.hasBundleGenerationForSourceEvent?.({
         incident_id: job.incident_id,
         event_id: job.event_id
-      })) ?? false;
+      })) ?? false);
 
+    const markAllowanceReached = async (allowance: BundleRequestAllowance): Promise<void> => {
+      if (dependencies.operationalEmailDeliveryStore !== undefined) {
+        await queueAllowanceLimitReachedNotification({
+          store: dependencies.operationalEmailDeliveryStore,
+          project_id: incident.project_id,
+          meter: "monthly_bundle_requests",
+          used: allowance.used,
+          limit: allowance.limit,
+          usage_window_starts_at: allowance.starts_at,
+          usage_window_ends_at: allowance.ends_at
+        });
+      }
+      await dependencies.incidentStore.markBundleGenerationFailure?.({
+        incident_id: incident.incident_id,
+        reason: "monthly_quota_exceeded"
+      });
+      await recordProjectMetricDeltas(dependencies, {
+        projectId: incident.project_id,
+        occurredAt: job.occurred_at,
+        source: "worker.build_bundle",
+        dedupeKey: `failure_bundle_generation_failed:${job.incident_id}:${job.event_id}`,
+        deltas: { failure_bundle_generations_failed: 1 }
+      });
+    };
+
+    let allowance: BundleRequestAllowance | undefined;
     let billingSummary: Awaited<
-      ReturnType<
-        NonNullable<BuildBundleWorkerDependencies["billingStore"]>["getBillingSummaryForProject"]
-      >
+      ReturnType<NonNullable<BuildBundleWorkerDependencies["billingStore"]>["getBillingSummaryForProject"]>
     > | null = null;
-
-    if (!alreadyRecorded && dependencies.billingStore !== undefined) {
+    if (!enforceMonthlyAllowance && !alreadyRecorded && dependencies.billingStore !== undefined) {
       billingSummary = await dependencies.billingStore.getBillingSummaryForProject({
         project_id: incident.project_id,
         now: new Date().toISOString()
       });
-      const allowance = billingSummary?.allowances.monthly_bundle_requests;
-
-      if (billingSummary !== null && allowance !== undefined && allowance.used >= allowance.limit) {
-        if (dependencies.operationalEmailDeliveryStore !== undefined) {
-          await queueAllowanceLimitReachedNotification({
-            store: dependencies.operationalEmailDeliveryStore,
-            project_id: incident.project_id,
-            meter: "monthly_bundle_requests",
-            used: allowance.used,
-            limit: allowance.limit,
-            usage_window_starts_at: billingSummary.usage_window.starts_at,
-            usage_window_ends_at: billingSummary.usage_window.ends_at
-          });
+      const meter = billingSummary?.allowances.monthly_bundle_requests;
+      if (billingSummary !== null && meter !== undefined) {
+        allowance = { ...billingSummary.usage_window, ...meter };
+        if (allowance.used >= allowance.limit) {
+          await markAllowanceReached(allowance);
+          return { processed: true, reason: "monthly_quota_exceeded" };
         }
-        await dependencies.incidentStore.markBundleGenerationFailure?.({
-          incident_id: incident.incident_id,
-          reason: "monthly_quota_exceeded"
-        });
-        await recordProjectMetricDeltas(dependencies, {
-          projectId: incident.project_id,
-          occurredAt: job.occurred_at,
-          source: "worker.build_bundle",
-          dedupeKey: `failure_bundle_generation_failed:${job.incident_id}:${job.event_id}`,
-          deltas: {
-            failure_bundle_generations_failed: 1
-          }
-        });
-
-        return { processed: true, reason: "monthly_quota_exceeded" };
       }
     }
 
-    const bundleMetadata = await dependencies.incidentStore.reserveBundleGeneration({
-      incident_id: job.incident_id,
-      event_id: job.event_id,
-      occurred_at: job.occurred_at,
-      trigger: job.trigger
-    });
+    let bundleMetadata;
+    try {
+      bundleMetadata = await dependencies.incidentStore.reserveBundleGeneration({
+        incident_id: job.incident_id,
+        event_id: job.event_id,
+        occurred_at: job.occurred_at,
+        trigger: job.trigger,
+        ...(enforceMonthlyAllowance ? { enforce_monthly_allowance: true } : {})
+      });
+    } catch (error) {
+      if (!(error instanceof BundleRequestAllowanceError)) throw error;
+      await markAllowanceReached(error.allowance);
+      return { processed: true, reason: "monthly_quota_exceeded" };
+    }
+    allowance = bundleMetadata.monthly_allowance ?? allowance;
     // Reservation preserves a newer source when jobs arrive out of order. The
     // older job does not own that source's primary-occurrence override and must
     // not replace its bundle with missing or incorrectly associated evidence.
@@ -207,7 +222,7 @@ export async function processNextBuildBundleJob(
       job: {
         trigger: bundleMetadata.trigger
       },
-      incident,
+      incident: { ...incident, severity: job.availability_episode_severity ?? incident.severity },
       linkBaseUrls: buildWorkerBundleLinkBaseUrls(workerEnv),
       bundleMetadata: {
         generation_number: bundleMetadata.generation_number,
@@ -250,21 +265,16 @@ export async function processNextBuildBundleJob(
       }
     });
 
-    if (
-      !alreadyRecorded &&
-      billingSummary !== null &&
-      dependencies.operationalEmailDeliveryStore !== undefined
-    ) {
-      const bundleAllowance = billingSummary.allowances.monthly_bundle_requests;
+    if (allowance !== undefined && dependencies.operationalEmailDeliveryStore !== undefined) {
       await queueAllowanceThresholdNotifications({
         store: dependencies.operationalEmailDeliveryStore,
         project_id: incident.project_id,
         meter: "monthly_bundle_requests",
-        previous_used: bundleAllowance.used,
-        next_used: bundleAllowance.used + 1,
-        limit: bundleAllowance.limit,
-        usage_window_starts_at: billingSummary.usage_window.starts_at,
-        usage_window_ends_at: billingSummary.usage_window.ends_at
+        previous_used: allowance.used,
+        next_used: allowance.used + 1,
+        limit: allowance.limit,
+        usage_window_starts_at: allowance.starts_at,
+        usage_window_ends_at: allowance.ends_at
       });
     }
 

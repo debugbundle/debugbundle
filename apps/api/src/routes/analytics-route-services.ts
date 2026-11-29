@@ -329,9 +329,24 @@ export async function sendAnalyticsBundleGenerationResponse(
 export async function requireAnalyticsMetricsQuery(
   request: FastifyRequest,
   reply: FastifyReply,
-  dependencies: ApiDependencies
-): Promise<AuthorizedAnalyticsQuery | null> {
-  const parsedQuery = parseAnalyticsSummaryQuery(request.query);
+  dependencies: ApiDependencies,
+  options: { acceptSeries?: boolean } = {}
+): Promise<
+  (AuthorizedAnalyticsQuery & { include_series?: boolean; origin_project_ids?: string[] }) | null
+> {
+  let query = request.query;
+  let includeSeries = false;
+  if (options.acceptSeries && query && typeof query === "object" && "include_series" in query) {
+    const { include_series, ...rest } = query;
+    const seriesFlag = z.enum(["true", "false"]).safeParse(include_series);
+    if (!seriesFlag.success) {
+      await reply.status(400).send({ error: "invalid_query" });
+      return null;
+    }
+    includeSeries = seriesFlag.data === "true";
+    query = rest;
+  }
+  const parsedQuery = parseAnalyticsSummaryQuery(query);
   if (!parsedQuery.success) {
     await reply.status(400).send({ error: "invalid_query" });
     return null;
@@ -356,6 +371,10 @@ export async function requireAnalyticsMetricsQuery(
   }
   return {
     ...parsedQuery.data,
+    ...(includeSeries ? { include_series: true } : {}),
+    ...(auth.access.origin_project_ids
+      ? { origin_project_ids: auth.access.origin_project_ids }
+      : {}),
     from: range.from,
     to: range.to,
     organization_id: auth.access.organization_id

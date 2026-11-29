@@ -6,6 +6,40 @@ import {
 } from "../../helpers/api-retrieval.js";
 
 describe("api-retrieval incidents", () => {
+  it("validates trend zones and rejects caller-supplied scope before aggregation", async () => {
+    const readTrends = vi
+      .fn()
+      .mockResolvedValue({
+        today: 0,
+        projects: [],
+        days: [],
+        week: null,
+        month: null,
+        month_allowed: false
+      });
+    const app = createServer({ readTrends });
+    const headers = { authorization: "Bearer dbundle_mem_test" };
+    for (const query of ["timezone=Not%2FAZone", "origin_project_ids=somewhere"]) {
+      expect(
+        (await app.inject({ method: "GET", url: "/v1/incidents/trends?" + query, headers }))
+          .statusCode
+      ).toBe(400);
+    }
+    expect((await app.inject({ method: "GET", url: "/v1/incidents/trends" })).statusCode).toBe(401);
+    expect(readTrends).not.toHaveBeenCalled();
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/incidents/trends?timezone=Europe%2FLjubljana",
+      headers
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toContain("no-store");
+    expect(readTrends).toHaveBeenCalledWith(
+      expect.objectContaining({ user_id: expect.any(String), timezone: "Europe/Ljubljana" })
+    );
+    await app.close();
+  });
+
   it("includes the total page count on the first incident page", async () => {
     const countIncidentsForOrganization = vi.fn().mockResolvedValue(21);
     const app = createServer({ countIncidentsForOrganization });

@@ -34,6 +34,7 @@ function createServer(
           listPendingInvitesForProject: ReturnType<typeof vi.fn>;
           createInviteForProject: ReturnType<typeof vi.fn>;
           cancelInviteForProject: ReturnType<typeof vi.fn>;
+          resendInviteForProject?: ReturnType<typeof vi.fn>;
           updateProjectMemberRole: ReturnType<typeof vi.fn>;
           removeProjectMember: ReturnType<typeof vi.fn>;
           leaveProjectMembership: ReturnType<typeof vi.fn>;
@@ -190,6 +191,45 @@ function createServer(
 }
 
 describe("api project member routes", () => {
+  it("returns the saved invitation and cooldown after unconfirmed delivery without leaking the link", async () => {
+    const invite = {
+      invite_id: INVITE_ID, project_id: PROJECT_ID, email: "recipient@example.test",
+      role: "viewer", expires_at: "2026-12-05T00:00:00.000Z"
+    };
+    const rotate = vi.fn().mockResolvedValueOnce({ kind: "rotated", invite })
+      .mockResolvedValueOnce({ kind: "cooldown", retry_after_seconds: 45 });
+    const sendProjectInviteEmail = vi.fn().mockRejectedValue(new Error("email_timeout"));
+    const app = createServer({
+      inviteEmails: { sendProjectInviteEmail },
+      projectCollaboration: {
+        listMembersForProject: vi.fn(), listPendingInvitesForProject: vi.fn(),
+        createInviteForProject: vi.fn(), cancelInviteForProject: vi.fn(),
+        resendInviteForProject: rotate, updateProjectMemberRole: vi.fn(),
+        removeProjectMember: vi.fn(), leaveProjectMembership: vi.fn()
+      }
+    });
+    try {
+      const request = {
+        method: "POST" as const, url: `/v1/projects/${PROJECT_ID}/invites/${INVITE_ID}/resend`,
+        headers: { authorization: "Bearer dbundle_mem_valid" }
+      };
+      const delivery = await app.inject(request);
+      expect(delivery.statusCode).toBe(503);
+      expect(delivery.headers["retry-after"]).toBe("60");
+      expect(delivery.json()).toEqual({ error: "project_invite_delivery_unconfirmed", invite });
+      const token = sendProjectInviteEmail.mock.calls[0]?.[0]?.token as string;
+      expect(token).toBeTruthy();
+      expect(delivery.body).not.toContain(token);
+      expect(rotate.mock.calls[0]?.[0]?.invite_token_hash).toMatch(/^[a-f0-9]{64}$/);
+      const retry = await app.inject(request);
+      expect(retry.statusCode).toBe(429);
+      expect(retry.headers["retry-after"]).toBe("45");
+      expect(sendProjectInviteEmail).toHaveBeenCalledTimes(1);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("rejects unauthenticated requests and missing collaboration dependencies", async (): Promise<void> => {
     const unauthenticatedApp = createServer({
       memberAuth: {

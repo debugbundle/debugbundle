@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTheme } from "../../lib/theme.js";
 import { cn } from "../../lib/utils.js";
 
@@ -7,47 +7,197 @@ interface CountSeries {
   values: readonly (number | null)[];
 }
 
+interface ChartPlot {
+  width: number;
+  height: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  x: (index: number) => number;
+  y: (value: number) => number;
+}
+
+function positionTooltip(
+  plot: ChartPlot,
+  x: number,
+  value: number | null | undefined
+): CSSProperties {
+  const gap = 8;
+  const placeRight = x <= plot.width / 2;
+  const y = value == null ? plot.top : plot.y(value);
+
+  // Use the side with more room, and keep the box on the chart at either edge.
+  return {
+    ...(placeRight ? { left: x + gap } : { right: plot.width - x + gap }),
+    ...(y <= plot.height / 2 ? { top: y } : { bottom: plot.height - y }),
+    maxWidth: (placeRight ? plot.width - x : x) - gap * 2
+  };
+}
+
 const number = new Intl.NumberFormat();
 
-/** Bounded daily count series. Null values leave a gap in the plotted line. */
+/** Bounded daily series. Null values leave a gap in the plotted line. */
 export function CountLineChart({
   className,
   label,
   dates,
-  series
+  series,
+  unit = "",
+  interactive = false,
+  presentation = "compact",
+  tooltipDates
 }: {
   className?: string;
   label: string;
   dates: readonly string[];
-  series: readonly [CountSeries, CountSeries];
+  series: readonly [CountSeries] | readonly [CountSeries, CountSeries];
+  unit?: string;
+  interactive?: boolean;
+  presentation?: "compact" | "detail";
+  tooltipDates?: readonly string[] | undefined;
 }): JSX.Element {
+  const detailed = presentation === "detail";
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [plot, setPlot] = useState<ChartPlot>();
+  const [active, setActive] = useState<number | null>(null);
   const { resolvedTheme } = useTheme();
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;
-    const draw = (): void => drawChart(element, dates, series);
+    const draw = (): void => {
+      const geometry = drawChart(element, dates, series, unit, detailed);
+      if (interactive) setPlot(geometry);
+    };
     draw();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(draw);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [dates, series, resolvedTheme]);
+  }, [dates, series, unit, resolvedTheme, interactive, detailed]);
+  const activeIndex =
+    interactive && active !== null && dates.length > 0 ? Math.min(active, dates.length - 1) : null;
+  const guideX = activeIndex !== null ? plot?.x(activeIndex) : undefined;
+  const selectedSeries =
+    activeIndex === null ? -1 : series.findIndex((entry) => entry.values[activeIndex] != null);
+  const selectedValue =
+    activeIndex === null ? undefined : series[selectedSeries]?.values[activeIndex];
+  const tooltipStyle =
+    plot && guideX !== undefined ? positionTooltip(plot, guideX, selectedValue) : undefined;
 
   return (
     <figure className={cn("flex min-w-0 flex-col gap-3", className)}>
-      <figcaption className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground">
-        <span className="flex items-center gap-2">
-          <span aria-hidden="true" className="w-4 border-t-2 border-chart-2" />
-          {series[0].label}
-        </span>
-        <span className="flex items-center gap-2">
-          <span aria-hidden="true" className="w-4 border-t-2 border-dashed border-foreground" />
-          {series[1].label}
-        </span>
-      </figcaption>
-      <div className="h-40 sm:h-48">
+      {(!detailed || series.length > 1) && (
+        <figcaption className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground">
+          {series.map((entry, index) => (
+            <span key={entry.label} className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "w-4 border-t-2",
+                  index === 0 ? "border-chart-2" : "border-dashed border-foreground"
+                )}
+              />
+              {entry.label}
+            </span>
+          ))}
+        </figcaption>
+      )}
+      <div
+        className={cn(
+          "relative rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          detailed ? "h-52 sm:h-64" : "h-40 sm:h-48"
+        )}
+        tabIndex={interactive ? 0 : undefined}
+        aria-label={interactive ? "Use left and right arrows to inspect chart values" : undefined}
+        onFocus={
+          interactive && dates.length > 0
+            ? () => setActive((index) => index ?? dates.length - 1)
+            : undefined
+        }
+        onBlur={interactive ? () => setActive(null) : undefined}
+        onKeyDown={
+          interactive
+            ? (event) => {
+                if (event.key === "Escape") {
+                  setActive(null);
+                  return;
+                }
+                if (dates.length === 0 || (event.key !== "ArrowLeft" && event.key !== "ArrowRight"))
+                  return;
+                event.preventDefault();
+                const step = event.key === "ArrowRight" ? 1 : -1;
+                setActive((index) => Math.max(0, Math.min(dates.length - 1, (index ?? 0) + step)));
+              }
+            : undefined
+        }
+        onPointerMove={
+          interactive
+            ? (event) => {
+                if (!plot || dates.length === 0) return;
+                const { left, right } = plot;
+                const fraction =
+                  (event.clientX - event.currentTarget.getBoundingClientRect().left - left) /
+                  (right - left);
+                setActive(Math.round(Math.max(0, Math.min(1, fraction)) * (dates.length - 1)));
+              }
+            : undefined
+        }
+        onPointerLeave={interactive ? () => setActive(null) : undefined}
+      >
         <canvas ref={canvas} className="block size-full" role="img" aria-label={label} />
+        {plot && guideX !== undefined && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute border-l border-muted-foreground/50",
+              detailed && "border-dashed"
+            )}
+            style={{ left: guideX, top: plot.top, height: plot.bottom - plot.top }}
+          />
+        )}
+        {detailed && plot && guideX !== undefined && selectedValue != null && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-popover ring-1 ring-foreground",
+              selectedSeries === 0 ? "bg-chart-2" : "bg-foreground"
+            )}
+            style={{ left: guideX, top: plot.y(selectedValue) }}
+          />
+        )}
+        {activeIndex !== null && (
+          <output
+            className={
+              tooltipStyle
+                ? "pointer-events-none absolute z-10 grid w-40 gap-2 rounded-lg border border-border bg-popover px-3 py-2.5 text-xs text-popover-foreground shadow-md"
+                : "sr-only"
+            }
+            style={tooltipStyle}
+          >
+            <span className="font-semibold">
+              {tooltipDates?.[activeIndex] ?? dates[activeIndex]}
+            </span>
+            {series.map((entry, index) => {
+              const value = entry.values[activeIndex];
+              return (
+                <span key={entry.label} className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      index === 0 ? "bg-chart-2" : "bg-foreground"
+                    )}
+                  />
+                  <span className="min-w-0 flex-1 text-muted-foreground">{entry.label} </span>
+                  <span className="shrink-0 font-medium tabular-nums">
+                    {value == null ? "No data" : number.format(value) + (unit ? ` ${unit}` : "")}
+                  </span>
+                </span>
+              );
+            })}
+          </output>
+        )}
       </div>
     </figure>
   );
@@ -56,8 +206,10 @@ export function CountLineChart({
 function drawChart(
   canvas: HTMLCanvasElement,
   dates: readonly string[],
-  series: readonly [CountSeries, CountSeries]
-): void {
+  series: readonly CountSeries[],
+  unit: string,
+  detailed: boolean
+): ChartPlot | undefined {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   if (width === 0 || height === 0 || dates.length === 0) return;
@@ -69,12 +221,19 @@ function drawChart(
   canvas.width = Math.round(width * ratio);
   canvas.height = Math.round(height * ratio);
   context.scale(ratio, ratio);
-  context.font = `11px ${style.fontFamily}`;
+  context.font = `${detailed ? 12 : 11}px ${style.fontFamily}`;
   const peak = Math.max(1, ...series.flatMap(({ values }) => values.map((value) => value ?? 0)));
   const step = Math.ceil(peak / 4);
   const steps = Math.ceil(peak / step);
-  const left = Math.ceil(context.measureText(number.format(steps * step)).width) + 12;
-  const right = width - 22;
+  const axisLabel = (value: number): string =>
+    unit === "" ? number.format(value) : `${number.format(value)} ${unit}`;
+  const labelWidth = Math.max(...dates.map((date) => context.measureText(date).width));
+  const labelInset = Math.ceil(labelWidth / 2) + 4;
+  const left = Math.max(
+    Math.ceil(context.measureText(axisLabel(steps * step)).width) + 12,
+    labelInset
+  );
+  const right = width - Math.max(22, labelInset);
   const top = 10;
   const bottom = height - 24;
   if (right <= left || bottom <= top) return;
@@ -93,15 +252,19 @@ function drawChart(
     context.moveTo(left, position);
     context.lineTo(right, position);
     context.stroke();
-    context.fillText(number.format(value), left - 8, position);
+    if (value > 0) context.fillText(axisLabel(value), left - 8, position);
   }
   context.textAlign = "center";
-  const ticks = Math.max(1, Math.min(dates.length, Math.floor(width / 72), 7));
+  const ticks = Math.max(
+    1,
+    Math.min(dates.length, Math.floor(width / Math.max(72, labelWidth + 12)), 7)
+  );
   for (let index = 0; index < ticks; index += 1) {
     const date = Math.round((index * (dates.length - 1)) / Math.max(1, ticks - 1));
     context.fillText(dates[date]!, x(date), height - 9);
   }
 
+  const markerRadius = detailed && dates.length <= 14 ? 3 : 2;
   for (const [index, dataset] of series.entries()) {
     const colour = style.getPropertyValue(index === 0 ? "--chart-2" : "--foreground").trim();
     context.strokeStyle = colour;
@@ -121,11 +284,15 @@ function drawChart(
     });
     context.stroke();
     dataset.values.forEach((value, day) => {
-      if (value === null || dataset.values[day - 1] != null || dataset.values[day + 1] != null)
+      if (
+        value === null ||
+        (!detailed && (dataset.values[day - 1] != null || dataset.values[day + 1] != null))
+      )
         return;
       context.beginPath();
-      context.arc(x(day), y(value), 2, 0, 2 * Math.PI);
+      context.arc(x(day), y(value), markerRadius, 0, 2 * Math.PI);
       context.fill();
     });
   }
+  return { width, height, left, right, top, bottom, x, y };
 }

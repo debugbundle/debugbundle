@@ -1,4 +1,13 @@
-import { mkdir, readFile, readdir, stat, truncate, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  stat,
+  truncate,
+  writeFile
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
@@ -8,6 +17,80 @@ import { createWatchFixtureRepository } from "../../helpers/cli-watch-fixture.js
 import { watchCommand } from "../../../apps/cli/src/watch-command.js";
 
 describe("cli watch command", () => {
+  it("delivers a complete standalone PHP warning while the watched file is idle", async () => {
+    const root = await createWatchFixtureRepository();
+    const logPath = join(root, "php-errors.log");
+    await writeFile(logPath, "");
+    const controller = new AbortController();
+    const processCommand = vi.fn().mockResolvedValue({ exitCode: 0, output: "{}" });
+    let polls = 0;
+    const result = await watchCommand(
+      { logPath, format: "php-error", json: true },
+      {
+        cwd: () => root,
+        signal: controller.signal,
+        processCommand,
+        sleep: async () => {
+          polls++;
+          if (polls === 1) {
+            await appendFile(
+              logPath,
+              "[21-Mar-2026 10:20:30 UTC] PHP Warning:  Missing item in /srv/app.php on line 42\n"
+            );
+          } else if (polls === 3) {
+            expect(processCommand).toHaveBeenCalledOnce();
+            controller.abort();
+          }
+        }
+      }
+    );
+    expect(result.exitCode).toBe(0);
+    expect(processCommand).toHaveBeenCalledOnce();
+  });
+
+  it("drains a renamed source before reading a replacement file without duplicate events", async () => {
+    const root = await createWatchFixtureRepository();
+    const logPath = join(root, "slog.jsonl");
+    const controller = new AbortController();
+    let polls = 0;
+    const line = (message: string, seconds: number): string =>
+      `${JSON.stringify({ time: `2026-03-21T10:20:0${seconds}Z`, level: "ERROR", msg: message })}\n`;
+    await writeFile(logPath, line("Existing record", 0));
+    const result = await watchCommand(
+      { logPath, format: "go-slog-json", json: true },
+      {
+        cwd: () => root,
+        signal: controller.signal,
+        processCommand: async () => ({ exitCode: 0, output: "{}" }),
+        sleep: async () => {
+          polls++;
+          if (polls === 1) {
+            const bytes = Buffer.from(line("Split café", 1));
+            await appendFile(logPath, bytes.subarray(0, bytes.indexOf(Buffer.from("é")) + 1));
+          } else if (polls === 2) {
+            await appendFile(logPath, Buffer.from([0xa9]));
+            await appendFile(logPath, '"}\n');
+            await rename(logPath, `${logPath}.1`);
+          } else if (polls === 3) {
+            await writeFile(logPath, line("Next file", 2));
+          } else {
+            controller.abort();
+          }
+        }
+      }
+    );
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.output)).toMatchObject({ events_ingested: 2, batches_written: 2 });
+    const directory = join(root, ".debugbundle", "local", "events");
+    const files = await readdir(directory);
+    const payload = (
+      await Promise.all(files.map((name) => readFile(join(directory, name), "utf8")))
+    ).join("\n");
+    expect(payload).toContain("Split café");
+    expect(payload).toContain("Next file");
+    expect(payload).not.toContain("Existing record");
+  });
+
   it("tails only appended log content and processes it into local bundles", async () => {
     const rootDirectory = await createWatchFixtureRepository();
     const logPath = join(rootDirectory, "var", "log", "debugbundle.ndjson");
@@ -237,7 +320,7 @@ describe("cli watch command", () => {
     expect(result).toEqual({
       exitCode: 4,
       output:
-        "Unsupported --format value. Expected one of: debugbundle-ndjson, php-error, apache-error."
+        "Unsupported --format value. Expected one of: debugbundle-ndjson, php-error, apache-error, pino-json, go-slog-json."
     });
   });
 

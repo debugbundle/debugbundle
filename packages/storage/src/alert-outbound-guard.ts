@@ -27,6 +27,14 @@ function blocked(): Error {
   return new Error("alert_target_blocked");
 }
 
+// Keep the delivery-facing message stable while letting availability distinguish
+// an unavailable resolver from a DNS answer that violates the address policy.
+export class OutboundDnsLookupError extends Error {
+  constructor() {
+    super("alert_target_blocked");
+  }
+}
+
 function assertPublicAddress(address: string, family: number): void {
   if ((family !== 4 && family !== 6) || isIP(address) !== family ||
     blockedAddresses.check(address, family === 4 ? "ipv4" : "ipv6")) {
@@ -77,9 +85,9 @@ export async function resolveAlertOutboundAddress(
   try {
     answers = await resolve(hostname, { all: true, verbatim: true });
   } catch {
-    throw blocked();
+    throw new OutboundDnsLookupError();
   }
-  if (answers.length === 0) throw blocked();
+  if (answers.length === 0) throw new OutboundDnsLookupError();
   for (const answer of answers) assertPublicAddress(answer.address, answer.family);
   const first = answers[0]!;
   return { address: first.address, family: first.family as 4 | 6 };
@@ -87,28 +95,41 @@ export async function resolveAlertOutboundAddress(
 
 // The connector uses the validated DNS answer for its socket. A bounded pool
 // protects workers and API test sends from unbounded destination growth.
-const outboundAgent = new Agent({
-  connections: 4,
-  maxOrigins: 128,
-  connect: {
-    lookup(hostname, options, callback) {
-      resolveAlertOutboundAddress(hostname).then(
-        ({ address, family }) => {
-          if (options.all) callback(null, [{ address, family }]);
-          else callback(null, address, family);
-        },
-        () => callback(blocked(), "")
-      );
+type ConnectionMode = "pooled" | "fresh";
+
+function guardedAgent(connection: ConnectionMode): Agent {
+  return new Agent({
+    connections: 4,
+    maxOrigins: 128,
+    ...(connection === "fresh" ? { pipelining: 0, allowH2: false } : {}),
+    connect: {
+      lookup(hostname, options, callback) {
+        resolveAlertOutboundAddress(hostname).then(
+          ({ address, family }) => {
+            if (options.all) callback(null, [{ address, family }]);
+            else callback(null, address, family);
+          },
+          (error: Error) => callback(error, "")
+        );
+      }
     }
-  }
-});
+  });
+}
+
+const outboundAgent = guardedAgent("pooled");
+// A reused socket can survive a resolver outage. Each reference probe must dial again.
+const probeAgent = guardedAgent("fresh");
 
 /** Send only to a validated public destination and expose redirects to the caller. */
-export function fetchGuardedOutbound(target: string, init: RequestInit): Promise<Response> {
+export function fetchGuardedOutbound(
+  target: string,
+  init: RequestInit,
+  connection: ConnectionMode = "pooled"
+): Promise<Response> {
   assertAlertOutboundTarget(target);
   return nodeFetch(target, {
     ...init,
     redirect: "manual",
-    dispatcher: outboundAgent
+    dispatcher: connection === "fresh" ? probeAgent : outboundAgent
   } as RequestInit & { dispatcher: Agent });
 }

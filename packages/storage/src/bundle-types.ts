@@ -4,6 +4,7 @@ import type {
   BrowserResourceRoutes
 } from "../../shared-types/src/index.js";
 import type { BuildBundleJob } from "./queue-types.js";
+import type { BundleRequestAllowance } from "./bundle-request-admission.js";
 
 export type RetainedBundleOwnerReference =
   | {
@@ -103,6 +104,7 @@ export interface BundleBuildContextStore {
     event_id: string;
     occurred_at: string;
     trigger: BuildBundleJob["trigger"];
+    enforce_monthly_allowance?: boolean;
   }): Promise<{
     generation_number: number;
     created_at: string;
@@ -110,6 +112,7 @@ export interface BundleBuildContextStore {
     source_event_id: string;
     source_occurred_at: string;
     trigger: BuildBundleJob["trigger"];
+    monthly_allowance?: BundleRequestAllowance;
   }>;
   listIncidentEventReferences(input: { incident_id: string }): Promise<IncidentEventReference[]>;
   listProbeEventCandidatesForServiceWindow(input: {

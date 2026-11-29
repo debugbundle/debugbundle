@@ -1,4 +1,5 @@
 import type { AnalyticsEventEnvelope } from "../../shared-types/src/index.js";
+import type { AnalyticsIngestionAdmissionScope } from "./analytics-ingestion-admission.js";
 
 export interface AggregateAnalyticsEventsJob {
   project_id: string;
@@ -11,8 +12,10 @@ export interface AnalyticsQueueClient {
 }
 
 export interface AnalyticsIngestionPersistenceService {
+  durableAnalyticsIngestion?: boolean;
   persistAnalyticsAndEnqueue(
     event: AnalyticsEventEnvelope,
-    projectId: string
+    projectId: string,
+    scope?: AnalyticsIngestionAdmissionScope
   ): Promise<{ object_key: string }>;
 }

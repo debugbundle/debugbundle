@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, afterEach, expect, it, vi } from "vitest";
@@ -43,7 +44,9 @@ describe("alert management", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -94,7 +97,9 @@ describe("alert management", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -116,7 +121,7 @@ describe("alert management", () => {
 
     expect(await screen.findByText(/new incident/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /delete/i }));
+    await selectRowAction(user, /^Actions for alert /, "Delete");
     await user.click(await screen.findByRole("button", { name: /delete alert/i }));
 
     await waitFor(() => {
@@ -148,7 +153,9 @@ describe("alert management", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -244,7 +251,9 @@ describe("alert management", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -284,7 +293,9 @@ describe("alert management", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -304,7 +315,7 @@ describe("alert management", () => {
     render(<App initialEntries={["/projects/proj_123/alerts"]} />);
 
     expect(await screen.findByText(/new incident/i)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /delete/i }));
+    await selectRowAction(user, /^Actions for alert /, "Delete");
     await user.click(await screen.findByRole("button", { name: /^delete alert$/i }));
 
     expect(await screen.findByText(/could not delete alert rule/i)).toBeInTheDocument();

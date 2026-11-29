@@ -1,3 +1,4 @@
+import { OBJECT_DELETION_STATEMENTS } from "./object-deletion-schema.js";
 import { SELFHOST_PROJECT_ACTOR_ROLE_STATEMENT } from "./selfhost-organization-access-schema.js";
 import { REPORT_IDENTITY_BOOTSTRAP } from "./report-identity-schema.js";
 import { IMPROVEMENT_REVIEW_BOOTSTRAP } from "./improvement-review-schema.js";
@@ -53,6 +54,7 @@ import { STORAGE_BOOTSTRAP_STATEMENTS as CORE_STORAGE_BOOTSTRAP_STATEMENTS } fro
 
 export const STORAGE_BOOTSTRAP_STATEMENTS = [
   ...CORE_STORAGE_BOOTSTRAP_STATEMENTS,
+  ...OBJECT_DELETION_STATEMENTS,
   ...ORGANIZATION_MANAGEMENT_BOOTSTRAP,
   ...REFERRAL_BOOTSTRAP,
   ...REFERRAL_LEDGER_BOOTSTRAP,

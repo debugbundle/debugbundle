@@ -223,6 +223,8 @@ diagnostic results but does not change the last known customer status, incident 
 customer uptime. Operators receive a bounded signal; a confirmed endpoint failure remains a
 separate result and is still counted.
 
+For a scheduled DNS, connection or timeout failure, a worker with network verification enabled records `monitor_network_unverified` when both independent HTTPS references also fail at the network level.
+
 ### Monitored Project
 
 A project with at least one enabled hosted health check. The organization-wide
@@ -384,6 +386,8 @@ new failure IDs remain visible.
 
 ## Notification delivery terms
 
+- **Notification coverage.** A read-only preview of eligible channels for a new or regressed incident at a selected service, environment and severity. Provider delivery is recorded separately.
+
 - **Personal notification preferences:** A user's delivery choices for their own email, independently of the alert rule creator.
 - **Shared notification preferences:** Account/project delivery choices affecting configured team destinations; changes require owner or project admin authority.
 - **Notification pause:** A temporary or indefinite delivery override that preserves saved channel modes and incident monitoring. Resuming never replays suppressed history.
@@ -392,6 +396,8 @@ new failure IDs remain visible.
 - **Daily allowance admission:** One project/window's accepted daily delivery, recorded without recipients or telemetry. Its usage survives retries, rescheduling and queue/incident cleanup; moving already-admitted items does not consume another allowance.
 
 ## Billing operation terms
+
+- **Atomic monthly admission.** An enabled meter checks and reserves remaining monthly units in the same transaction so concurrent writers share the allowance.
 
 - **Checkout reservation:** One organisation's durable first-purchase attempt, binding its provider idempotency key and exact request. An old or uncertain attempt remains reserved until authoritative provider state permits completion or replacement.
 - **Subscription operation:** A durable, fenced owner request to change the existing subscription's plan or capacity. Prepared commands and provider keys survive retries; elapsed time alone never authorises another charge.

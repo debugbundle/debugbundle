@@ -174,13 +174,24 @@ release. Rust's service runtime does not extend the v1 evidence runtime enum.
 
 Monitor-internal errors are unverified executions, not evidence that the customer endpoint failed or recovered. They must retain raw diagnostic results without advancing either threshold, changing the last known customer health, opening or resolving a customer incident, or sending customer alerts/webhooks. The worker must report these errors to operators in bounded aggregates.
 
+For scheduled checks, a hosted worker must verify its own connectivity before counting a timeout, DNS failure or connection failure, including the first failure at a threshold of one. If both independent reference destinations also fail at the network level, retain the observation as unverified. An HTTP response from a customer endpoint follows the normal status rules. Planned maintenance is evaluated independently.
+
 **FR-AVC-03:** Availability checks must be manageable through API, CLI, MCP, and web using the same domain services. Authorized project members may read checks and retained results. Owner/admin callers may create, update, delete, enable/disable, and test checks. Test execution must be side-effect-free in V1 and must not create incidents or retained history rows.
+
+**FR-AVC-03a:** Availability checks have a configurable incident severity of
+medium, high or critical. Existing checks retain high. New checks default to
+critical for an effective environment of production or prod, and high otherwise.
+An environment-only edit preserves the saved severity. A severity edit applies
+on the next new incident or regression after recovery, with the same severity
+used by the incident, bundle, notifications, lifecycle automation and report facts.
 
 **FR-AVC-04:** Hosted availability checks must enforce tier capacity across three scopes: Free allows `1` saved check per project, `3` monitored projects per organization, `3` active checks per organization, and a minimum `300` second interval; Solo allows `3` saved checks per project, `10` monitored projects per organization, `30` active checks per organization, and a minimum `60` second interval; Team allows `10` saved checks per project, `10` monitored projects per organization, `50` active checks per organization, and a minimum `60` second interval. Total project creation remains unlimited; a monitored project is one with at least one enabled availability check. Existing checks that exceed count limits after an entitlement change remain visible but pause execution until eligible. Existing checks stored below the current interval floor remain enabled and execute at the effective plan minimum without rewriting persisted configuration or requiring a schema migration; new create/update requests below the floor are rejected. Team creation defaults to the recommended `failure_threshold` of `2`, while callers may explicitly select any supported threshold from `1` through `10`, including `1` for especially critical endpoints. A `30` second hosted interval is reserved for a future premium capacity option and is not included in the initial hosted tiers.
 
 Execution eligibility under FR-AVC-04 must exclude checks beyond the per-project saved-check cap before assigning organization active-check ranks. Preserved per-project excess must not consume execution slots or pause eligible checks in other monitored projects. API reads and worker claims must share this deterministic eligibility calculation.
 
-**FR-AVC-05:** DebugBundle must retain availability-check raw execution results and per-day rollups for at least 30 days, then purge older records. The retained daily rollups must be sufficient to back a future project status-history surface without a schema redesign.
+**FR-AVC-05:** DebugBundle must retain availability-check raw execution results and per-day rollups for at least 30 days, then purge older records. The project Health tab displays the retained daily cards with threshold-aware status, counts, mean duration, downtime and any excluded maintenance checks.
+
+**FR-AVC-05a:** Allowlisted hosted platform operators can schedule, start and end one audited, non-overlapping availability maintenance window at a time. Each window has a reason, operator identity, a half-open UTC interval and an automatic expiry no more than two hours after it starts. In-window polls retain raw outcomes and a separate coverage count. Their outcomes cannot advance streaks, transition an incident, or contribute to verified duration, uptime or downtime. Keep an existing outage visible and require fresh consecutive verified results after the effective end. Tenant and public status use safe aggregate coverage fields. Scoped operator proof for CLI and ordinary MCP binds to a live unrestricted member token.
 
 Only verified endpoint outcomes contribute to customer daily rollups and uptime denominators. A day containing only monitor-internal errors has no measured uptime and must not be presented as customer downtime.
 
@@ -193,6 +204,8 @@ The Health Status sidebar item must show a right-aligned red `!` badge when any 
 Daily status tooltips must move to every immediately adjacent block in either direction without requiring a second hover. Retain keyboard focus descriptions and dismissal across authenticated health, public pages and saved previews.
 
 The workspace, project, and check history percentages must be labeled `30-day uptime` and use successful verified checks divided by all verified checks in the displayed 30-day window. Aggregate percentages must weight by check counts, exclude unknown/unmonitored periods, and never use only the latest day or an average of per-check percentages. Current status remains separate from historical impact; explicitly daily dashboard summaries remain daily. Confirmed outage days must be red after recovery. For legacy history missing incident references, a check day with at least one hour of recorded downtime must also show outage impact; shorter unconfirmed interruptions remain amber. Duration labels must retain hours, minutes, and seconds without rounding away downtime. Project tooltips must identify summed durations across checks as total check downtime rather than elapsed project outage duration.
+
+Project Health displays the newest eight retained daily rows for the selected check. Its disclosure exposes the rest of the same 30-day history and resets when the selected check changes.
 
 **FR-AVC-07:** Each project may anchor one opt-in public status page. Only its owner may publish or unpublish, change its title, or explicitly include checks from projects with the same current owner and organization. New projects/checks are private. Reuse Health Status rows and their check-weighted 30-day UTC history; retain project/check names and customize the page title. Public output must be a strict sanitized aggregate allowlist with no internal IDs, endpoints, labels, plans, diagnostics, incidents, account data, logs, bundles, or credentials. Public reads cannot execute checks or change customer state. Unknown, stale and paused coverage cannot be presented as operational. Share links remain stable across saves/unpublishing; deleted/reassigned data is revalidated on reads. Provide owner preview and copy/open in Project Health plus API/CLI/ordinary MCP parity. Public pages follow the device light/dark preference from startup and react to changes without reading or modifying the dashboard theme preference. Their linked Powered by DebugBundle footer reuses the small existing brand mark above the underlined attribution with comfortable spacing. V1 has no templates, subscriptions or separate history page. See [the publication contract](public-status-pages.md) and [trust rules](../rules/public-status-pages.md).
 
@@ -342,6 +355,8 @@ Project list/detail metrics must include `attention_incidents_today`, counting i
 
 **FR-ALT-03:** Configurable via API, CLI, and MCP. An opt-in alert-list scope descriptor exposes accepted origin coverage independently of the selected service/environment filter, with bounded current-view service names and an exact total. Default response shapes remain compatible with installed strict clients; missing scope is unavailable, never implicitly project-wide.
 
+**FR-ALT-03a:** Ordinary alert rules can select exact environments independently of the service filter, within their accepted project origins. An empty list permits every environment. Omitting the field when editing preserves the saved selection. An explicit filter requires a known matching environment and also honours any service filter. Admission and dispatch use the current filter for the original event environment. Opt-in reads expose the list through API, CLI, ordinary MCP and the dashboard.
+
 **FR-ALT-04:** Severity-threshold alert rules must be able to notify for new incidents, incident regressions, or both. New severity-threshold alert rules default to both lifecycle events. Delivery dedupe must suppress reprocessing of the same lifecycle transition without permanently suppressing a later regression of the same incident; configured cooldown remains the independent cross-transition suppression control.
 
 **FR-ALT-05:** Opaque browser resource failures from the same project, service, environment, browser session, page origin/path, resource host and interruption class share a separate privacy-safe burst key within fixed 10-second capture-time buckets, without changing incident fingerprints or existing per-resource cooldown identities. Email retains eligible distinct incidents in project/recipient digests with configurable 1–300-second windows (default 10). Immediate channels enforce both burst suppression and configured cooldowns atomically; project-scoped cooldowns are opt-in per alert rule, isolated by environment and severity. Signed lifecycle webhooks retain their event stream.
@@ -398,6 +413,8 @@ Connected-mode doctor authentication probes must be bounded to one incident in t
 **FR-CLI-13:** Backend language support planning must provide at least one zero-install CLI path per supported ecosystem: either (a) a first-party parser for a common existing server log format, or (b) documented transformation into `debugbundle-ndjson`. This requirement does not apply to browser-only SDK support.
 
 **FR-CLI-14:** First-party CLI parsers must remain packaged, composable, and registry-driven so the CLI can grow format coverage without pushing parser-specific business logic back into `apps/cli`. External plugin loading is deferred until after the parser contract is stable.
+
+**FR-CLI-14a:** The registry accepts default Pino structured error output and Go `slog.JSONHandler` output alongside the existing formats. Both CLI commands read files in bounded UTF-8 chunks, retain multiline record boundaries and run mandatory sanitization before writing or forwarding. Watch follows file replacement and truncation. Canonical envelopes keep their event identities. Derived identities use the record order within the source rather than the read or transport boundaries. See [CLI log capture](cli-log-formats.md).
 
 **FR-CLI-15:** Agent-aware setup supports verified `codex`, `claude-code`, `gemini-cli`, and `muse-code` integrations through repeatable `--agent` selection and an interactive detected-agent chooser. `--agent none` removes only proven-owned integrations. Non-interactive/JSON setup without selection retains legacy behavior and any saved selection. Repeated setup preserves reviewed profiles, connections, and user content. Native guidance links/copies derive from the one canonical generated `.agents/skills/debugbundle/` tree; no separate skill package, external installer, or implicit MCP configuration is introduced. Muse Code reuses its documented instruction precedence and canonical skill root; shared instruction ownership survives agent deselection and template upgrades.
 
@@ -469,6 +486,8 @@ ClawHub's current security provider is ClawScan. Its [VirusTotal retirement](htt
 
 **FR-WEB-04:** Intentionally minimal — no heavy dashboard in V1.
 
+**FR-WEB-04a:** Show scoped incident changes versus the same local time last week or, when all visible project owners have a paid plan, last calendar month. Display one line of distinct opened or regressed incidents, using seven local days or the rolling calendar month selected in the dashboard header. A compact project breakdown sits between the summary cards and today's list at every viewport width and filters the list. Missing history yields gaps and the list loads independently of optional insights.
+
 **FR-WEB-05:** Web auth must use first-party server-issued session cookies. The SPA must not require browser-stored member-token auth for normal interactive use.
 
 ### 1.11a Billing Sync
@@ -500,6 +519,12 @@ See `/spec/billing.md` and `/spec/system-emails.md` for the detailed source-of-t
 **FR-WEB-06:** UI primitives must be shadcn-based, reusable, support dark and light themes from the start, and consume icons through a shared wrapper layer.
 
 **FR-WEB-07:** Project navigation and detail surfaces must expose sharing state clearly for both sides of collaboration. Shared-with-you projects and owner-owned projects that have active collaborators must both render a shared indicator, backed by project payload metadata that distinguishes `private`, `shared_by_you`, and `shared_with_you`.
+
+**FR-WEB-07a:** Signed-in project pages use a descriptive name prefix followed by a stable, lossless encoding of the existing project UUID. Legacy UUID and previously named links resolve via the existing access checks and preserve the subpage, query and fragment. Project names and project URL keys are replaced with route templates in the app’s page views and diagnostic payloads.
+
+**FR-WEB-07b:** A signed-in page change keeps the shell mounted. Project and analytics tab selection updates immediately. Shared pending content reserves space and only shows its skeleton after 300 ms of continuous loading. Responses from a previous project or account do not display in the new scope.
+
+**FR-WEB-07c:** A short divider separates Documentation and Access tokens from the main sidebar links. Secondary entries use the same full-width sidebar rows. Documentation opens in a new tab and Billing is available from the account menu. The secondary group includes Internal when an existing operator access check confirms eligibility. The Internal area uses a shared verified-email prompt and offers independently authorised Analytics, Programmes & offers, and Maintenance sections. Existing operator deep links redirect to the corresponding section.
 
 **FR-WEB-08:** In project settings and collaboration surfaces, role-based visibility must match server authorization: plain members do not see the members-management tab, receive only the resolved capture-policy preview, and do not see destructive settings sections; owner/admin callers receive the corresponding management affordances allowed by their role.
 
@@ -602,6 +627,12 @@ DebugBundle must preserve anonymized account-level aggregate usage metrics and r
 
 **FR-AUTH-04b:** Browser redirect callbacks controlled by external providers, including GitHub sign-in, GitHub App setup, and Slack OAuth, must validate every consumed or security-relevant query field and strip unknown query fields before domain logic runs. Malformed or duplicated consumed fields must fail closed. Signed provider webhooks are outside this compatibility rule and retain their signature and payload validation requirements.
 
+**FR-AUTH-04b:** Project and account deletion persist owned object cleanup
+obligations in the same transaction as owner deletion. Cleanup survives row
+removal and worker restarts. It honours writer deadlines, retries bounded
+batches and keeps evidence of the final empty scan. Existing privacy-safe
+aggregate and required payment retention follow FR-AUTH-04a.
+
 **FR-AUTH-05:** Agent-assisted signup flow supported (agent orchestrates, human completes trust step).
 
 **FR-AUTH-06:** Fixed project roles are Owner (billing owner, destructive project authority), Admin (current project-local collaborator/configuration/automation management), Member (current operational data/writes without administrator powers), and Viewer (read-only). Business adds fixed organisation Owner/Admin/Member with explicit selected/all-project grants as specified in FR-BUS-02. Org Admin cannot bill, transfer ownership, delete the account or administer Owner/peer Org Admins. No custom-role engine.
@@ -614,7 +645,7 @@ DebugBundle must preserve anonymized account-level aggregate usage metrics and r
 
 **FR-AUTH-10:** Legacy project access remains ownership or active explicit project membership. Shared project access never implies another project's access. Business can explicitly grant organisation-wide access under FR-BUS-02; only that grant includes future projects. Legacy token authority remains ownership/direct-sharing and cannot expand through new inherited grants.
 
-**FR-AUTH-10a:** Collaborator-management surfaces are admin-only. Plain members must not be able to list pending invites, invite collaborators, cancel invites, change collaborator roles, remove collaborators, or see the members-management surface in the web app.
+**FR-AUTH-10a:** Collaborator-management surfaces are admin-only. Plain members must not be able to list pending invites, invite collaborators, resend or cancel invites, change collaborator roles, remove collaborators, or see the members-management surface in the web app. A verified owner or admin with write authority can resend an unexpired pending invite from the Members page, API, CLI or ordinary MCP. Recheck current access, plan and seats under the invitation write locks. Apply the organization send limit and a 60-second cooldown from creation or rotation. Rotation invalidates the old link and renews the seven-day expiry while preserving invitation identity, recipient and grant.
 
 **FR-AUTH-10b:** For project-scoped automation resources that members may create in shared projects, including alert rules, webhooks, and GitHub dispatch rules, owner and admin may manage every resource while member-role collaborators may mutate only the resources they created themselves.
 When a collaborator is removed from a project or leaves a shared project, DebugBundle must remove only that collaborator's project-scoped automation resources for that project, including alert rules, webhooks, and GitHub dispatch rules. Project resources owned by other collaborators or the project owner must remain.
@@ -755,6 +786,13 @@ ClawHub directory acceptance requires at least five of the seven configured capa
 
 **FR-RPT-04:** New projects must create one enabled default email weekly report for the project owner. Browser-created projects use the browser timezone for that default schedule; non-browser creation paths fall back to UTC. A project may have at most one email weekly report channel.
 
+**FR-ONB-07a:** Hosted setup offers optional notification guidance separately
+from capture verification. Health-check create/edit previews which enabled
+rules match new and repeat outages for the selected scope, severity and current
+notification policy. Unknown coverage, pauses and off states are explicit.
+A coverage read never provisions credentials, creates incidents, queues deliveries
+or subscribes a destination.
+
 ### 1.18a Event Classification & Capture Policy
 
 > This section defines the authoritative event classification model, per-tier capture defaults, billing semantics, project-level capture presets, and surfacing rules. It supersedes any prior assumptions about flat per-event billing.
@@ -773,7 +811,7 @@ All eight canonical event types (FR-SDK-05) are assigned to one of three event c
 
 **FR-EVT-02:** Free tier billing must primarily meter Class A (incident signal) events. Class B and Class C events must not count against the primary `monthly_raw_ingested_events` allowance on Free. On paid tiers, Class A and Class B events count against the allowance; Class C operational signals are excluded on every tier.
 
-**FR-EVT-02a:** Hosted allowance enforcement must make every whole unit in the active tier-and-capacity limit usable. A valid operation that brings usage exactly to the limit is allowed; only work beyond the limit is rejected or suppressed. When a debug or analytics ingestion batch exceeds the remaining monthly allowance, the API must admit eligible events in input order through the exact remaining boundary, return indexed quota errors only for the surplus, and leave events excluded from that meter unaffected. Non-reservation counters must not reserve a conservative margin below the limit; concurrent requests may produce a small visible overage instead of an early rejection. A limit-reached notification must never report usage below its limit.
+**FR-EVT-02a:** Hosted allowance enforcement must make every whole unit in the active tier-and-capacity limit usable. A valid operation that brings usage exactly to the limit is allowed; only work beyond the limit is rejected or suppressed. When a debug or analytics ingestion batch exceeds the remaining monthly allowance, the API must admit eligible events in input order through the exact remaining boundary, return indexed quota errors only for the surplus, and leave events excluded from that meter unaffected. Atomic admission serialises billable work across the organisation and uses durable operation identities to prevent repeat charges. A provisional reservation is included in available capacity until durable acceptance or reconciliation. Legacy writers retain the prior no-margin behaviour during migration and may show a small concurrent overage until all writers use atomic admission. A limit-reached notification must never report usage below its limit.
 
 **FR-EVT-03:** The worker must only create or materially update incidents directly from Class A events. Class B events attach as context to existing incidents (via `trace_id` or time-window correlation), but unpromoted contextual `request_event` records, including repeated `4xx` responses, must not open or update a normal `request_failure` incident. Class C events are stored for operational visibility but never create incidents.
 
@@ -819,6 +857,8 @@ Advanced controls are optional. When unset, the preset's defaults apply. The ini
 **FR-EVT-08c:** When a promoted request failure is accepted, the worker must enqueue a deterministic incident-grouping path keyed by project, service, environment, normalized route template, HTTP method, and response status. The resulting incident must surface as `request_failure` through existing retrieval, bundle, CLI, MCP, and web incident flows.
 
 **FR-EVT-08e:** Common internet scanner routes such as WordPress, OWA, RDWeb, VPN, `/.env`, and autodiscover probes may remain stored as contextual request telemetry when accepted by capture policy, but must not open normal incidents as unpromoted `404` traffic. They can open incidents only when an operator explicitly promotes the exact status or a narrower status+path rule.
+
+**FR-EVT-08f:** Project Improvements displays read-only post-deploy 404 review suggestions to authorised project readers when all request evidence is enabled. Authorised editors can open Capture policy from the evidence. Suggestions are independent of the hosted improvement entitlement and lifecycle. Link a verified successful literal route and at least three distinct, separated 404s within 24 hours after a matching deployment. Use the same physical origin, captured service, environment, method and sanitized literal route. Exclude known scanners, stale evidence and routes with a later verified success. Explain the observed scope and that any current status/path policy edit applies project-wide. A review suggestion changes no capture policy and opens no incident.
 
 #### Surfacing Rules
 
@@ -933,6 +973,8 @@ This ensures Free behaves as **failure-first, not telemetry-first**.
 **FR-ANL-28:** Project analytics settings must support enable/disable, privacy mode, consent requirement, sampling, retention, saved funnels, and tier-bounded controlled custom dimensions.
 
 **FR-ANL-29:** Analytics UI implementation must follow `/rules/design-discipline.md`: reuse existing app patterns and components, prefer tables for comparable records, avoid decorative dashboard card sprawl, include loading/empty/error/disabled/quota/partial-data states, and keep analytics opportunities and bundles visible in both sidebar-level Analytics and project-level Analytics surfaces.
+
+**FR-ANL-29a:** Project Overview reuses the dashboard's four incident and health cards. Show the project's seven-day incident trend, 30-day verified health history and a seven-day sessions chart when analytics is enabled. The two trend cards share a row on wider screens when both are present and stack on narrow displays. Analytics Overview shows the existing totals above dedicated cards for the selectable traffic chart, exact route session counts and device session shares. The shared project analytics toolbar aligns time controls to the right and keeps the time-window selector label available to assistive technology. Fetch overview series through the existing project-scoped analytics rollups with at most 90 points, without a request per date or when the chart's metric selection changes. Preserve gaps in unavailable history.
 
 **FR-ANL-30:** Acquisition and activation flows are public project-scoped capabilities with customer-defined ordered steps and origins, ordinary project authorization, headless browser/HTTP capture, bounded cross-origin handoffs including dedicated auth pages, aggregate reports, API/CLI/MCP/web parity, and no dependency on DebugBundle business records. Follow `analytics-public-flows-20261003.md`.
 

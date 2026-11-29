@@ -186,6 +186,8 @@ Use `debugbundle analytics settings get --project <project-id>` to inspect avail
 
 Full CLI documentation: https://debugbundle.com/docs/cli
 
+For `ingest` and `watch`, the [log ingestion guide](https://debugbundle.com/docs/cli/log-ingestion/) covers native logger formats, NDJSON conversion and accepted input examples.
+
 ## License
 
 Apache-2.0

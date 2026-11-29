@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { APP_PRODUCTION, APP_ORIGIN, APP_DEFINITION, globalScope } from "./helpers/alert-scopes.js";
 import { parseRequestBody } from "./helpers/request-body.js";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
@@ -88,7 +89,7 @@ it.each([
   );
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
-  await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for alert /, "Edit");
   await user.click(screen.getByRole("button", { name: /save changes/i }));
   await waitFor(() =>
     expect(saved()).toMatchObject({
@@ -110,7 +111,7 @@ it("exposes digest settings, service scope and enabled state in the shared edito
   );
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
-  await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for alert /, "Edit");
   expect(screen.getByLabelText(/service scope/i)).toHaveTextContent("API (production)");
   expect(screen.getByRole("switch", { name: /^enabled$/i })).not.toBeChecked();
   await user.clear(screen.getByLabelText(/digest window/i));
@@ -134,7 +135,7 @@ it("reveals a rotated webhook signing key once and excludes it from ordinary rul
   );
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
-  await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for alert /, "Edit");
   await user.click(screen.getByRole("checkbox", { name: /rotate signing secret/i }));
   await user.click(screen.getByRole("button", { name: /save changes/i }));
   expect(
@@ -156,7 +157,7 @@ it("clears service scope and enables an existing email alert without losing reci
   );
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
-  await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for alert /, "Edit");
   await chooseSelectOption(user, "Service scope", "All services");
   await user.click(screen.getByRole("switch", { name: /^enabled$/i }));
   await user.click(screen.getByRole("button", { name: /save changes/i }));
@@ -179,7 +180,7 @@ it("selects an available service and project cooldown scope for an immediate cha
   );
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
-  await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for alert /, "Edit");
   await chooseSelectOption(user, "Service scope", "API (production)");
   await chooseSelectOption(user, "Cooldown scope", "Project");
   await user.click(screen.getByRole("button", { name: /save changes/i }));

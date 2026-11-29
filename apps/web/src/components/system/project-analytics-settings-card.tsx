@@ -1,6 +1,6 @@
 import { PendingButton } from "./pending-button.js";
 import { RotateCcwIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 
 import { getTierCapabilities } from "../../../../../packages/shared-types/src/index.js";
@@ -147,17 +147,40 @@ export function ProjectAnalyticsSettingsCard(
   props: ProjectAnalyticsSettingsCardProps
 ): JSX.Element {
   const { projectId, organizationPlan, canEdit } = props;
-  const { hash } = useLocation();
-  const [open, setOpen] = useState(hash === "#analytics-settings");
-  useEffect(() => {
-    if (hash === "#analytics-settings") setOpen(true);
-  }, [hash]);
+  const { hash, key } = useLocation();
+  const linkedToSettings = hash === "#analytics-settings";
+  const [open, setOpen] = useState(linkedToSettings);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const scrolledLocationKey = useRef<string | null>(null);
   const [draft, setDraft] = useState<AnalyticsSettingsDraft | null>(null);
   const [baseline, setBaseline] = useState<AnalyticsSettingsDraft | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (linkedToSettings) setOpen(true);
+    else scrolledLocationKey.current = null;
+  }, [key, linkedToSettings]);
+
+  useEffect(() => {
+    if (!linkedToSettings || !open || isLoading || scrolledLocationKey.current === key) return;
+
+    // The document owns vertical scrolling. Measure after the expanded form or error has laid out.
+    const frame = window.requestAnimationFrame(() => {
+      const card = cardRef.current;
+      if (!card) return;
+      const top = card.getBoundingClientRect().top + window.scrollY;
+      const margin = Number.parseFloat(window.getComputedStyle(card).scrollMarginTop) || 0;
+      card.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]')?.focus({
+        preventScroll: true
+      });
+      window.scrollTo({ top: top - margin });
+      scrolledLocationKey.current = key;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isLoading, key, linkedToSettings, open]);
 
   useEffect(() => {
     let isActive = true;
@@ -235,7 +258,9 @@ export function ProjectAnalyticsSettingsCard(
 
   return (
     <CollapsibleCard
+      ref={cardRef}
       id="analytics-settings"
+      className="scroll-mt-4"
       open={open}
       onOpenChange={setOpen}
       title="Product analytics"

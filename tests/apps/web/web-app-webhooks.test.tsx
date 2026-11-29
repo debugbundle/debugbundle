@@ -32,9 +32,6 @@ function mockReads(
       if (url.endsWith("/v1/auth/session")) return jsonResponse(200, { session: createSession() });
       if (url.endsWith("/v1/projects"))
         return jsonResponse(200, { projects: [createProject({ organization_plan: "team" })] });
-      // The setup summary reads a separate, larger list before the page read.
-      if (url.includes("/v1/webhooks?") && url.includes("limit=100"))
-        return jsonResponse(200, { webhooks: [] });
       if (url.includes("/v1/webhooks?")) return webhooks();
       if (/\/v1\/webhooks\/[^/]+\/deliveries\?/.test(url)) return deliveries(url);
       return jsonResponse(200, {
@@ -51,6 +48,28 @@ function mockReads(
 }
 
 describe("webhook loading and recovery", () => {
+  it("paginates endpoints using the shared footer and reads history only for the visible page", async () => {
+    const user = userEvent.setup();
+    const endpoints = Array.from({ length: 21 }, (_, index) =>
+      createWebhook({ webhook_id: `wh_${index}`, url: `https://hooks.example.test/${index}` })
+    );
+    const deliveries = vi.fn(() => jsonResponse(200, { deliveries: [] }));
+    mockReads(() => jsonResponse(200, { webhooks: endpoints }), deliveries);
+    render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
+
+    expect(await screen.findByText("Page 1 of 2")).toBeInTheDocument();
+    const rowsPerPage = screen.getByRole("combobox", { name: "Webhook endpoints rows per page" });
+    expect(rowsPerPage).toBeVisible();
+    expect(rowsPerPage.closest('[data-slot="card-footer"]')).toHaveClass("mt-auto");
+    expect(screen.queryByText(endpoints[20]!.url)).toBeNull();
+    await screen.findByText("No delivery attempts yet");
+    expect(deliveries).toHaveBeenCalledTimes(20);
+    await user.click(screen.getByRole("button", { name: /next/i }));
+    expect(await screen.findByText("Page 2 of 2")).toBeInTheDocument();
+    expect(screen.getByText(endpoints[20]!.url)).toBeVisible();
+    await waitFor(() => expect(deliveries).toHaveBeenCalledTimes(21));
+  });
+
   it("shows a retryable endpoint error instead of leaving skeletons after a failed read", async () => {
     let failing = true;
     mockReads(
@@ -66,6 +85,9 @@ describe("webhook loading and recovery", () => {
     await user.click(screen.getByRole("button", { name: "Retry webhook endpoints" }));
     expect(await screen.findByText("No webhook endpoints yet")).toBeInTheDocument();
     expect(screen.getByText("No delivery attempts yet")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Endpoint limit")).toBeNull();
+    expect(screen.queryByLabelText("Delivery limit per endpoint")).toBeNull();
+    expect(screen.queryByLabelText("Test event")).toBeNull();
   });
 
   it("keeps endpoint configuration visible when delivery history fails and retries that read", async () => {
@@ -80,7 +102,7 @@ describe("webhook loading and recovery", () => {
     const user = userEvent.setup();
     render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
     expect(await screen.findByText("Could not load webhook deliveries")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send test webhook" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Actions for webhook / })).toBeInTheDocument();
     expect(screen.queryByText("No delivery attempts yet")).toBeNull();
     failing = false;
     await user.click(screen.getByRole("button", { name: "Retry webhook deliveries" }));
@@ -98,7 +120,9 @@ describe("webhook loading and recovery", () => {
       () => pending
     );
     const view = render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
-    expect(await screen.findByRole("button", { name: "Send test webhook" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: /^Actions for webhook / })
+    ).toBeInTheDocument();
     expect(screen.queryByText("No delivery attempts yet")).toBeNull();
     view.unmount();
     resolveDelivery(jsonResponse(200, { deliveries: [createWebhookDelivery()] }));
@@ -119,7 +143,7 @@ describe("webhook loading and recovery", () => {
     render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
     expect(await screen.findByText("Could not load webhook deliveries")).toBeInTheDocument();
     expect(screen.getByText("delivered")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Send test webhook" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /^Actions for webhook / })).toHaveLength(2);
     expect(screen.queryByText("No delivery attempts yet")).toBeNull();
   });
 });

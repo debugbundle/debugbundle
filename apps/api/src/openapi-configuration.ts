@@ -1,5 +1,8 @@
+import { RequestRouteSuggestionsSchema } from "../../../packages/shared-types/src/request-route-suggestions.js";
 import {
   AvailabilityCheckCreateBodySchema,
+  AvailabilityCheckHistoryQuerySchema,
+  AvailabilityCheckListQuerySchema,
   AvailabilityCheckTestBodySchema,
   AvailabilityCheckUpdateBodySchema,
   CaptureRuleSchemaQuery,
@@ -7,7 +10,6 @@ import {
   ProjectCaptureRuleParamsSchema,
   ProjectParamsSchema,
   ProjectAvailabilityCheckParamsSchema,
-  TokenListQuerySchema,
   anyMemberAuth,
   component,
   type OperationSpec
@@ -42,7 +44,7 @@ export function configurationOperations(): OperationSpec[] {
       tags: ["Health"],
       security: anyMemberAuth,
       params: ProjectParamsSchema,
-      query: TokenListQuerySchema,
+      query: AvailabilityCheckListQuerySchema,
       responses: {
         "200": {
           description: "Hosted health checks plus project plan limits.",
@@ -67,6 +69,10 @@ export function configurationOperations(): OperationSpec[] {
       params: ProjectParamsSchema,
       requestBody: component("AvailabilityCheckCreateBody", AvailabilityCheckCreateBodySchema),
       responses: {
+        "503": {
+          description: "Incident severity edits are temporarily disabled.",
+          schema: apiError
+        },
         "201": {
           description: "Hosted health check created.",
           schema: availabilityCheckMutationResponse
@@ -90,6 +96,7 @@ export function configurationOperations(): OperationSpec[] {
       path: "/v1/projects/{id}/availability-checks/{checkId}",
       operationId: "getAvailabilityCheck",
       summary: "Get one hosted health check",
+      query: AvailabilityCheckListQuerySchema.pick({ include_incident_severity: true, include_maintenance: true }),
       tags: ["Health"],
       security: anyMemberAuth,
       params: ProjectAvailabilityCheckParamsSchema,
@@ -117,6 +124,10 @@ export function configurationOperations(): OperationSpec[] {
       params: ProjectAvailabilityCheckParamsSchema,
       requestBody: component("AvailabilityCheckUpdateBody", AvailabilityCheckUpdateBodySchema),
       responses: {
+        "503": {
+          description: "Incident severity edits are temporarily disabled.",
+          schema: apiError
+        },
         "200": {
           description: "Hosted health check updated.",
           schema: availabilityCheckMutationResponse
@@ -166,7 +177,7 @@ export function configurationOperations(): OperationSpec[] {
       tags: ["Health"],
       security: anyMemberAuth,
       params: ProjectAvailabilityCheckParamsSchema,
-      query: TokenListQuerySchema,
+      query: AvailabilityCheckHistoryQuerySchema,
       responses: {
         "200": {
           description: "Recent retained execution results.",
@@ -192,7 +203,7 @@ export function configurationOperations(): OperationSpec[] {
       tags: ["Health"],
       security: anyMemberAuth,
       params: ProjectAvailabilityCheckParamsSchema,
-      query: TokenListQuerySchema,
+      query: AvailabilityCheckHistoryQuerySchema,
       responses: {
         "200": {
           description: "Retained daily health history.",
@@ -373,6 +384,25 @@ export function configurationOperations(): OperationSpec[] {
         "400": { description: "Invalid project id.", schema: apiError },
         "401": { description: "Authentication is invalid.", schema: apiError },
         "404": { description: "Project was not found.", schema: apiError }
+      }
+    },
+
+    {
+      method: "get",
+      path: "/v1/projects/{id}/capture-policy/404-suggestions",
+      operationId: "listRequestRouteSuggestions",
+      summary: "Review possible route regressions from retained request evidence",
+      tags: ["Capture Policy"],
+      security: anyMemberAuth,
+      params: ProjectParamsSchema,
+      responses: {
+        "200": {
+          description: "Read-only suggestions and capture coverage.",
+          schema: component("RequestRouteSuggestions", RequestRouteSuggestionsSchema)
+        },
+        "400": { description: "Invalid project id.", schema: apiError },
+        "401": { description: "Authentication is invalid.", schema: apiError },
+        "404": { description: "Project or route suggestions are unavailable.", schema: apiError }
       }
     },
 

@@ -1,3 +1,4 @@
+import type { AvailabilityIncidentSeverity } from "../../../packages/shared-types/src/availability-severity.js";
 import { createCliHttpClient, runAuthenticatedCliCommand } from "./auth-context.js";
 import { readCliAuthState } from "./auth-state.js";
 import type { CliAuthState } from "./auth-state.js";
@@ -81,6 +82,7 @@ function buildCreateRequestBody(input: CreateHealthCheckInput): Record<string, u
   if (input.failureThreshold !== undefined) {
     body["failure_threshold"] = input.failureThreshold;
   }
+  if (input.incidentSeverity !== undefined) body["incident_severity"] = input.incidentSeverity;
   if (input.environment !== undefined) {
     body["environment"] = input.environment;
   }
@@ -121,6 +123,7 @@ function buildUpdateRequestBody(input: UpdateHealthCheckInput): Record<string, u
   if (input.recoveryThreshold !== undefined) {
     body["recovery_threshold"] = input.recoveryThreshold;
   }
+  if (input.incidentSeverity !== undefined) body["incident_severity"] = input.incidentSeverity;
   if (input.environment !== undefined) {
     body["environment"] = input.environment;
   }
@@ -168,18 +171,31 @@ export function createHealthCheckApi(httpClient: {
     limit?: number;
   }): Promise<{ rollups: AvailabilityCheckDailyRollupRecord[] }>;
 } {
+  async function readHealth(
+    path: string,
+    bearerToken: string,
+    severity = false
+  ): Promise<HealthCheckHttpResponse> {
+    const separator = path.includes("?") ? "&" : "?";
+    const read = (url: string): Promise<HealthCheckHttpResponse> =>
+      httpClient.request({ method: "GET", path: url, bearerToken });
+    const fields = severity ? "include_incident_severity=true&" : "";
+    let response = await read(`${path}${separator}${fields}include_maintenance=true`);
+    const invalidQuery = (result: HealthCheckHttpResponse): boolean =>
+      result.status === 400 && toApiError(result.status, result.body).code === "invalid_query";
+    if (severity && invalidQuery(response)) {
+      response = await read(`${path}${separator}include_incident_severity=true`);
+    }
+    if (invalidQuery(response)) response = await read(path);
+    if (response.status !== 200) throw toApiError(response.status, response.body);
+    return response;
+  }
+
   return {
     async listHealthChecks(input) {
       const limit = input.limit ?? 100;
-      const response = await httpClient.request({
-        method: "GET",
-        path: `/v1/projects/${encodeURIComponent(input.projectId)}/availability-checks?limit=${encodeURIComponent(String(limit))}`,
-        bearerToken: input.bearerToken
-      });
-
-      if (response.status !== 200) {
-        throw toApiError(response.status, response.body);
-      }
+      const path = `/v1/projects/${encodeURIComponent(input.projectId)}/availability-checks?limit=${encodeURIComponent(String(limit))}`;
+      const response = await readHealth(path, input.bearerToken, true);
 
       return response.body as {
         checks: AvailabilityCheckRecord[];
@@ -188,15 +204,11 @@ export function createHealthCheckApi(httpClient: {
     },
 
     async getHealthCheck(input) {
-      const response = await httpClient.request({
-        method: "GET",
-        path: `/v1/projects/${encodeURIComponent(input.projectId)}/availability-checks/${encodeURIComponent(input.checkId)}`,
-        bearerToken: input.bearerToken
-      });
-
-      if (response.status !== 200) {
-        throw toApiError(response.status, response.body);
-      }
+      const response = await readHealth(
+        `/v1/projects/${encodeURIComponent(input.projectId)}/availability-checks/${encodeURIComponent(input.checkId)}`,
+        input.bearerToken,
+        true
+      );
 
       return response.body as { check: AvailabilityCheckRecord; limits: AvailabilityCheckLimits };
     },
@@ -268,30 +280,20 @@ export function createHealthCheckApi(httpClient: {
 
     async listHealthCheckResults(input) {
       const limit = input.limit ?? 20;
-      const response = await httpClient.request({
-        method: "GET",
-        path: `/v1/projects/${encodeURIComponent(input.projectId)}/availability-checks/${encodeURIComponent(input.checkId)}/results?limit=${encodeURIComponent(String(limit))}`,
-        bearerToken: input.bearerToken
-      });
-
-      if (response.status !== 200) {
-        throw toApiError(response.status, response.body);
-      }
+      const response = await readHealth(
+        `/v1/projects/${encodeURIComponent(input.projectId)}/availability-checks/${encodeURIComponent(input.checkId)}/results?limit=${encodeURIComponent(String(limit))}`,
+        input.bearerToken
+      );
 
       return response.body as { results: AvailabilityCheckResultRecord[] };
     },
 
     async listHealthCheckDailyRollups(input) {
       const limit = input.limit ?? 30;
-      const response = await httpClient.request({
-        method: "GET",
-        path: `/v1/projects/${encodeURIComponent(input.projectId)}/availability-checks/${encodeURIComponent(input.checkId)}/daily-rollups?limit=${encodeURIComponent(String(limit))}`,
-        bearerToken: input.bearerToken
-      });
-
-      if (response.status !== 200) {
-        throw toApiError(response.status, response.body);
-      }
+      const response = await readHealth(
+        `/v1/projects/${encodeURIComponent(input.projectId)}/availability-checks/${encodeURIComponent(input.checkId)}/daily-rollups?limit=${encodeURIComponent(String(limit))}`,
+        input.bearerToken
+      );
 
       return response.body as { rollups: AvailabilityCheckDailyRollupRecord[] };
     }
@@ -319,7 +321,10 @@ function formatCheckSummary(check: AvailabilityCheckRecord): string {
     `${check.check_id} ${check.name} [${check.status}]`,
     `${check.method} ${check.url}`,
     `interval=${check.interval_seconds}s timeout=${check.timeout_ms}ms expected=${check.expected_status_min}-${check.expected_status_max}`,
-    `service=${formatServiceAndEnvironment(check)} enabled=${check.enabled ? "true" : "false"} last=${lastResult}`
+    `service=${formatServiceAndEnvironment(check)} enabled=${check.enabled ? "true" : "false"} last=${lastResult}`,
+    ...(check.maintenance_active ? ["maintenance active"] : []),
+    ...(check.maintenance_verification_pending ? ["awaiting a verified check after maintenance"] : []),
+    ...(check.incident_severity === undefined ? [] : [`incident severity=${check.incident_severity}`])
   ].join("\n");
 }
 
@@ -327,7 +332,8 @@ function formatCheckResultSummary(result: AvailabilityCheckResultRecord): string
   return [
     `${result.started_at} ${result.status}`,
     `http=${formatNullable(result.http_status)} duration=${result.duration_ms}ms redirects=${result.redirect_count}`,
-    `host=${result.checked_url_host} final=${result.final_url}`
+    `host=${result.checked_url_host} final=${result.final_url}`,
+    ...(result.maintenance_window_id ? ["excluded during maintenance"] : [])
   ].join(" ");
 }
 
@@ -339,7 +345,8 @@ function formatCheckDailyRollupSummary(rollup: AvailabilityCheckDailyRollupRecor
     `failed=${rollup.failed_checks}`,
     `degraded=${rollup.degraded_checks}`,
     `avg=${formatNullable(rollup.avg_duration_ms)}ms`,
-    `downtime=${rollup.downtime_seconds}s`
+    `downtime=${rollup.downtime_seconds}s`,
+    ...(rollup.maintenance_checks ? [`maintenance_excluded=${rollup.maintenance_checks}`] : [])
   ].join(" ");
 }
 
@@ -729,6 +736,7 @@ export async function createHealthCheckWithAuthCommand(
     failureThreshold?: number;
     recoveryThreshold: number;
     environment?: string;
+    incidentSeverity?: AvailabilityIncidentSeverity;
     serviceName?: string | null;
     enabled: boolean;
     json?: boolean;
@@ -765,6 +773,7 @@ export async function updateHealthCheckWithAuthCommand(
     failureThreshold?: number;
     recoveryThreshold?: number;
     environment?: string;
+    incidentSeverity?: AvailabilityIncidentSeverity;
     serviceName?: string | null;
     enabled?: boolean;
     json?: boolean;

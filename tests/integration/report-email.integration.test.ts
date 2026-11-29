@@ -11,6 +11,7 @@ import { createReportDefinitionStore } from "../../packages/storage/src/report-d
 import { createReportRunAdmissionStore } from "../../packages/storage/src/report-run-admission.js";
 import { createReportRunManagementStore } from "../../packages/storage/src/report-run-management.js";
 import { createPostgresBillingStore } from "../../packages/storage/src/billing-store.js";
+import { createPostgresAlertDeliveryStore } from "../../packages/storage/src/alert-delivery-store.js";
 import { createSmartReportProcessor } from "../../apps/worker/src/smart-report-runtime.js";
 import { processNextSmartReportJob } from "../../apps/worker/src/smart-report-processor.js";
 import { lastCompletedReportPeriod } from "../../packages/smart-reports/src/report-period.js";
@@ -312,6 +313,61 @@ runIntegration("fenced canonical report emails", () => {
     expect((await store.list(actor(run.id)))[0]?.reason).toBe("notification_allowance_exhausted");
     expect(await usage()).toBe(summary.allowances.monthly_alert_deliveries.limit);
   });
+
+  it("shares the final alert allowance with a competing direct delivery", async () => {
+    const run = await publish();
+    const store = createReportEmailStore(db, objects);
+    const send = vi.fn().mockResolvedValue({ provider_message_id: "isolated-provider-receipt" });
+    await store.scheduleNext();
+    await pool.query("UPDATE organizations SET additional_capacity_units=0 WHERE id=$1", [
+      fixture.org
+    ]);
+    const incidentId = randomUUID();
+    const alertId = randomUUID();
+    await pool.query(
+      `INSERT INTO incidents(id,project_id,fingerprint,title,severity,first_seen_at,last_seen_at)
+        VALUES($1,$2,'allowance-race','Checkout failed','high',now(),now())`,
+      [incidentId, fixture.project]
+    );
+    await pool.query(
+      `INSERT INTO alert_rules(id,project_id,created_by_user_id,channel,condition_type,cooldown_seconds,config)
+        VALUES($1,$2,$3,'webhook','new_incident',0,'{}')`,
+      [alertId, fixture.project, fixture.owner]
+    );
+    const summary = (await createPostgresBillingStore(db).getBillingSummaryForOrganization({
+      organization_id: fixture.org,
+      now: new Date().toISOString()
+    }))!;
+    const limit = summary.allowances.monthly_alert_deliveries.limit;
+    await pool.query(
+      `INSERT INTO alert_delivery_usage(kind,delivery_id,project_id,organization_id,admission_id,accounted_at)
+        SELECT 'direct',gen_random_uuid(),$1,$2,gen_random_uuid(),$3
+        FROM generate_series(1,$4::int)`,
+      [fixture.project, fixture.org, summary.usage_window.starts_at, limit - 1]
+    );
+    const [, direct] = await Promise.all([
+      store.processNext(send),
+      createPostgresAlertDeliveryStore(db).createAlertDeliveryIntent({
+        enforce_monthly_allowance: true,
+        alert_id: alertId,
+        project_id: fixture.project,
+        incident_id: incidentId,
+        condition_type: "new_incident",
+        dedupe_key: "new_incident",
+        notification_key: "new_incident",
+        cooldown_seconds: 0,
+        channel: "webhook",
+        payload: {}
+      })
+    ]);
+    expect(send.mock.calls.length + Number(direct.created)).toBe(1);
+    if (direct.created) {
+      expect((await store.list(actor(run.id)))[0]?.reason).toBe("notification_allowance_exhausted");
+    } else {
+      expect(direct.monthly_allowance).toMatchObject({ used: limit, limit });
+    }
+    expect(await usage()).toBe(limit);
+  });
   it("expires unsent delivery metadata even with email unconfigured and never sends it later", async () => {
     const run = await publish(),
       store = createReportEmailStore(db, objects),
@@ -361,8 +417,12 @@ runIntegration("fenced canonical report emails", () => {
     await migrateStorageSchema(db);
     await assertStorageSchemaMigrationsApplied(db);
     await pool.query("ALTER TABLE report_runs DISABLE TRIGGER report_runs_email_delete_guard");
-    await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
-      "report_email_schema_incomplete"
-    );
+    try {
+      await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
+        "report_email_schema_incomplete"
+      );
+    } finally {
+      await pool.query("ALTER TABLE report_runs ENABLE TRIGGER report_runs_email_delete_guard");
+    }
   });
 });

@@ -1,4 +1,8 @@
 import { alertNotificationHistorySql } from "./alert-notification-history.js";
+import { lockAlertAdmissionForProject, recordAlertAdmissionTime } from "./alert-delivery-admission.js";
+import type { CreateAlertDeliveryIntentInput } from "./alert-types.js";
+import { runInTransaction } from "./transaction.js";
+import { alertMatchesEnvironmentSql } from "./alert-environment-matching.js";
 import { ruleCoversOriginSql } from "./project-rule-access.js";
 import { randomBytes, randomUUID } from "node:crypto";
 
@@ -75,85 +79,94 @@ function mapAlertRuleRow(row: {
   };
 }
 
-export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliveryStore {
-  return {
-    async listMatchingAlerts(input: {
-      project_id: string;
-      condition_type: AlertConditionType;
-      service_name: string;
-      environment: string;
-      severity: "low" | "medium" | "high" | "critical";
-      lifecycle_event?: "new_incident" | "incident_regressed";
-    }): Promise<AlertRuleForDelivery[]> {
-      const result = await db.query<{
-        alert_id: string;
-        project_id: string;
-        created_by_user_id: string;
-        service_id: string | null;
-        organization_plan: string;
-        channel: AlertChannel;
-        condition_type: AlertConditionType;
-        severity_min: AlertRuleRecord["severity_min"];
-        severity_lifecycle_scope: AlertRuleRecord["severity_lifecycle_scope"];
-        cooldown_seconds: number;
-        config: Record<string, unknown>;
-        signing_secret: string | null;
-        webhook_payload_version: number;
-        is_enabled: boolean;
-        created_at: string;
-        updated_at: string;
-      }>(
-        `
-          SELECT
-            ar.id AS alert_id,
-            ar.project_id,
-            ar.created_by_user_id,
-            ar.service_id,
-            COALESCE(o.plan, 'free') AS organization_plan,
-            ar.channel,
-            ar.condition_type,
-            ar.severity_min,
-            ar.severity_lifecycle_scope,
-            ar.cooldown_seconds,
-            ar.config,
-            ar.signing_secret,
-            ar.webhook_payload_version,
-            ar.is_enabled,
-            ar.created_at::text AS created_at,
-            ar.updated_at::text AS updated_at
-          FROM alert_rules ar
-          JOIN projects p ON p.id = debugbundle_canonical_project(ar.project_id)
-          JOIN organizations o ON o.id = p.organization_id
-          LEFT JOIN services s ON s.id = ar.service_id
-          WHERE ar.project_id=ANY(debugbundle_project_origins(debugbundle_canonical_project($1::uuid)))
-            AND $1::uuid=ANY(COALESCE(ar.scope_origin_ids,ARRAY[ar.project_id]))
-            AND ar.is_enabled = true
-            AND ar.condition_type = $2
-            AND (ar.service_id IS NULL OR (s.project_id=$1 AND s.name=ANY(debugbundle_service_input_names($1,$3)) AND s.environment = $4))
-          ORDER BY ar.created_at DESC, ar.id DESC
-        `,
-        [input.project_id, input.condition_type, input.service_name, input.environment]
-      );
+/** Read rule eligibility without provisioning a webhook key or queueing a send. */
+export async function readMatchingAlertCandidates(
+  db: Queryable,
+  input: Parameters<AlertDeliveryStore["listMatchingAlerts"]>[0],
+  limit?: number
+): Promise<{ alerts: AlertRuleForDelivery[]; truncated: boolean }> {
+  const result = await db.query<{
+    alert_id: string;
+    project_id: string;
+    created_by_user_id: string;
+    service_id: string | null;
+    organization_plan: string;
+    channel: AlertChannel;
+    condition_type: AlertConditionType;
+    severity_min: AlertRuleRecord["severity_min"];
+    severity_lifecycle_scope: AlertRuleRecord["severity_lifecycle_scope"];
+    cooldown_seconds: number;
+    config: Record<string, unknown>;
+    signing_secret: string | null;
+    webhook_payload_version: number;
+    is_enabled: boolean;
+    created_at: string;
+    updated_at: string;
+  }>(
+    `
+      SELECT
+        ar.id AS alert_id,
+        ar.project_id,
+        ar.created_by_user_id,
+        ar.service_id,
+        COALESCE(o.plan, 'free') AS organization_plan,
+        ar.channel,
+        ar.condition_type,
+        ar.severity_min,
+        ar.severity_lifecycle_scope,
+        ar.cooldown_seconds,
+        ar.config,
+        ar.signing_secret,
+        ar.webhook_payload_version,
+        ar.is_enabled,
+        ar.created_at::text AS created_at,
+        ar.updated_at::text AS updated_at
+      FROM alert_rules ar
+      JOIN projects p ON p.id = debugbundle_canonical_project(ar.project_id)
+      JOIN organizations o ON o.id = p.organization_id
+      LEFT JOIN services s ON s.id = ar.service_id
+      WHERE ar.project_id=ANY(debugbundle_project_origins(debugbundle_canonical_project($1::uuid)))
+        AND $1::uuid=ANY(COALESCE(ar.scope_origin_ids,ARRAY[ar.project_id]))
+        AND ar.is_enabled = true
+        AND ar.condition_type = $2
+        AND ${alertMatchesEnvironmentSql("ar", "$4::text")}
+        AND (ar.service_id IS NULL OR (s.project_id=$1 AND s.name=ANY(debugbundle_service_input_names($1,$3)) AND s.environment = $4))
+      ORDER BY ar.created_at DESC, ar.id DESC
+      ${limit === undefined ? "" : "LIMIT $5"}
+    `,
+    [input.project_id, input.condition_type, input.service_name, input.environment, ...(limit === undefined ? [] : [limit + 1])]
+  );
 
-      const alerts = result.rows
-        .filter(
-          (row) =>
-            row.channel !== "slack" || getTierCapabilities(row.organization_plan).slack_integration
-        )
-        .map(mapAlertRuleRow)
-        .filter(
-          (alert) =>
-            alert.condition_type !== "severity_threshold" ||
-            matchesSeverityLifecycleScope({
-              scope: alert.severity_lifecycle_scope,
-              lifecycleEvent: input.lifecycle_event
-            })
-        )
-        .filter(
-          (alert) =>
-            alert.severity_min === null ||
-            SEVERITY_RANK[input.severity] >= SEVERITY_RANK[alert.severity_min]
-        );
+  const truncated = limit !== undefined && result.rows.length > limit;
+  const alerts = result.rows.slice(0, limit ?? result.rows.length)
+    .filter(
+      (row) =>
+        row.channel !== "slack" || getTierCapabilities(row.organization_plan).slack_integration
+    )
+    .map(mapAlertRuleRow)
+    .filter(
+      (alert) =>
+        alert.condition_type !== "severity_threshold" ||
+        matchesSeverityLifecycleScope({
+          scope: alert.severity_lifecycle_scope,
+          lifecycleEvent: input.lifecycle_event
+        })
+    )
+    .filter(
+      (alert) =>
+        alert.severity_min === null ||
+        SEVERITY_RANK[input.severity] >= SEVERITY_RANK[alert.severity_min]
+    );
+  return { alerts, truncated };
+}
+
+export function createPostgresAlertDeliveryStore(
+  db: Queryable,
+  digestAdmission?: { itemId: string; requireExistingCharge: boolean }
+): AlertDeliveryStore {
+  return {
+    async listMatchingAlerts(input): Promise<AlertRuleForDelivery[]> {
+      const { alerts } = await readMatchingAlertCandidates(db, input);
       // Upgrade eligible legacy rules lazily with independent CSPRNG keys. The
       // atomic COALESCE keeps concurrent evaluators on the same persisted key.
       // Legacy response/body shapes remain unchanged; rotation reveals a new key.
@@ -180,23 +193,25 @@ export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliverySt
       return signedAlerts;
     },
 
-    async createAlertDeliveryIntent(input: {
-      evaluation_job_id?: string | null;
-      coalescing_key?: string;
-      coalescing_window_seconds?: number;
-      allow_new_delivery?: boolean;
-      alert_id: string;
-      project_id: string;
-      incident_id: string;
-      condition_type: AlertConditionType;
-      dedupe_key: string;
-      notification_key: string;
-      cooldown_seconds: number;
-      channel: AlertChannel;
-      payload: Record<string, unknown>;
-    }): Promise<{ delivery_id: string | null; created: boolean }> {
-      if (db.transaction !== undefined) {
-        return db.transaction(async (tx) => {
+    async canDispatchDirectAlert({ alert_id, project_id, environment }) {
+      const result = await db.query<{ eligible: boolean }>(
+        `SELECT EXISTS(SELECT 1 FROM alert_rules ar
+          WHERE ar.id = $1 AND ar.is_enabled
+          AND ${ruleCoversOriginSql("ar", "$2::uuid")}
+          AND ${alertMatchesEnvironmentSql("ar", "$3::text")}) AS eligible`,
+        [alert_id, project_id, environment]
+      );
+      return result.rows[0]?.eligible === true;
+    },
+
+    async createAlertDeliveryIntent(
+      input: CreateAlertDeliveryIntentInput
+    ): ReturnType<AlertDeliveryStore["createAlertDeliveryIntent"]> {
+      if (db.transaction !== undefined || input.enforce_monthly_allowance) {
+        return runInTransaction(db, async (tx) => {
+          const admission = input.enforce_monthly_allowance
+            ? await lockAlertAdmissionForProject(tx, input.project_id)
+            : undefined;
           // Acquire before the INSERT statement takes its READ COMMITTED snapshot.
           // An advisory lock inside that INSERT cannot see a concurrent winner.
           for (const key of [input.notification_key, input.coalescing_key]
@@ -207,14 +222,39 @@ export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliverySt
               [input.alert_id, key]
             );
           }
-          return createPostgresAlertDeliveryStore({
+          const { allowance } = admission ?? {};
+          const result = await createPostgresAlertDeliveryStore({
             query: (sql, params) => tx.query(sql, params)
-          }).createAlertDeliveryIntent(input);
+          }).createAlertDeliveryIntent({
+            ...input,
+            enforce_monthly_allowance: false,
+            ...(allowance !== undefined && allowance.used >= allowance.limit
+              ? { allow_new_delivery: false }
+              : {})
+          });
+          if (admission === undefined) return result;
+          if (result.created && result.delivery_id !== null) {
+            const charged = await recordAlertAdmissionTime(tx, {
+              kind: "direct",
+              projectId: input.project_id,
+              deliveryId: result.delivery_id,
+              admissionId: result.delivery_id
+            }, admission);
+            if (!charged) throw new Error("direct_alert_admission_charge_missing");
+          }
+          return { ...result, monthly_allowance: admission.allowance };
         });
       }
       const result = await db.query<{ delivery_id: string; created: boolean }>(
         `
-          WITH created_delivery AS (
+          WITH scoped_rule AS MATERIALIZED (
+            SELECT ar.id FROM alert_rules ar
+            JOIN incidents i ON i.id = $4::uuid AND i.project_id = $3::uuid
+            WHERE ar.id = $2::uuid AND ar.is_enabled
+              AND ${ruleCoversOriginSql("ar", "$3::uuid")}
+              AND ${alertMatchesEnvironmentSql("ar", "COALESCE($9::jsonb->>'environment', i.environment)")}
+            FOR SHARE OF ar
+          ), created_delivery AS (
           INSERT INTO alert_deliveries (
             id,
             alert_id,
@@ -254,7 +294,7 @@ export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliverySt
             SELECT pg_advisory_xact_lock(hashtext(($2::uuid)::text), hashtext($7))
           ) lock_row
           JOIN alert_rules scoped_rule
-            ON scoped_rule.id = $2::uuid AND ${ruleCoversOriginSql("scoped_rule", "$3::uuid")}
+            ON scoped_rule.id = $2::uuid
           JOIN incidents scoped_incident
             ON scoped_incident.id = $4::uuid AND scoped_incident.project_id = $3::uuid
           WHERE $15::boolean AND ($10 <= 0
@@ -313,7 +353,8 @@ export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliverySt
               AND status IN ('pending', 'delivered', 'failed')
               AND ${COALESCED_MEMBER_USAGE_SQL} < $13
           ), selected_delivery AS (
-            SELECT delivery_id FROM member_delivery ORDER BY preference LIMIT 1
+            SELECT delivery_id FROM member_delivery WHERE EXISTS (SELECT 1 FROM scoped_rule)
+            ORDER BY preference LIMIT 1
           ), recorded_legacy_root AS (
             INSERT INTO alert_delivery_members (
               id, delivery_id, incident_id, condition_type, dedupe_key, created_at
@@ -354,8 +395,10 @@ export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliverySt
             -- Only the durable job that created the intent may retry its send.
             -- Later occurrences can share every incident-level key while owning
             -- independent jobs, even when their captured timestamps are equal.
+            AND EXISTS (SELECT 1 FROM scoped_rule)
             AND $16::text IS NOT NULL AND evaluation_job_id = $16
             AND status IN ('pending', 'failed')
+            AND last_error IS DISTINCT FROM 'notification_suppressed'
           LIMIT 1
         `,
         [
@@ -407,20 +450,35 @@ export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliverySt
       return result.rows[0] ?? { status };
     },
 
-    async queueAlertEmailDigestItem(input): Promise<{
-      digest_id: string | null;
-      created: boolean;
-      created_digest: boolean;
-    }> {
-      if (db.transaction !== undefined) {
-        return db.transaction(async (tx) => {
+    async queueAlertEmailDigestItem(input): ReturnType<AlertDeliveryStore["queueAlertEmailDigestItem"]> {
+      if (db.transaction !== undefined || input.enforce_monthly_allowance) {
+        return runInTransaction(db, async (tx) => {
+          const admission = input.enforce_monthly_allowance
+            ? await lockAlertAdmissionForProject(tx, input.project_id)
+            : undefined;
           await tx.query("SELECT pg_advisory_xact_lock(hashtext(($1::uuid)::text), hashtext($2))", [
             input.alert_id,
             input.notification_key
           ]);
-          return createPostgresAlertDeliveryStore({
+          const requireExistingCharge = admission !== undefined &&
+            (!input.allow_new_digest || admission.allowance.used >= admission.allowance.limit);
+          const itemId = randomUUID();
+          const result = await createPostgresAlertDeliveryStore({
             query: (sql, params) => tx.query(sql, params)
-          }).queueAlertEmailDigestItem(input);
+          }, { itemId, requireExistingCharge }).queueAlertEmailDigestItem({
+            ...input,
+            enforce_monthly_allowance: false,
+            allow_new_digest: input.allow_new_digest && !requireExistingCharge
+          });
+          if (admission === undefined) return result;
+          const charged = result.digest_id !== null && await recordAlertAdmissionTime(tx, {
+            kind: "short_digest",
+            projectId: input.project_id,
+            deliveryId: result.digest_id,
+            admissionId: itemId
+          }, admission);
+          if (result.created_digest && !charged) throw new Error("digest_admission_charge_missing");
+          return { ...result, created_digest: charged, monthly_allowance: admission.allowance };
         });
       }
       const result = await db.query<{
@@ -437,7 +495,10 @@ export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliverySt
             FROM alert_rules scoped_rule
             JOIN incidents scoped_incident
               ON scoped_incident.id = $6::uuid AND scoped_incident.project_id = $2::uuid
-            WHERE scoped_rule.id = $5::uuid AND ${ruleCoversOriginSql("scoped_rule", "$2::uuid")}
+            WHERE scoped_rule.id = $5::uuid AND scoped_rule.is_enabled
+              AND ${ruleCoversOriginSql("scoped_rule", "$2::uuid")}
+              AND ${alertMatchesEnvironmentSql("scoped_rule", "COALESCE($10::jsonb->>'environment', scoped_incident.environment)")}
+            FOR SHARE OF scoped_rule
           ),
           upserted_digest AS (
             INSERT INTO alert_email_digests (
@@ -475,13 +536,18 @@ export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliverySt
             FROM upserted_digest
             UNION ALL
             SELECT id, false AS created_digest
-            FROM alert_email_digests
+            FROM alert_email_digests existing
             WHERE project_id = $2::uuid
               AND recipient = $3
               AND status = 'pending'
               AND claimed_at IS NULL
               AND EXISTS (SELECT 1 FROM scoped_source)
               AND NOT EXISTS (SELECT 1 FROM upserted_digest)
+              ${digestAdmission?.requireExistingCharge
+                ? `AND EXISTS (SELECT 1 FROM alert_delivery_usage usage
+                     WHERE usage.kind='short_digest' AND usage.delivery_id=existing.id
+                       AND usage.project_id=existing.project_id)`
+                : ""}
             LIMIT 1
           ),
           inserted_item AS (
@@ -548,7 +614,7 @@ export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliverySt
           JSON.stringify(input.payload),
           input.cooldown_seconds,
           input.allow_new_digest,
-          randomUUID()
+          digestAdmission?.itemId ?? randomUUID()
         ]
       );
 
@@ -672,6 +738,7 @@ export function createPostgresAlertDeliveryStore(db: Queryable): AlertDeliverySt
             JOIN alert_rules scoped_rule ON scoped_rule.id = items.alert_id
               AND ${ruleCoversOriginSql("scoped_rule", "digest.project_id")}
             WHERE items.digest_id = $1::uuid
+              AND ${alertMatchesEnvironmentSql("scoped_rule", "COALESCE(items.payload->>'environment', incident.environment)")}
           ), incident_matches AS (
             SELECT incident_id, array_agg(DISTINCT condition_type ORDER BY condition_type) AS condition_types
             FROM scoped_items

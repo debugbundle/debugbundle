@@ -1,3 +1,4 @@
+import type { ResendProjectInviteInput, ResendProjectInviteResult } from "./project-invite-resend.js";
 import type { MemberTokenPolicy } from "../../shared-types/src/index.js";
 import type { ProjectColorTag, TierName } from "../../shared-types/src/index.js";
 import type {
@@ -369,6 +370,7 @@ export interface ProjectCollaborationStore {
     invite_id: string;
     include_organization_grants?: boolean;
   }): Promise<ProjectInviteRecord | null>;
+  resendInviteForProject?(input: ResendProjectInviteInput): Promise<ResendProjectInviteResult>;
   acceptProjectInviteForUser?(input: {
     invite_token_hash: string;
     user_id: string;

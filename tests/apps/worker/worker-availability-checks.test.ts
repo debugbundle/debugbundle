@@ -200,6 +200,94 @@ describe("worker availability checks", () => {
     expect(availabilityCheckStore.recordCheckExecution).toHaveBeenCalledTimes(3);
   });
 
+  it("keeps probing and recording healthy sites while other checks await network verification", async () => {
+    const checks = Array.from({ length: 20 }, (_, i) =>
+      createClaimedCheck({ check_id: String(i) })
+    );
+    const healthy = createExecutionResult();
+    const timeout = createExecutionResult({ status: "timeout", http_status: null });
+    const unverified = createExecutionResult({ status: "internal_error", http_status: null });
+    let finishVerification!: (result: AvailabilityCheckExecutionResult) => void;
+    const verification = new Promise<AvailabilityCheckExecutionResult>((resolve) => {
+      finishVerification = resolve;
+    });
+    const records = new Map<string, AvailabilityCheckExecutionResult>();
+    let active = 0;
+    let peak = 0;
+    const simulateWork = async () => {
+      peak = Math.max(peak, ++active);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      active--;
+    };
+    executeAvailabilityCheckMock.mockImplementation(async (check: ClaimedAvailabilityCheck) => {
+      await simulateWork();
+      return check.check_id === "19" ? healthy : timeout;
+    });
+    const batch = processAvailabilityCheckBatch({
+      availabilityCheckStore: {
+        claimDueChecks: async () => checks,
+        recordCheckExecution: async (input: {
+          check_id: string;
+          result: AvailabilityCheckExecutionResult;
+        }) => {
+          await simulateWork();
+          expect(records.has(input.check_id)).toBe(false);
+          records.set(input.check_id, input.result);
+          return createRecordedExecution(checks[Number(input.check_id)]!, { result: input.result });
+        }
+      } as never,
+      verifyNetworkResult: (result) => (result.status === "timeout" ? verification : result),
+      incidentStore: {} as never,
+      incidentLifecycle: {} as never,
+      queue: {} as never,
+      objectStore: {} as never,
+      lifecycleWebhookPublisher: {} as never,
+      batchSize: 20,
+      concurrency: 2
+    });
+    try {
+      await vi.waitFor(() => expect(records.get("19")).toBe(healthy), { timeout: 750 });
+      expect(records.size).toBe(1);
+    } finally {
+      finishVerification(unverified);
+      await batch;
+    }
+    expect(await batch).toMatchObject({ completed_count: 20, failed_count: 0 });
+    expect(Array.from(records.values()).filter((result) => result === unverified)).toHaveLength(19);
+    expect(peak).toBe(2);
+  });
+
+  it("finishes the rest of the batch after verification or recording rejects", async () => {
+    const checks = ["verify", "record", "healthy"].map((check_id) =>
+      createClaimedCheck({ check_id })
+    );
+    const healthy = createExecutionResult();
+    const timeout = createExecutionResult({ status: "timeout", http_status: null });
+    executeAvailabilityCheckMock.mockResolvedValueOnce(timeout).mockResolvedValue(healthy);
+    const record = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("write unavailable"))
+      .mockResolvedValueOnce(createRecordedExecution(checks[2]!));
+    const batch = await processAvailabilityCheckBatch({
+      availabilityCheckStore: {
+        claimDueChecks: async () => checks,
+        recordCheckExecution: record
+      } as never,
+      verifyNetworkResult: (result) =>
+        result === timeout ? Promise.reject(new Error("verify failed")) : result,
+      incidentStore: {} as never,
+      incidentLifecycle: {} as never,
+      queue: {} as never,
+      objectStore: {} as never,
+      lifecycleWebhookPublisher: {} as never,
+      batchSize: 3,
+      concurrency: 1
+    });
+    expect(batch).toMatchObject({ completed_count: 1, failed_count: 2 });
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(record).toHaveBeenLastCalledWith(expect.objectContaining({ check_id: "healthy" }));
+  });
+
   it("reports monitor-internal errors to operators once per batch without customer alerts", async () => {
     const checks = [
       createClaimedCheck({ check_id: "11111111-1111-4111-8111-111111111111" }),
@@ -495,80 +583,93 @@ describe("worker availability checks", () => {
     );
   });
 
-  it("uses the availability result id to distinguish a later incident regression from its retries", async () => {
-    const claimedCheck = createClaimedCheck({
-      linked_incident_id: "66666666-6666-4666-8666-666666666666",
-      prior_status: "passing",
-      consecutive_failures: 2
-    });
-    const recordedExecution = createRecordedExecution(claimedCheck, {
-      result: {
-        status: "timeout",
-        http_status: null,
-        error_kind: "timeout",
-        error_message: "The availability check timed out."
-      },
-      next_status: "failing",
-      emit_failure_event: true
-    });
-    const queueEnqueue = vi.fn().mockResolvedValue(undefined);
+  it.each([
+    { episode: undefined, expected: "medium" },
+    { episode: "critical", expected: "critical" }
+  ])(
+    "queues matching evidence for a regression and its retries with $expected severity",
+    async ({ episode, expected }) => {
+      const claimedCheck = createClaimedCheck({
+        linked_incident_id: "66666666-6666-4666-8666-666666666666",
+        prior_status: "passing",
+        consecutive_failures: 2
+      });
+      const recordedExecution = createRecordedExecution(
+        { ...claimedCheck, incident_severity: "medium" },
+        {
+          result: {
+            status: "timeout",
+            http_status: null,
+            error_kind: "timeout",
+            error_message: "The availability check timed out."
+          },
+          next_status: "failing",
+          emit_failure_event: true
+        }
+      );
+      const queueEnqueue = vi.fn().mockResolvedValue(undefined);
 
-    executeAvailabilityCheckMock.mockResolvedValue(recordedExecution.result);
+      executeAvailabilityCheckMock.mockResolvedValue(recordedExecution.result);
 
-    await processNextAvailabilityCheck({
-      availabilityCheckStore: {
-        claimNextDueCheck: vi.fn().mockResolvedValue(claimedCheck),
-        recordCheckExecution: vi.fn().mockResolvedValue(recordedExecution),
-        linkIncidentToCheck: vi.fn(),
-        appendIncidentToDailyRollup: vi.fn(),
-        purgeExpiredResults: vi.fn(),
-        purgeExpiredDailyRollups: vi.fn()
-      } as never,
-      incidentStore: {
-        upsertIncident: vi.fn().mockResolvedValue({
-          incident_id: "66666666-6666-4666-8666-666666666666",
-          duplicate_event: false,
-          occurrence_count: 4,
-          regressed_now: true,
-          regression_deploy: null
-        }),
-        insertIncidentEvent: vi.fn(),
-        recordIncidentEventRetention: vi.fn().mockResolvedValue({
-          demoted_event_references: []
+      await processNextAvailabilityCheck({
+        availabilityCheckStore: {
+          claimNextDueCheck: vi.fn().mockResolvedValue(claimedCheck),
+          recordCheckExecution: vi.fn().mockResolvedValue(recordedExecution),
+          linkIncidentToCheck: vi.fn(),
+          appendIncidentToDailyRollup: vi.fn(),
+          purgeExpiredResults: vi.fn(),
+          purgeExpiredDailyRollups: vi.fn()
+        } as never,
+        incidentStore: {
+          upsertIncident: vi.fn().mockResolvedValue({
+            incident_id: "66666666-6666-4666-8666-666666666666",
+            duplicate_event: false,
+            occurrence_count: 4,
+            ...(episode === undefined ? {} : { availability_episode_severity: episode }),
+            regressed_now: true,
+            regression_deploy: null
+          }),
+          insertIncidentEvent: vi.fn(),
+          recordIncidentEventRetention: vi.fn().mockResolvedValue({
+            demoted_event_references: []
+          })
+        } as never,
+        incidentLifecycle: {
+          resolveIncidentForOrganization: vi.fn()
+        },
+        queue: {
+          enqueue: queueEnqueue
+        },
+        objectStore: {
+          putObject: vi.fn()
+        },
+        lifecycleWebhookPublisher: {
+          publish: vi.fn()
+        },
+        now: new Date("2026-06-15T10:00:00.000Z")
+      });
+
+      expect(queueEnqueue).toHaveBeenCalledWith(
+        "evaluate-alerts",
+        expect.objectContaining({
+          condition_type: "severity_threshold",
+          dedupe_key: `severity_threshold:${expected}:incident_regressed:55555555-5555-4555-8555-555555555555`,
+          lifecycle_event: "incident_regressed"
         })
-      } as never,
-      incidentLifecycle: {
-        resolveIncidentForOrganization: vi.fn()
-      },
-      queue: {
-        enqueue: queueEnqueue
-      },
-      objectStore: {
-        putObject: vi.fn()
-      },
-      lifecycleWebhookPublisher: {
-        publish: vi.fn()
-      },
-      now: new Date("2026-06-15T10:00:00.000Z")
-    });
-
-    expect(queueEnqueue).toHaveBeenCalledWith(
-      "evaluate-alerts",
-      expect.objectContaining({
-        condition_type: "severity_threshold",
-        dedupe_key:
-          "severity_threshold:high:incident_regressed:55555555-5555-4555-8555-555555555555",
-        lifecycle_event: "incident_regressed"
-      })
-    );
-    expect(queueEnqueue).toHaveBeenCalledWith(
-      "evaluate-alerts",
-      expect.objectContaining({
-        condition_type: "incident_regressed",
-        dedupe_key: "incident_regressed:55555555-5555-4555-8555-555555555555"
-      })
-    );
-  });
+      );
+      expect(queueEnqueue).toHaveBeenCalledWith(
+        "build-bundle",
+        expect.objectContaining({ availability_episode_severity: expected })
+      );
+      expect(queueEnqueue).toHaveBeenCalledWith(
+        "evaluate-alerts",
+        expect.objectContaining({
+          condition_type: "incident_regressed",
+          dedupe_key: "incident_regressed:55555555-5555-4555-8555-555555555555"
+        })
+      );
+    }
+  );
 
   it("auto-resolves the linked incident after sustained recovery", async () => {
     const claimedCheck = createClaimedCheck({

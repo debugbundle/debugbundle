@@ -29,6 +29,7 @@ function installProjectOverviewFetch(input: {
   plan: "free" | "solo" | "team";
   analyticsAvailable: boolean;
   analyticsEnabled?: boolean;
+  projectName?: string;
 }): void {
   vi.stubGlobal(
     "fetch",
@@ -43,7 +44,12 @@ function installProjectOverviewFetch(input: {
 
       if (url.endsWith("/v1/projects") && init?.method === undefined) {
         return jsonResponse(200, {
-          projects: [createProject({ organization_plan: input.plan })]
+          projects: [
+            createProject({
+              organization_plan: input.plan,
+              ...(input.projectName ? { name: input.projectName } : {})
+            })
+          ]
         });
       }
 
@@ -77,7 +83,8 @@ afterEach(() => {
 
 describe("web app - project overview", () => {
   it("orders project tabs by the primary investigation and automation workflow", async () => {
-    installProjectOverviewFetch({ plan: "team", analyticsAvailable: true });
+    const projectName = "Health monitoring and patient workspace";
+    installProjectOverviewFetch({ plan: "team", analyticsAvailable: true, projectName });
 
     render(<App initialEntries={["/projects/proj_123"]} />);
 
@@ -96,6 +103,25 @@ describe("web app - project overview", () => {
       "Members",
       "Settings"
     ]);
+    const tabs = screen.getByRole("tablist", { name: "Project sections" });
+    expect(tabs.closest('[data-slot="workspace-content"]')).toHaveClass(
+      "px-(--workspace-inline-gutter)",
+      "py-4",
+      "sm:py-6"
+    );
+    expect(tabs.closest('[data-slot="tabs-scroll-area"]')).toHaveClass(
+      "overflow-x-auto",
+      "max-md:mx-[calc(-1*var(--workspace-inline-gutter,0px))]",
+      "max-md:px-[var(--workspace-inline-gutter,0px)]"
+    );
+    const header = screen.getByRole("banner");
+    const title = within(header).getByText(projectName).closest('[data-slot="site-header-title"]');
+    expect(title).toHaveClass("overflow-x-auto", "whitespace-nowrap");
+    expect(title?.querySelector('[data-slot="breadcrumb-list"]')).toHaveClass("flex-nowrap");
+    expect(within(header).getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
   });
 
   it("orders setup cards and summarizes enabled analytics capture", async () => {

@@ -1,6 +1,6 @@
 import { CapturePolicyApiError } from "../../cli/src/capture-policy-commands.js";
 
-export const CAPTURE_POLICY_MCP_TOOL_NAMES = ["get_capture_policy", "update_capture_policy"] as const;
+export const CAPTURE_POLICY_MCP_TOOL_NAMES = ["get_capture_policy", "update_capture_policy", "list_request_route_suggestions"] as const;
 
 function mapMcpError(error: unknown): never {
   if (error instanceof CapturePolicyApiError) {
@@ -12,9 +12,20 @@ function mapMcpError(error: unknown): never {
 
 export function createCapturePolicyMcpTools(api: {
   getCapturePolicy(input: { bearerToken: string; projectId: string }): Promise<unknown>;
+  listRequestRouteSuggestions(input: { bearerToken: string; projectId: string }): Promise<unknown>;
   updateCapturePolicy(input: { bearerToken: string; projectId: string; update: Record<string, unknown> }): Promise<unknown>;
 }): Record<(typeof CAPTURE_POLICY_MCP_TOOL_NAMES)[number], (input: Record<string, unknown>) => Promise<unknown>> {
   return {
+    async list_request_route_suggestions(input) {
+      try {
+        return await api.listRequestRouteSuggestions({
+          bearerToken: String(input["bearerToken"]),
+          projectId: String(input["projectId"])
+        });
+      } catch (error) {
+        mapMcpError(error);
+      }
+    },
     async get_capture_policy(input) {
       try {
         return await api.getCapturePolicy({

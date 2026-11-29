@@ -1,3 +1,4 @@
+import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 import {
   formatAnalyticsLabel,
   formatAnalyticsDimensionValue
@@ -39,7 +40,7 @@ import {
   SelectValue
 } from "../components/ui/select.js";
 import { Skeleton } from "../components/ui/skeleton.js";
-import { Tabs, TabsList, TabsScrollArea, TabsTrigger } from "../components/ui/tabs.js";
+import { Tabs, TabsList, TabsToolbar, TabsTrigger } from "../components/ui/tabs.js";
 import {
   getProjectAnalyticsSettings,
   type AnalyticsMetricsQuery,
@@ -77,7 +78,7 @@ const timeWindowOptions: Array<{ value: AnalyticsFilters["last"]; label: string 
 const defaultFilters = defaultAnalyticsFilters;
 
 export function ProjectAnalyticsLayout(): JSX.Element {
-  const { project, projectId } = useOutletContext<ProjectContext>();
+  const { project, projectId, projectPath } = useOutletContext<ProjectContext>();
   const location = useLocation();
   const navigate = useNavigate();
   const [settings, setSettings] = useState<ProjectAnalyticsSettingsResponse | null>(null);
@@ -86,6 +87,7 @@ export function ProjectAnalyticsLayout(): JSX.Element {
   const [draftFilters, setDraftFilters] = useState(defaultFilters);
   const [filters, setFilters] = useState(defaultFilters);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+  const showLoading = useDelayedVisibility(settings === null && !settingsError);
   const scopeOptions = useProjectScopeOptions(projectId, project.environment_default);
 
   useEffect(() => {
@@ -173,12 +175,17 @@ export function ProjectAnalyticsLayout(): JSX.Element {
   function changeSection(value: string): void {
     const section = analyticsSections.find((candidate) => candidate.value === value);
     if (section !== undefined) {
-      void navigate(`/projects/${projectId}/analytics${section.suffix}`);
+      void navigate(`${projectPath}/analytics${section.suffix}`);
     }
   }
 
   if (settings === null) {
-    if (!settingsError) return <ProjectAnalyticsLayoutSkeleton />;
+    if (!settingsError)
+      return (
+        <div className="min-h-44" aria-busy="true">
+          {showLoading && <ProjectAnalyticsLayoutSkeleton />}
+        </div>
+      );
     return (
       <Notice title="Analytics settings unavailable" tone="destructive">
         <div className="flex flex-col items-start gap-2">
@@ -213,7 +220,7 @@ export function ProjectAnalyticsLayout(): JSX.Element {
         tone="neutral"
         titleAction={
           <Button asChild type="button" variant="outline" size="sm">
-            <Link to={`/projects/${projectId}/settings`}>
+            <Link to={projectPath + "/settings#analytics-settings"}>
               <Settings2Icon data-icon="inline-start" />
               Open analytics settings
             </Link>
@@ -274,200 +281,217 @@ export function ProjectAnalyticsLayout(): JSX.Element {
 
   return (
     <div className="flex flex-col gap-6">
-      <Tabs value={activeSection} onValueChange={changeSection}>
-        <TabsScrollArea>
-          <TabsList
-            variant="line"
-            aria-label="Analytics sections"
-            className="min-w-max justify-start"
-          >
-            {analyticsSections.map((section) => (
-              <TabsTrigger key={section.value} value={section.value} className="shrink-0 flex-none">
-                {section.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </TabsScrollArea>
-      </Tabs>
-
       <div
         role="group"
         aria-label="Project analytics filter controls"
         className="flex w-full min-w-0 flex-col gap-2"
       >
-        <div
-          role="group"
-          aria-label="Primary project analytics filters"
-          className="flex w-full flex-wrap items-end gap-2"
-        >
-          <Field className="w-full sm:w-48">
-            <FieldLabel id="analytics-window-label" htmlFor="analytics-window">
-              Time window
-            </FieldLabel>
-            <Select
-              value={
-                activeSection === "flows" &&
-                (draftFilters.last === "custom" || draftFilters.last === "relative")
-                  ? "30d"
-                  : draftFilters.last
-              }
-              onValueChange={(last) => changeTimeWindow(last as AnalyticsFilters["last"])}
-            >
-              <SelectTrigger
-                id="analytics-window"
-                aria-labelledby="analytics-window-label analytics-window"
-                className="w-full"
+        <Tabs activationMode="manual" value={activeSection} onValueChange={changeSection}>
+          <TabsToolbar
+            actions={
+              <div
+                role="group"
+                aria-label="Primary project analytics filters"
+                className="flex min-w-0 flex-wrap items-end justify-end gap-2 max-sm:w-full max-sm:[&>button]:grow max-md:pt-2"
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                <SelectGroup>
-                  {timeWindowOptions
-                    .filter(
-                      (option) =>
-                        activeSection !== "flows" ||
-                        (option.value !== "custom" && option.value !== "relative")
-                    )
-                    .map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
-          {activeSection !== "flows" &&
-          (draftFilters.last === "custom" || draftFilters.last === "relative") ? (
-            <>
-              {draftFilters.last === "custom" ? (
-                <>
-                  {(["from", "to"] as const).map((key) => (
-                    <Field key={key}>
-                      <FieldLabel htmlFor={`analytics-${key}`}>
-                        {key === "from" ? "From (UTC)" : "To (UTC)"}
-                      </FieldLabel>
-                      <Input
-                        id={`analytics-${key}`}
-                        value={draftFilters[key]}
-                        aria-describedby="analytics-time-validation"
-                        placeholder="2026-10-01T00:00:00Z"
-                        onChange={(event) =>
-                          setDraftFilters((current) => ({
-                            ...current,
-                            [key]: event.currentTarget.value
-                          }))
-                        }
-                      />
-                    </Field>
-                  ))}
-                </>
-              ) : (
-                <Field>
-                  <FieldLabel htmlFor="analytics-relative">Relative window</FieldLabel>
-                  <Input
-                    id="analytics-relative"
-                    value={draftFilters.relative}
-                    aria-describedby="analytics-time-validation"
-                    onChange={(event) =>
-                      setDraftFilters((current) => ({
-                        ...current,
-                        relative: event.currentTarget.value
-                      }))
+                <Field className="w-48 max-w-full max-sm:flex-[2_1_9rem]">
+                  <FieldLabel
+                    id="analytics-window-label"
+                    htmlFor="analytics-window"
+                    className="sr-only"
+                  >
+                    Time window
+                  </FieldLabel>
+                  <Select
+                    value={
+                      activeSection === "flows" &&
+                      (draftFilters.last === "custom" || draftFilters.last === "relative")
+                        ? "30d"
+                        : draftFilters.last
                     }
-                    placeholder="24h, 7d or 2w"
-                  />
+                    onValueChange={(last) => changeTimeWindow(last as AnalyticsFilters["last"])}
+                  >
+                    <SelectTrigger
+                      id="analytics-window"
+                      aria-labelledby="analytics-window-label analytics-window"
+                      className="w-full"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper">
+                      <SelectGroup>
+                        {timeWindowOptions
+                          .filter(
+                            (option) =>
+                              activeSection !== "flows" ||
+                              (option.value !== "custom" && option.value !== "relative")
+                          )
+                          .map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </Field>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                disabled={draftValidation.error !== null}
-                onClick={() =>
-                  setFilters((current) => ({
-                    ...current,
-                    last: draftFilters.last,
-                    from: draftFilters.from,
-                    to: draftFilters.to,
-                    relative: draftFilters.relative
-                  }))
-                }
-              >
-                Apply time window
-              </Button>
-              {draftValidation.error === null ? null : (
-                <Notice id="analytics-time-validation" tone="warning">
-                  {draftValidation.error}
-                </Notice>
-              )}
-            </>
-          ) : null}
-          {activeSection === "flows" ? null : (
-            <AnalyticsFilterPanel
-              triggerLabel="More filters"
-              title={isInventory ? "Project scope filters" : "More analytics filters"}
-              description={
-                isInventory
-                  ? "Filter this inventory by service and environment."
-                  : "Filter aggregate metrics by scope, device, acquisition and approved dimensions."
-              }
-              scrollable
-              canApply={draftValidation.error === null}
-              activeFilterCount={appliedFilters.length}
-              onApply={applyScopeFilters}
-              onReset={resetScopeFilters}
-              onDismiss={() => setDraftFilters(filters)}
-              onOpenChange={setFilterPanelOpen}
+                {activeSection !== "flows" &&
+                (draftFilters.last === "custom" || draftFilters.last === "relative") ? (
+                  <>
+                    {draftFilters.last === "custom" ? (
+                      <>
+                        {(["from", "to"] as const).map((key) => (
+                          <Field key={key} className="w-full sm:w-56">
+                            <FieldLabel
+                              htmlFor={`analytics-${key}`}
+                              className="justify-end text-right"
+                            >
+                              {key === "from" ? "From (UTC)" : "To (UTC)"}
+                            </FieldLabel>
+                            <Input
+                              id={`analytics-${key}`}
+                              value={draftFilters[key]}
+                              aria-describedby="analytics-time-validation"
+                              placeholder="2026-10-01T00:00:00Z"
+                              onChange={(event) =>
+                                setDraftFilters((current) => ({
+                                  ...current,
+                                  [key]: event.currentTarget.value
+                                }))
+                              }
+                            />
+                          </Field>
+                        ))}
+                      </>
+                    ) : (
+                      <Field className="w-full sm:w-48">
+                        <FieldLabel htmlFor="analytics-relative" className="justify-end text-right">
+                          Relative window
+                        </FieldLabel>
+                        <Input
+                          id="analytics-relative"
+                          value={draftFilters.relative}
+                          aria-describedby="analytics-time-validation"
+                          onChange={(event) =>
+                            setDraftFilters((current) => ({
+                              ...current,
+                              relative: event.currentTarget.value
+                            }))
+                          }
+                          placeholder="24h, 7d or 2w"
+                        />
+                      </Field>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={draftValidation.error !== null}
+                      onClick={() =>
+                        setFilters((current) => ({
+                          ...current,
+                          last: draftFilters.last,
+                          from: draftFilters.from,
+                          to: draftFilters.to,
+                          relative: draftFilters.relative
+                        }))
+                      }
+                    >
+                      Apply time window
+                    </Button>
+                    {draftValidation.error === null ? null : (
+                      <Notice id="analytics-time-validation" tone="warning">
+                        {draftValidation.error}
+                      </Notice>
+                    )}
+                  </>
+                ) : null}
+                {activeSection === "flows" ? null : (
+                  <AnalyticsFilterPanel
+                    triggerLabel="More filters"
+                    title={isInventory ? "Project scope filters" : "More analytics filters"}
+                    description={
+                      isInventory
+                        ? "Filter this inventory by service and environment."
+                        : "Filter aggregate metrics by scope, device, acquisition and approved dimensions."
+                    }
+                    scrollable
+                    canApply={draftValidation.error === null}
+                    activeFilterCount={appliedFilters.length}
+                    onApply={applyScopeFilters}
+                    onReset={resetScopeFilters}
+                    onDismiss={() => setDraftFilters(filters)}
+                    onOpenChange={setFilterPanelOpen}
+                  >
+                    <FieldGroup className="gap-4">
+                      {isInventory ? null : (
+                        <AnalyticsDimensionFields
+                          choices={filterChoices}
+                          id="analytics-filter"
+                          value={draftFilters}
+                          onChange={setDraftFilters}
+                        />
+                      )}
+                      {draftValidation.error === null ? null : (
+                        <Notice tone="warning">{draftValidation.error}</Notice>
+                      )}
+                      <Field>
+                        <FieldLabel htmlFor="analytics-service">Service</FieldLabel>
+                        <ProjectScopeSelect
+                          id="analytics-service"
+                          label="Service"
+                          value={draftFilters.service}
+                          options={scopeOptions.services}
+                          allLabel="All services"
+                          onValueChange={(service) =>
+                            setDraftFilters((current) => ({ ...current, service }))
+                          }
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="analytics-environment">Environment</FieldLabel>
+                        <ProjectScopeSelect
+                          id="analytics-environment"
+                          label="Environment"
+                          value={draftFilters.environment}
+                          options={scopeOptions.environments}
+                          allLabel="All environments"
+                          onValueChange={(environment) =>
+                            setDraftFilters((current) => ({ ...current, environment }))
+                          }
+                        />
+                      </Field>
+                    </FieldGroup>
+                  </AnalyticsFilterPanel>
+                )}
+                {activeSection === "flows" || appliedFilters.length === 0 ? null : (
+                  <Button type="button" variant="outline" onClick={resetScopeFilters}>
+                    <RotateCcwIcon data-icon="inline-start" />
+                    Reset filters
+                  </Button>
+                )}
+              </div>
+            }
+          >
+            <TabsList
+              variant="line"
+              aria-label="Analytics sections"
+              className="min-w-max justify-start"
             >
-              <FieldGroup className="gap-4">
-                {isInventory ? null : (
-                  <AnalyticsDimensionFields
-                    choices={filterChoices}
-                    id="analytics-filter"
-                    value={draftFilters}
-                    onChange={setDraftFilters}
-                  />
-                )}
-                {draftValidation.error === null ? null : (
-                  <Notice tone="warning">{draftValidation.error}</Notice>
-                )}
-                <Field>
-                  <FieldLabel htmlFor="analytics-service">Service</FieldLabel>
-                  <ProjectScopeSelect
-                    id="analytics-service"
-                    label="Service"
-                    value={draftFilters.service}
-                    options={scopeOptions.services}
-                    allLabel="All services"
-                    onValueChange={(service) =>
-                      setDraftFilters((current) => ({ ...current, service }))
-                    }
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="analytics-environment">Environment</FieldLabel>
-                  <ProjectScopeSelect
-                    id="analytics-environment"
-                    label="Environment"
-                    value={draftFilters.environment}
-                    options={scopeOptions.environments}
-                    allLabel="All environments"
-                    onValueChange={(environment) =>
-                      setDraftFilters((current) => ({ ...current, environment }))
-                    }
-                  />
-                </Field>
-              </FieldGroup>
-            </AnalyticsFilterPanel>
-          )}
-          {activeSection === "flows" || appliedFilters.length === 0 ? null : (
-            <Button type="button" variant="outline" onClick={resetScopeFilters}>
-              <RotateCcwIcon data-icon="inline-start" />
-              Reset filters
-            </Button>
-          )}
-        </div>
-        {activeSection === "flows" ? null : <AppliedAnalyticsFilterList filters={appliedFilters} />}
+              {analyticsSections.map((section) => (
+                <TabsTrigger
+                  key={section.value}
+                  value={section.value}
+                  className="shrink-0 flex-none"
+                >
+                  {section.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </TabsToolbar>
+        </Tabs>
+        {activeSection === "flows" ? null : (
+          <AppliedAnalyticsFilterList filters={appliedFilters} className="justify-end" />
+        )}
       </div>
 
       <Outlet

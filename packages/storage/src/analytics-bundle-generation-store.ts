@@ -1,4 +1,5 @@
 import { appendActorProjectReadScope, type ProjectActorReadScope } from "./project-read-scope.js";
+import { chargeNewAnalyticsBundle, enqueueAnalyticsBundleGeneration } from "./analytics-bundle-admission.js";
 import { createHash, randomUUID } from "node:crypto";
 
 import type { AnalyticsBundleAnalysisKind } from "../../shared-types/src/index.js";
@@ -40,6 +41,7 @@ export interface AnalyticsBundleGenerationInventoryRecord extends AnalyticsBundl
 }
 
 export interface ReserveAnalyticsBundleGenerationInput {
+  billing_organization_id?: string;
   initiating_authority?: ProjectJobInitiator;
   project_id: string;
   opportunity_id?: string | null;
@@ -156,6 +158,17 @@ export function createPostgresAnalyticsBundleGenerationStore(
       if (initiator !== null && initiator.user_id !== input.requested_by_user_id)
         throw new Error("analytics_job_initiator_mismatch");
       return runInTransaction(db, async (tx) => {
+        const organizationId = input.billing_organization_id;
+        if (organizationId !== undefined) {
+          const ownership = await tx.query<{ id: string }>(
+            `SELECT id FROM organizations WHERE id=$1 AND EXISTS(
+              SELECT 1 FROM projects p WHERE p.id=$2 AND p.organization_id=$1
+            ) FOR NO KEY UPDATE`,
+            [organizationId, input.project_id]
+          );
+          if (ownership.rows[0] === undefined)
+            throw new Error("analytics_bundle_admission_origin_unavailable");
+        }
         await tx.query("SELECT debugbundle_assert_project_scope_write($1::uuid)", [
           input.project_id
         ]);
@@ -214,13 +227,17 @@ export function createPostgresAnalyticsBundleGenerationStore(
         );
         const insertedRow = inserted.rows[0];
         if (insertedRow !== undefined) {
+          if (organizationId !== undefined)
+            await chargeNewAnalyticsBundle(tx, organizationId, input.project_id, inputFingerprint);
           await syncOpportunityBundleState(tx, {
             opportunity_id: input.opportunity_id ?? null,
             status: "pending",
             object_key: null,
             failure_reason: null
           });
-          return mapAnalyticsBundleGenerationRow(insertedRow);
+          const generation = mapAnalyticsBundleGenerationRow(insertedRow);
+          if (organizationId !== undefined) await enqueueAnalyticsBundleGeneration(tx, generation);
+          return generation;
         }
 
         const existing = await tx.query<AnalyticsBundleGenerationRow>(
@@ -273,7 +290,9 @@ export function createPostgresAnalyticsBundleGenerationStore(
               object_key: null,
               failure_reason: null
             });
-            return mapAnalyticsBundleGenerationRow(retriedRow);
+            const generation = mapAnalyticsBundleGenerationRow(retriedRow);
+            if (organizationId !== undefined) await enqueueAnalyticsBundleGeneration(tx, generation);
+            return generation;
           }
 
           const racedRetry = await tx.query<AnalyticsBundleGenerationRow>(

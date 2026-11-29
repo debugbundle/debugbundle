@@ -32,7 +32,7 @@ import {
   AlertDialogTitle
 } from "../ui/alert-dialog.js";
 import { Button } from "../ui/button.js";
-import { TableActionButton } from "./table-action-button.js";
+import { TableActionsHead, TableRowActions } from "./table-row-actions.js";
 import { Dialog } from "../ui/dialog.js";
 import { Field, FieldGroup, FieldLabel } from "../ui/field.js";
 import { Input } from "../ui/input.js";
@@ -307,7 +307,7 @@ export function ProjectAnalyticsSavedFunnelsSection({
               <TableHead>Key</TableHead>
               <TableHead>Journey</TableHead>
               <TableHead className="text-right">Steps</TableHead>
-              {canManage ? <TableHead className="text-right">Actions</TableHead> : null}
+              {canManage ? <TableActionsHead /> : null}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -318,22 +318,18 @@ export function ProjectAnalyticsSavedFunnelsSection({
                 <TableCell>{formatJourney(funnel.steps)}</TableCell>
                 <TableCell className="text-right tabular-nums">{funnel.steps.length}</TableCell>
                 {canManage ? (
-                  <TableCell>
-                    <div className="flex justify-end gap-1">
-                      <TableActionButton
-                        label="Edit"
-                        icon={PencilIcon}
-                        aria-label={`Edit ${funnel.display_name}`}
-                        onClick={() => openEditDialog(funnel)}
-                      />
-                      <TableActionButton
-                        label="Archive"
-                        icon={ArchiveIcon}
-                        aria-label={`Archive ${funnel.display_name}`}
-                        onClick={() => setPendingArchive(funnel)}
-                      />
-                    </div>
-                  </TableCell>
+                  <TableRowActions
+                    label={`Actions for ${funnel.display_name}`}
+                    actions={[
+                      { label: "Edit", icon: PencilIcon, onSelect: () => openEditDialog(funnel) },
+                      {
+                        label: "Archive",
+                        icon: ArchiveIcon,
+                        destructive: true,
+                        onSelect: () => setPendingArchive(funnel)
+                      }
+                    ]}
+                  />
                 ) : null}
               </TableRow>
             ))}

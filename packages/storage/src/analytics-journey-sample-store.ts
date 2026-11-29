@@ -13,7 +13,7 @@ export interface AnalyticsJourneySamplesCursor {
 }
 
 export interface AnalyticsJourneySampleStore {
-  reserveAnalyticsJourneySample(input: AnalyticsJourneySampleRecord): Promise<"created" | "exists">;
+  reserveAnalyticsJourneySample(input: AnalyticsJourneySampleRecord): Promise<"created" | "pending" | "exists">;
   recordAnalyticsJourneySample(
     input: AnalyticsJourneySampleRecord
   ): Promise<AnalyticsJourneySampleRecord>;
@@ -257,7 +257,12 @@ export function createPostgresAnalyticsJourneySampleStore(
         ]
       );
 
-      return result.rows.length === 0 ? "exists" : "created";
+      if (result.rows.length > 0) return "created";
+      const retained = await db.query<{ has_artifact: boolean }>(
+        "SELECT has_artifact FROM analytics_journey_samples WHERE id=$1 AND project_id=$2",
+        [input.sample_id, input.project_id]
+      );
+      return retained.rows[0]?.has_artifact === true ? "exists" : "pending";
     },
 
     async recordAnalyticsJourneySample(input) {

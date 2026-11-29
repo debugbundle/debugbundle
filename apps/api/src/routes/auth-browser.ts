@@ -1,3 +1,4 @@
+import { withBrowserInternalAccess } from "../browser-internal-access.js";
 import { createHmac } from "node:crypto";
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -440,12 +441,13 @@ export function registerBrowserAuthRoutes(
       if (referralCookie !== null)
         for (const cookie of referralCookie) helpers.appendSetCookieHeader(reply, cookie);
 
-      return reply.status(200).send(
-        helpers.buildSessionResponse(login.session_token, {
-          ...login.session,
-          organization_plan: plan.organization_plan
-        })
-      );
+      const response = helpers.buildSessionResponse(login.session_token, {
+        ...login.session,
+        organization_plan: plan.organization_plan
+      });
+      return reply
+        .status(200)
+        .send(withBrowserInternalAccess(response, request, login.session, dependencies));
     }
   );
 

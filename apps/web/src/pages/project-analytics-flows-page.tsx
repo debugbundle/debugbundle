@@ -1,3 +1,4 @@
+import { PendingContent } from "../components/system/pending-content.js";
 import { MetadataSeparator } from "../components/system/metadata-separator.js";
 import { AnalyticsSectionHeader } from "../components/system/analytics-section-header.js";
 import { Dialog } from "../components/ui/dialog.js";
@@ -237,7 +238,9 @@ export function ProjectAnalyticsFlowsPage(): JSX.Element {
         </Dialog>
       )}
       {loading ? (
-        <Skeleton className="h-40 w-full" aria-label="Loading flows" />
+        <PendingContent className="min-h-40" label="Loading flows">
+          <Skeleton className="h-40 w-full" />
+        </PendingContent>
       ) : error ? (
         <Notice tone="destructive" title="Flows unavailable">
           {error}

@@ -1,6 +1,12 @@
 import { claimDailyNotification } from "./notification-daily-claims.js";
+import {
+  lockAlertAdmissionForProject,
+  recordAlertAdmissionTime,
+  type AlertMonthlyAllowance
+} from "./alert-delivery-admission.js";
 import { preserveDailyNotificationUsage } from "./notification-daily-usage.js";
 import { alertNotificationHistorySql } from "./alert-notification-history.js";
+import { alertMatchesEnvironmentSql } from "./alert-environment-matching.js";
 import { ruleCoversOriginSql } from "./project-rule-access.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -46,10 +52,15 @@ export interface NotificationDailyStore {
     schedule: NotificationSchedule;
     now?: Date;
     allow_new_delivery?: boolean;
+    enforce_monthly_allowance?: boolean;
     billable?: boolean;
     notification_key?: string;
     cooldown_seconds?: number;
-  }): Promise<{ created_delivery: boolean; allowance_exhausted?: boolean }>;
+  }): Promise<{
+    created_delivery: boolean;
+    allowance_exhausted?: boolean;
+    monthly_allowance?: AlertMonthlyAllowance;
+  }>;
   claim(now?: Date): Promise<DailyNotificationBatch | null>;
   renew(batch: DailyNotificationBatch, now?: Date): Promise<boolean>;
   listItems(batch: DailyNotificationBatch, after: string | null): Promise<DailyNotificationItem[]>;
@@ -102,7 +113,8 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
         SELECT d.* FROM alert_email_digest_items d JOIN alert_email_digests b ON b.id = d.digest_id AND b.project_id = d.project_id
         JOIN incidents i ON i.id = d.incident_id AND i.project_id = d.project_id
         JOIN alert_rules a ON a.id = d.alert_id AND ${ruleCoversOriginSql("a", "d.project_id")}
-        WHERE d.digest_id = $1 AND ($2::uuid IS NULL OR d.incident_id > $2) AND a.is_enabled
+        WHERE ${alertMatchesEnvironmentSql("a", "COALESCE(d.payload->>'environment', i.environment)")}
+        AND d.digest_id = $1 AND ($2::uuid IS NULL OR d.incident_id > $2) AND a.is_enabled
         AND a.channel = 'email' AND lower(a.config->>'to') = lower(b.recipient)
       ), groups AS (
         SELECT incident_id, array_agg(DISTINCT alert_id) AS alert_ids, array_agg(DISTINCT condition_type) AS condition_types
@@ -114,22 +126,14 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
       );
       return result.rows;
     },
-    async enqueue(input: {
-      alert_id: string;
-      incident_id: string;
-      project_id: string;
-      recipient: string;
-      occurred_at: string;
-      schedule: NotificationSchedule;
-      now?: Date;
-      allow_new_delivery?: boolean;
-      billable?: boolean;
-      notification_key?: string;
-      cooldown_seconds?: number;
-    }): Promise<{ created_delivery: boolean; allowance_exhausted?: boolean }> {
+    async enqueue(input): ReturnType<NotificationDailyStore["enqueue"]> {
       const now = input.now ?? new Date();
       const due = nextDailyNotificationAt(input.schedule, now);
       return runInTransaction(db, async (tx) => {
+        const admission = input.enforce_monthly_allowance && input.billable !== false
+          ? await lockAlertAdmissionForProject(tx, input.project_id)
+          : undefined;
+        const allowance = admission === undefined ? {} : { monthly_allowance: admission.allowance };
         const notificationKey = input.notification_key ?? input.incident_id;
         await tx.query("SELECT pg_advisory_xact_lock(hashtext(($1::uuid)::text), hashtext($2))", [
           input.alert_id,
@@ -152,8 +156,10 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
           [batchId, input.project_id]
         );
         const hasDelivery = existing.rows[0]?.present === true;
-        if (!hasDelivery && input.allow_new_delivery === false)
-          return { created_delivery: false, allowance_exhausted: true };
+        if (!hasDelivery && (
+          input.allow_new_delivery === false ||
+          (admission !== undefined && admission.allowance.used >= admission.allowance.limit)
+        )) return { created_delivery: false, allowance_exhausted: true, ...allowance };
         // Appending to a converted short digest preserves its already-accounted status.
         // Evidence/accounting stay in the origin; recipient membership is canonical.
         const inserted = await tx.query<{ id: string }>(
@@ -163,7 +169,8 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
               WHERE lower(u.email) = lower($7) AND (p.owner_user_id = u.id OR EXISTS(
                 SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = u.id)) LIMIT 1)
           FROM incidents i JOIN alert_rules a ON a.id = $3 AND ${ruleCoversOriginSql("a", "i.project_id")}
-          WHERE i.id = $4 AND i.project_id = $5 AND i.status <> 'resolved' AND a.is_enabled AND $6::timestamptz >= $9::timestamptz - interval '30 days'
+          WHERE ${alertMatchesEnvironmentSql("a", "i.environment")}
+          AND i.id = $4 AND i.project_id = $5 AND i.status <> 'resolved' AND a.is_enabled AND $6::timestamptz >= $9::timestamptz - interval '30 days'
           AND a.channel = 'email' AND lower(a.config->>'to') = lower($7)
           AND ($11 <= 0 OR $12::boolean OR NOT EXISTS(
             SELECT 1 FROM (${alertNotificationHistorySql("$3", "$10")}) recent
@@ -193,6 +200,15 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
             VALUES($1, $2, $3) ON CONFLICT(batch_id, project_id) DO NOTHING`,
             [batchId, input.project_id, input.billable !== false]
           );
+          if (admission !== undefined) {
+            const charged = await recordAlertAdmissionTime(tx, {
+              kind: "daily",
+              projectId: input.project_id,
+              deliveryId: batchId,
+              admissionId: batchId
+            }, admission);
+            if (!charged) throw new Error("daily_alert_admission_charge_missing");
+          }
           // Validate the first contribution from each project before waiting for its
           // schedule; a concurrent policy update may have preceded this transaction.
           await tx.query(
@@ -201,7 +217,8 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
           );
         }
         return {
-          created_delivery: inserted.rows.length > 0 && !hasDelivery && input.billable !== false
+          created_delivery: inserted.rows.length > 0 && !hasDelivery && input.billable !== false,
+          ...allowance
         };
       });
     },
@@ -229,6 +246,7 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
         JOIN alert_rules a ON a.id = d.alert_id AND ${ruleCoversOriginSql("a", "i.project_id")}
         LEFT JOIN services s ON s.id = i.service_id
         WHERE b.id = $1 AND b.claim_token = $2 AND b.status = 'pending'
+        AND ${alertMatchesEnvironmentSql("a", "i.environment")}
         AND i.status <> 'resolved' AND a.is_enabled AND a.channel = 'email'
         AND lower(a.config->>'to') = b.recipient
         AND NOT EXISTS(SELECT 1 FROM notification_daily_items sent JOIN notification_daily_batches delivered ON delivered.id = sent.batch_id
@@ -247,7 +265,11 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
       // Preparation and the final revision check must observe the same effective
       // project policies, including a pause changed through a retained identifier.
       const result = await db.query<{ revision: string }>(
-        `SELECT md5(COALESCE(string_agg(n.id::text || n.preferences::text, '|' ORDER BY n.id), '')) AS revision
+        `SELECT md5(
+          COALESCE((SELECT string_agg(a.id::text || a.environments::text, '|' ORDER BY a.id)
+            FROM alert_rules a WHERE a.id IN (SELECT alert_id FROM notification_daily_items WHERE batch_id = $1)), '')
+          || ':' || COALESCE(string_agg(n.id::text || n.preferences::text, '|' ORDER BY n.id), '')
+        ) AS revision
         FROM notification_preferences n WHERE (n.project_id IS NULL OR n.project_id IN (
           SELECT debugbundle_canonical_project(project_id) FROM notification_daily_items WHERE batch_id = $1)) AND (
           n.user_id IN (SELECT id FROM users WHERE lower(email) = lower($2)) OR n.organization_id IN (

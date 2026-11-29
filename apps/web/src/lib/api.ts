@@ -1,5 +1,6 @@
 import {
   API_BASE,
+  ApiRequestError,
   buildBrowserSessionHeaders,
   clearDashboardReads,
   invalidateDashboardReads,
@@ -206,7 +207,9 @@ export async function getAdminMalformedRejectionBreakdown(): Promise<AdminMalfor
 export async function getAdminAnalyticsAccessStatus(): Promise<AdminAnalyticsAccessStatus> {
   return await readJson<AdminAnalyticsAccessStatus>(
     await fetch(`${API_BASE}/v1/admin/analytics/access-status`, {
-      credentials: "include"
+      credentials: "include",
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000)
     })
   );
 }
@@ -510,18 +513,31 @@ export async function createProjectProbeActivation(
 export async function listProjectAvailabilityChecks(
   projectId: string,
   limit = 20,
-  options: { refresh?: boolean } = {}
+  options: { refresh?: boolean; includeIncidentSeverity?: boolean; includeMaintenance?: boolean } = {}
 ): Promise<{ checks: AvailabilityCheckRecord[]; limits: AvailabilityCheckLimits }> {
-  const body = await readDashboardJson<{
-    checks: AvailabilityCheckRecord[];
-    limits: AvailabilityCheckLimits;
-  }>(
-    `/v1/projects/${projectId}/availability-checks?limit=${encodeURIComponent(String(limit))}`,
-    "live",
-    options
-  );
+  const path = `/v1/projects/${projectId}/availability-checks?limit=${encodeURIComponent(String(limit))}`;
+  const read = (path: string): ReturnType<typeof listProjectAvailabilityChecks> =>
+    readDashboardJson(path, "live", options);
 
-  return body;
+  const fields = [
+    ...(options.includeIncidentSeverity ? ["&include_incident_severity=true"] : []),
+    ...(options.includeMaintenance ? ["&include_maintenance=true"] : [])
+  ];
+  if (fields.length > 0) {
+    try {
+      return await read(path + fields.join(""));
+    } catch (error) {
+      if (!(error instanceof ApiRequestError && error.status === 400 && error.code === "invalid_query")) throw error;
+    }
+  }
+  if (options.includeMaintenance && options.includeIncidentSeverity) {
+    try {
+      return await read(`${path}&include_incident_severity=true`);
+    } catch (error) {
+      if (!(error instanceof ApiRequestError && error.status === 400 && error.code === "invalid_query")) throw error;
+    }
+  }
+  return read(path);
 }
 
 export async function getProjectAvailabilityCheck(
@@ -547,6 +563,7 @@ export async function createProjectAvailabilityCheck(
     failure_threshold: number;
     recovery_threshold: number;
     environment?: string;
+    incident_severity?: AvailabilityCheckRecord["incident_severity"];
     service_name?: string | null;
     enabled: boolean;
   }
@@ -578,6 +595,7 @@ export async function updateProjectAvailabilityCheck(
     failure_threshold?: number;
     recovery_threshold?: number;
     environment?: string;
+    incident_severity?: AvailabilityCheckRecord["incident_severity"];
     service_name?: string | null;
     enabled?: boolean;
   }
@@ -632,33 +650,43 @@ export async function testProjectAvailabilityCheck(
 export async function listProjectAvailabilityCheckResults(
   projectId: string,
   checkId: string,
-  limit = 20
+  limit = 20,
+  includeMaintenance = false
 ): Promise<AvailabilityCheckResultRecord[]> {
-  const body = await readJson<{ results: AvailabilityCheckResultRecord[] }>(
-    await fetch(
-      `${API_BASE}/v1/projects/${projectId}/availability-checks/${checkId}/results?limit=${encodeURIComponent(String(limit))}`,
-      {
-        credentials: "include"
-      }
-    )
-  );
-
-  return body.results;
+  const path = `${API_BASE}/v1/projects/${projectId}/availability-checks/${checkId}/results?limit=${encodeURIComponent(String(limit))}`;
+  return (await readAvailabilityHistory(path, includeMaintenance, async (url) =>
+    readJson<{ results: AvailabilityCheckResultRecord[] }>(await fetch(url, { credentials: "include" }))
+  )).results;
 }
 
 export async function listProjectAvailabilityCheckDailyRollups(
   projectId: string,
   checkId: string,
   limit = 30,
-  options: { refresh?: boolean } = {}
+  options: { refresh?: boolean; includeMaintenance?: boolean } = {}
 ): Promise<AvailabilityCheckDailyRollupRecord[]> {
-  const body = await readDashboardJson<{ rollups: AvailabilityCheckDailyRollupRecord[] }>(
+  const body = await readAvailabilityHistory(
     `/v1/projects/${projectId}/availability-checks/${checkId}/daily-rollups?limit=${encodeURIComponent(String(limit))}`,
-    "history",
-    options
+    options.includeMaintenance === true,
+    (path) => readDashboardJson<{ rollups: AvailabilityCheckDailyRollupRecord[] }>(path, "history", options)
   );
 
   return body.rollups;
+}
+
+async function readAvailabilityHistory<T>(
+  path: string,
+  includeMaintenance: boolean,
+  read: (path: string) => Promise<T>
+): Promise<T> {
+  if (includeMaintenance) {
+    try {
+      return await read(`${path}&include_maintenance=true`);
+    } catch (error) {
+      if (!(error instanceof ApiRequestError && error.status === 400 && error.code === "invalid_query")) throw error;
+    }
+  }
+  return read(path);
 }
 
 export async function deactivateProjectProbeActivation(

@@ -1,4 +1,5 @@
-import { ExternalLinkIcon, FolderKanbanIcon } from "lucide-react";
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
+import { ExternalLinkIcon, FolderKanbanIcon, Settings2Icon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -180,7 +181,7 @@ export function RawIngestedEventsBreakdownDialog({
                     <TableHead>Ingested events</TableHead>
                     <TableHead>Share</TableHead>
                     <TableHead>Bundle requests</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
+                    <TableActionsHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -206,11 +207,16 @@ export function RawIngestedEventsBreakdownDialog({
                       <TableCell className="text-muted-foreground">
                         {project.metrics.monthly_bundle_requests.toLocaleString()}
                       </TableCell>
-                      <TableCell className="text-right">
-                        <Button asChild type="button" variant="ghost" size="sm">
-                          <Link to={`/projects/${project.project_id}/settings`}>Open settings</Link>
-                        </Button>
-                      </TableCell>
+                      <TableRowActions
+                        label={`Actions for ${project.name}`}
+                        actions={[
+                          {
+                            label: "Open settings",
+                            icon: Settings2Icon,
+                            to: `/projects/${project.project_id}/settings`
+                          }
+                        ]}
+                      />
                     </TableRow>
                   ))}
                 </TableBody>

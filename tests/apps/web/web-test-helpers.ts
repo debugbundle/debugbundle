@@ -184,6 +184,7 @@ export type AlertConditionType =
 export type AlertSeverityLifecycleScope = "new_incident" | "incident_regressed" | "both";
 
 export interface AlertRecord {
+  environments?: string[];
   scope?: import("../../../packages/shared-types/src/alert-scope.js").AlertScope | null;
   alert_id: string;
   project_id: string;

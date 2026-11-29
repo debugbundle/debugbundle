@@ -1,3 +1,4 @@
+import { PendingContent } from "../components/system/pending-content.js";
 import { formatAnalyticsLabel } from "../lib/analytics-presentation.js";
 import { WaypointsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -73,7 +74,11 @@ export function ProjectAnalyticsActionsPage(): JSX.Element {
         onRefresh={() => setAttempt((current) => current + 1)}
       />
 
-      {isLoading && response === null ? <Skeleton className="h-64 w-full" /> : null}
+      {isLoading && response === null ? (
+        <PendingContent className="min-h-64">
+          <Skeleton className="h-64 w-full" />
+        </PendingContent>
+      ) : null}
 
       {hasError ? (
         <Notice title="Could not load action metrics" tone="destructive">

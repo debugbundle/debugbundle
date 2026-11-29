@@ -1,3 +1,4 @@
+import type { AnalyticsUsageSeries } from "../../../../packages/shared-types/src/analytics.js";
 import type {
   AnalyticsBundleAnalysisKind,
   AnalyticsBundleV1,
@@ -64,6 +65,7 @@ export interface ProjectAnalyticsMetricsWindow {
 }
 
 export interface ProjectAnalyticsUsageSummaryResponse {
+  series?: AnalyticsUsageSeries;
   summary: ProjectAnalyticsMetricsWindow & {
     sessions: number;
     pageviews: number;

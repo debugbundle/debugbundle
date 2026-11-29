@@ -390,6 +390,7 @@ Automation can use the HTTP API directly or the MCP server for agent workflows:
 
 - API reference: <https://debugbundle.com/docs/api>
 - CLI reference: <https://debugbundle.com/docs/cli>
+- CLI log formats and conversion examples: [capture existing backend logs](spec/cli-log-formats.md)
 - MCP docs: <https://debugbundle.com/docs/mcp>
 - MCP distribution channels: <https://debugbundle.com/docs/mcp/distribution>
 - OpenAI Plugin candidate: <https://debugbundle.com/docs/mcp/openai-plugin>

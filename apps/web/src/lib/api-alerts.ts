@@ -6,6 +6,7 @@ import {
   readJson
 } from "./api-client.js";
 import { shouldRetryWithoutAlertScope } from "../../../../packages/alert-client/src/index.js";
+import { AlertEnvironmentsSchema } from "../../../../packages/shared-types/src/alert-environments.js";
 import { AlertScopeSchema } from "../../../../packages/shared-types/src/alert-scope.js";
 import type {
   AlertChannel,
@@ -17,7 +18,7 @@ import type {
 export async function listProjectAlerts(
   projectId: string,
   limit = 20,
-  options: { includeScope?: boolean } = {}
+  options: { includeScope?: boolean; includeEnvironments?: boolean } = {}
 ): Promise<AlertRecord[]> {
   const searchParams = new URLSearchParams({
     project_id: projectId,
@@ -25,38 +26,47 @@ export async function listProjectAlerts(
   });
 
   let body: { alerts: AlertRecord[] };
-  if (options.includeScope !== true) {
+  if (options.includeScope !== true && options.includeEnvironments !== true) {
     body = await readDashboardJson(`/v1/alerts?${searchParams}`, "configuration");
   } else {
-    searchParams.set("include_scope", "true");
-    let response = await fetch(`${API_BASE}/v1/alerts?${searchParams.toString()}`, {
-      credentials: "include"
-    });
-    if (response.status === 400) {
+    if (options.includeScope) searchParams.set("include_scope", "true");
+    if (options.includeEnvironments) searchParams.set("include_environments", "true");
+    const request = (): Promise<Response> =>
+      fetch(`${API_BASE}/v1/alerts?${searchParams}`, { credentials: "include" });
+    let response = await request();
+    for (const option of ["include_environments", "include_scope"]) {
+      if (response.status !== 400) break;
+      if (!searchParams.has(option)) continue;
       const error: unknown = await response
         .clone()
         .json()
         .catch(() => null);
-      if (shouldRetryWithoutAlertScope(response.status, error)) {
-        searchParams.delete("include_scope");
-        response = await fetch(`${API_BASE}/v1/alerts?${searchParams.toString()}`, {
-          credentials: "include"
-        });
-      }
+      if (!shouldRetryWithoutAlertScope(response.status, error)) break;
+      searchParams.delete(option);
+      response = await request();
     }
     body = await readJson(response);
   }
 
   return body.alerts.map((alert) => {
-    if (alert.scope === undefined) return alert;
-    const scope = AlertScopeSchema.safeParse(alert.scope);
-    return { ...alert, scope: scope.success ? scope.data : null };
+    const record = { ...alert };
+    if (record.scope !== undefined) {
+      const scope = AlertScopeSchema.safeParse(record.scope);
+      record.scope = scope.success ? scope.data : null;
+    }
+    if (record.environments !== undefined) {
+      const environments = AlertEnvironmentsSchema.safeParse(record.environments);
+      if (environments.success) record.environments = environments.data;
+      else delete record.environments;
+    }
+    return record;
   });
 }
 
 export async function createProjectAlert(payload: {
   project_id: string;
   service_id?: string;
+  environments?: string[];
   channel: AlertChannel;
   condition_type: AlertConditionType;
   severity_min?: "low" | "medium" | "high" | "critical";
@@ -74,6 +84,7 @@ export async function createProjectAlert(payload: {
       body: JSON.stringify({
         project_id: payload.project_id,
         service_id: payload.service_id,
+        environments: payload.environments,
         channel: payload.channel,
         condition_type: payload.condition_type,
         severity_min: payload.severity_min,
@@ -95,6 +106,7 @@ export async function updateProjectAlert(
   projectId: string,
   payload: {
     service_id?: string | null;
+    environments?: string[];
     channel?: AlertChannel;
     condition_type?: AlertConditionType;
     severity_min?: "low" | "medium" | "high" | "critical" | null;

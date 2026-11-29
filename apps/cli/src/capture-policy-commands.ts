@@ -6,6 +6,7 @@ import {
   type CapturePolicyUpdate
 } from "../../../packages/shared-types/src/index.js";
 import { createCliHttpClient, runAuthenticatedCliCommand } from "./auth-context.js";
+import { RequestRouteSuggestionsSchema, type RequestRouteSuggestions } from "../../../packages/shared-types/src/request-route-suggestions.js";
 import { readCliAuthState } from "./auth-state.js";
 import type { CliAuthState } from "./auth-state.js";
 import type { CliCommandResult } from "./token-commands.js";
@@ -52,6 +53,7 @@ export function createCapturePolicyApi(httpClient: {
     bearerToken: string;
     projectId: string;
   }): Promise<CapturePolicyResponse>;
+  listRequestRouteSuggestions(input: { bearerToken: string; projectId: string }): Promise<RequestRouteSuggestions>;
   updateCapturePolicy(input: {
     bearerToken: string;
     projectId: string;
@@ -59,6 +61,18 @@ export function createCapturePolicyApi(httpClient: {
   }): Promise<CapturePolicyResponse>;
 } {
   return {
+    async listRequestRouteSuggestions(input) {
+      const response = await httpClient.request({
+        method: "GET",
+        path: `/v1/projects/${encodeURIComponent(input.projectId)}/capture-policy/404-suggestions`,
+        bearerToken: input.bearerToken
+      });
+      if (response.status !== 200)
+        throw toApiError(response.status, response.body, "Failed to get route suggestions.");
+      const parsed = RequestRouteSuggestionsSchema.safeParse(response.body);
+      if (!parsed.success) throw new CapturePolicyApiError(500, "Invalid route suggestions response.");
+      return parsed.data;
+    },
     async getCapturePolicy(input): Promise<CapturePolicyResponse> {
       const response = await httpClient.request({
         method: "GET",
@@ -312,6 +326,38 @@ export async function getCapturePolicyWithAuthCommand(
       return getCapturePolicyCommand(commandInput, {
         getCapturePolicy: (requestInput) => api.getCapturePolicy(requestInput)
       });
+    }
+  });
+}
+
+export async function listRequestRouteSuggestionsWithAuthCommand(
+  input: { authFilePath?: string; projectId: string; json?: boolean },
+  dependencies?: Parameters<typeof createAuthenticatedCapturePolicyApi>[1]
+): Promise<CliCommandResult> {
+  return runAuthenticatedCliCommand(input, {
+    createApi: createAuthenticatedCapturePolicyApi,
+    dependencies,
+    async runCommand(authState, api) {
+      try {
+        const result = await api.listRequestRouteSuggestions({
+          bearerToken: authState.bearer_token,
+          projectId: input.projectId
+        });
+        const rows = result.suggestions.map((row) =>
+          `${row.method} ${row.route} (${row.service} / ${row.environment}). Prior success ${row.prior_success_at}. Deploy ${row.deployed_at}. ${row.retained_404_count} retained 404s from ${row.first_404_at} to ${row.last_404_at}.${row.already_promoted ? " Already covered by capture policy." : ""}`
+        );
+        const output = result.coverage === "limited"
+          ? "Current capture policy provides limited request evidence."
+          : rows.length > 0
+            ? [...rows, "Capture policy changes apply across the project."].join("\n")
+            : "No route regressions met the evidence threshold.";
+        return { exitCode: 0, output: input.json ? JSON.stringify(result) : output };
+      } catch (error) {
+        return {
+          exitCode: mapErrorToExitCode(error),
+          output: error instanceof Error ? error.message : "Could not load route suggestions."
+        };
+      }
     }
   });
 }

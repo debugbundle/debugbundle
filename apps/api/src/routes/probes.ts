@@ -1,4 +1,8 @@
-import type { FastifyInstance } from "fastify";
+import {
+  ProjectProbeAllowanceError,
+  type ProbeMonthlyAllowance
+} from "../../../../packages/storage/src/project-probe-errors.js";
+import type { FastifyInstance, FastifyReply } from "fastify";
 
 import {
   queueAllowanceLimitReachedNotification,
@@ -44,11 +48,30 @@ export function registerProbeRoutes(app: FastifyInstance, dependencies: ApiDepen
     }
 
     const now = new Date();
+    const projectId = parsedParams.data.id;
     let previousRemoteActivationUsed: number | null = null;
     let remoteActivationLimit: number | null = null;
     let usageWindowStartsAt: string | null = null;
     let usageWindowEndsAt: string | null = null;
-    if (dependencies.billingManagement !== undefined) {
+    async function rejectQuota(allowance: ProbeMonthlyAllowance): Promise<FastifyReply> {
+      if (dependencies.operationalEmailDelivery !== undefined) {
+        await queueAllowanceLimitReachedNotification({
+          store: dependencies.operationalEmailDelivery,
+          project_id: projectId,
+          meter: "monthly_remote_activations",
+          used: allowance.used,
+          limit: allowance.limit,
+          usage_window_starts_at: allowance.starts_at,
+          usage_window_ends_at: allowance.ends_at
+        });
+      }
+      const retryAfterMs = getQuotaRetryAfterMs(allowance.ends_at, now);
+      return reply.header("Retry-After", toRetryAfterSeconds(retryAfterMs)).status(429).send({
+        error: "monthly_quota_exceeded",
+        retry_after_ms: retryAfterMs
+      });
+    }
+    if (!dependencies.atomicMonthlyProbeAdmission && dependencies.billingManagement !== undefined) {
       const billingSummary = await dependencies.billingManagement.getBillingSummaryForOrganization({
         organization_id: auth.access.organization_id,
         now: now.toISOString()
@@ -64,22 +87,7 @@ export function registerProbeRoutes(app: FastifyInstance, dependencies: ApiDepen
         allowance !== undefined &&
         allowance.used + 1 > allowance.limit
       ) {
-        if (dependencies.operationalEmailDelivery !== undefined) {
-          await queueAllowanceLimitReachedNotification({
-            store: dependencies.operationalEmailDelivery,
-            project_id: parsedParams.data.id,
-            meter: "monthly_remote_activations",
-            used: allowance.used,
-            limit: allowance.limit,
-            usage_window_starts_at: billingSummary.usage_window.starts_at,
-            usage_window_ends_at: billingSummary.usage_window.ends_at
-          });
-        }
-        const retryAfterMs = getQuotaRetryAfterMs(billingSummary.usage_window.ends_at, now);
-        return reply.header("Retry-After", toRetryAfterSeconds(retryAfterMs)).status(429).send({
-          error: "monthly_quota_exceeded",
-          retry_after_ms: retryAfterMs
-        });
+        return rejectQuota({ ...allowance, ...billingSummary.usage_window });
       }
 
       if (billingSummary !== null && allowance !== undefined) {
@@ -92,10 +100,13 @@ export function registerProbeRoutes(app: FastifyInstance, dependencies: ApiDepen
 
     const nowMs = now.getTime();
     const triggerTtlSeconds = parsedBody.data.trigger_ttl_seconds ?? parsedBody.data.ttl_seconds;
-    const created =
-      await dependencies.probeManagement.createProbeActivationForProjectInOrganization({
+    const created = await dependencies.probeManagement
+      .createProbeActivationForProjectInOrganization({
         organization_id: auth.access.organization_id,
         project_id: parsedParams.data.id,
+        ...(dependencies.atomicMonthlyProbeAdmission
+          ? { enforce_monthly_allowance: true as const }
+          : {}),
         created_by_member_id: auth.member.member_id,
         label_pattern: parsedBody.data.label_pattern,
         service: parsedBody.data.service,
@@ -107,8 +118,14 @@ export function registerProbeRoutes(app: FastifyInstance, dependencies: ApiDepen
         environment: parsedBody.data.environment,
         expires_at: new Date(nowMs + parsedBody.data.ttl_seconds * 1000).toISOString(),
         trigger_expires_at: new Date(nowMs + triggerTtlSeconds * 1000).toISOString()
+      })
+      .catch(async (error: unknown) => {
+        if (!(error instanceof ProjectProbeAllowanceError)) throw error;
+        await rejectQuota(error.allowance);
+        return null;
       });
 
+    if (reply.sent) return;
     if (created === null) {
       return reply.status(404).send({ error: "project_not_found" });
     }
@@ -119,6 +136,12 @@ export function registerProbeRoutes(app: FastifyInstance, dependencies: ApiDepen
       return reply.status(409).send({ error: "concurrent_activation_limit" });
     }
 
+    if (created.monthly_allowance) {
+      previousRemoteActivationUsed = created.monthly_allowance.used;
+      remoteActivationLimit = created.monthly_allowance.limit;
+      usageWindowStartsAt = created.monthly_allowance.starts_at;
+      usageWindowEndsAt = created.monthly_allowance.ends_at;
+    }
     if (dependencies.cdnPurge !== undefined) {
       await dependencies.cdnPurge(parsedParams.data.id);
     }

@@ -1,6 +1,7 @@
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
 import { PendingButton } from "../components/system/pending-button.js";
 import { usePendingAction } from "../lib/use-pending-action.js";
-import { PlusIcon, RadarIcon } from "lucide-react";
+import { CircleMinusIcon, PlusIcon, RadarIcon } from "lucide-react";
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
@@ -14,7 +15,7 @@ import {
   useProjectScopeOptions
 } from "../components/system/project-scope-controls.js";
 import { ProjectResourceEmptyState } from "../components/system/project-resource-empty-state.js";
-import type { ProjectContext } from "../components/system/project-layout.js";
+import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
@@ -137,8 +138,7 @@ export function ProjectProbesPage(): JSX.Element {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div />
+      <ProjectTabActions>
         {remoteProbesEnabled ? (
           <Dialog
             open={isActivateOpen}
@@ -260,7 +260,7 @@ export function ProjectProbesPage(): JSX.Element {
             </DialogFormContent>
           </Dialog>
         ) : null}
-      </div>
+      </ProjectTabActions>
 
       {createdActivation === null ? null : (
         <PlaintextTokenReveal
@@ -323,7 +323,7 @@ export function ProjectProbesPage(): JSX.Element {
                     <TableHead>Scope</TableHead>
                     <TableHead>Expires</TableHead>
                     <TableHead>Trigger valid until</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
+                    <TableActionsHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -333,7 +333,7 @@ export function ProjectProbesPage(): JSX.Element {
                         {activation.label_pattern}
                       </TableCell>
                       <TableCell>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-nowrap gap-2">
                           <Badge variant="outline">
                             {formatScopeLabel("service", activation.service)}
                           </Badge>
@@ -344,23 +344,23 @@ export function ProjectProbesPage(): JSX.Element {
                       </TableCell>
                       <TableCell>{formatDateTime(activation.expires_at)}</TableCell>
                       <TableCell>{formatDateTime(activation.trigger_expires_at)}</TableCell>
-                      <TableCell className="text-right">
-                        {remoteProbesEnabled ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={deactivatingId === activation.activation_id}
-                            onClick={() => void handleDeactivateProbe(activation.activation_id)}
-                          >
-                            {deactivatingId === activation.activation_id
-                              ? "Deactivating..."
-                              : "Deactivate"}
-                          </Button>
-                        ) : (
+                      {remoteProbesEnabled ? (
+                        <TableRowActions
+                          label={`Actions for probe ${activation.label_pattern}`}
+                          actions={[
+                            {
+                              label: "Deactivate",
+                              icon: CircleMinusIcon,
+                              disabled: deactivatingId === activation.activation_id,
+                              onSelect: () => void handleDeactivateProbe(activation.activation_id)
+                            }
+                          ]}
+                        />
+                      ) : (
+                        <TableCell className="text-right">
                           <Badge variant="outline">Upgrade required</Badge>
-                        )}
-                      </TableCell>
+                        </TableCell>
+                      )}
                     </TableRow>
                   ))}
                 </TableBody>

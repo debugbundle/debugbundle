@@ -3,6 +3,36 @@ import { createDevMockApi } from "../../scripts/dev-mock/api.js";
 import { createDevMockFixtures } from "../../scripts/dev-mock/fixtures.js";
 import { createNotificationMocks } from "../../scripts/dev-mock/notifications.js";
 import { NotificationSettingsResponseSchema } from "../../packages/shared-types/src/notification-preferences.js";
+import { AlertCoverageSchema } from "../../packages/shared-types/src/alert-coverage.js";
+
+it("previews check coverage from the project's current rules and notification settings", () => {
+  const api = createDevMockApi();
+  const root = "/v1/projects/00000000-0000-4000-8000-000000000001";
+  const query = "?service=&environment=production&severity=critical&availability=true";
+  const read = (path: string) =>
+    AlertCoverageSchema.parse((api.handle("GET", path).body as { coverage: unknown }).coverage);
+  const path = root + "/alert-coverage" + query;
+  expect(read(path).new_incident.email).toBe("configured");
+  expect(read(path).incident_regressed.email).toBe("unconfigured");
+  expect(read(path.replace("000001/", "000002/")).new_incident.email).toBe("unconfigured");
+  api.handle("PATCH", root + "/alerts/alert_0", {
+    condition_type: "severity_threshold",
+    severity_min: "critical",
+    environments: ["production"]
+  });
+  expect(read(path).incident_regressed.email).toBe("configured");
+  expect(read(path.replace("critical", "medium")).incident_regressed.email).toBe("unconfigured");
+  expect(read(path.replace("production", "staging")).incident_regressed.email).toBe("unconfigured");
+  api.handle("POST", root + "/notification-preferences/pause", {
+    channels: ["email"],
+    until: null,
+    allow_health_checks: false
+  });
+  expect(read(path).new_incident.email).toBe("paused");
+  expect(api.handle("GET", root + "/alert-coverage").status).toBe(400);
+  api.handle("POST", "/v1/auth/logout");
+  expect(api.handle("GET", path).status).toBe(401);
+});
 
 it("supports account/project notification controls in the isolated settings preview", () => {
   const api = createDevMockApi();

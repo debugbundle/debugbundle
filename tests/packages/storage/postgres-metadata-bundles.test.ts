@@ -33,10 +33,10 @@ describe("postgres metadata bundles", () => {
       trigger: "regression_reopen"
     });
     expect(query).toHaveBeenCalledOnce();
-    const sql = String(query.mock.calls[0]?.[0] ?? "");
+    const sql = String(query.mock.calls[0]?.[0] ?? "").replace(/\s+/g, " ");
     expect(sql).toContain("INSERT INTO bundle_generations");
     expect(sql).toContain(
-      "ON CONFLICT (incident_id, source_event_id)\n            WHERE incident_id IS NOT NULL"
+      "ON CONFLICT (incident_id, source_event_id) WHERE incident_id IS NOT NULL"
     );
   });
 

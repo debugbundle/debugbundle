@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { rejectConsolidatedProjectWrite } from "../project-consolidation-http.js";
 
 import { generateProjectInviteToken } from "../../../../packages/auth/src/index.js";
+import { EmailDeliveryError } from "../../../../packages/email/src/email-types.js";
 import type {
   ProjectAccessRecord,
   ResolveMemberResult
@@ -12,6 +13,7 @@ import { buildProjectMemberAvatarUrl } from "../avatar-urls.js";
 import {
   isSharedProjectAccessSuspended,
   requireRateLimitedMemberAuth,
+  requireRateLimitedProjectAccess,
   enforceOrganizationInvitationRateLimit,
   resolveBrowserSession
 } from "../api-helpers.js";
@@ -338,6 +340,84 @@ export function registerProjectMemberRoutes(
     });
 
     return reply.status(201).send({ invite: result.invite });
+  });
+
+  app.post("/v1/projects/:id/invites/:inviteId/resend", async (request, reply) => {
+    const params = ProjectInviteParamsSchema.safeParse(request.params);
+    if (!params.success) return reply.status(400).send({ error: "invalid_invite_id" });
+    const auth = await requireRateLimitedProjectAccess(request, reply, dependencies, {
+      projectId: params.data.id,
+      bucket: "management-write"
+    });
+    if (auth === null) return;
+    if (auth.access.effective_role !== "owner" && auth.access.effective_role !== "admin")
+      return reply.status(403).send({ error: "forbidden" });
+    const collaboration = dependencies.projectCollaboration;
+    const mailer = dependencies.inviteEmails;
+    if (!collaboration?.resendInviteForProject)
+      return reply.status(404).send({ error: "member_management_not_available" });
+    if (!mailer) return reply.status(503).send({ error: "project_invite_email_unavailable" });
+    if (
+      !(await enforceOrganizationInvitationRateLimit(
+        request,
+        reply,
+        dependencies,
+        auth.access.organization_id
+      ))
+    )
+      return;
+
+    const token = generateProjectInviteToken(auth.member.member_id);
+    const result = await collaboration.resendInviteForProject({
+      ...memberReadScope(auth.member),
+      project_id: params.data.id,
+      user_id: auth.member.member_id,
+      invite_id: params.data.inviteId,
+      invite_token_hash: token.hash
+    });
+    switch (result.kind) {
+      case "cooldown":
+        return reply
+          .header("Retry-After", String(result.retry_after_seconds))
+          .status(429)
+          .send({
+            error: "project_invite_resend_cooldown",
+            retry_after_seconds: result.retry_after_seconds
+          });
+      case "not_found":
+        return reply.status(404).send({ error: "invite_not_found" });
+      case "unverified":
+        return reply.status(403).send({ error: "email_verification_required" });
+      case "upgrade_required":
+      case "forbidden":
+        return reply.status(403).send({ error: result.kind });
+      case "member_exists":
+        return reply.status(409).send({ error: "member_already_exists" });
+      case "collaborator_limit_reached":
+        return reply.status(409).send({ error: result.kind });
+      case "rotated":
+        try {
+          await mailer.sendProjectInviteEmail({
+            email: result.invite.email,
+            token: token.plaintext,
+            inviter_name: deriveInviteSenderName(auth.member.email ?? auth.access.owner_email),
+            project_title: auth.access.project_name ?? "a DebugBundle project"
+          });
+        } catch (error) {
+          const rejected =
+            error instanceof EmailDeliveryError && /^email_http_error_4\d\d$/.test(error.message);
+          return reply
+            .header("Retry-After", "60")
+            .status(503)
+            .send({
+              error: rejected
+                ? "project_invite_delivery_rejected"
+                : "project_invite_delivery_unconfirmed",
+              invite: result.invite
+            });
+        }
+        return reply.send({ invite: result.invite });
+    }
   });
 
   app.delete("/v1/projects/:id/invites/:inviteId", async (request, reply) => {

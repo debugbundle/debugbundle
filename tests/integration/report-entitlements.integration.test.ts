@@ -6,7 +6,10 @@ import { createReportDefinitionStore } from "../../packages/storage/src/report-d
 import { createReportCollectorStore } from "../../packages/storage/src/report-collector-store.js";
 import { createReportPdfStore } from "../../packages/storage/src/report-pdf-store.js";
 import { resetReportRunFixture } from "../helpers/report-runs.js";
-import { restoreStoragePredecessor } from "../helpers/storage-predecessor.js";
+import {
+  POST_PREDECESSOR_MIGRATION_IDS,
+  restoreStoragePredecessor
+} from "../helpers/storage-predecessor.js";
 import { reportModelProfile } from "../../packages/smart-reports/src/model-request.js";
 import {
   createIntegrationPool,
@@ -96,18 +99,9 @@ runIntegration("factual report entitlements and isolation", () => {
       ledger = (await pool.query("SELECT id,checksum FROM storage_migration_ledger ORDER BY id"))
         .rows;
     await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow();
-    expect((await migrateStorageSchema(db)).applied).toEqual([
-      "202611100001_add_report_identity_snapshots",
-      "202611100002_add_factual_report_products",
-      "202611100003_add_weekly_improvement_reviews",
-      "202611110001_add_improvement_review_planning",
-      "202611160001_add_offer_programmes",
-      "202611160002_add_referral_payout_preferences",
-      "202611170001_add_creator_referral_emails",
-      "202611180001_reconcile_offer_publication",
-      "202611210001_add_referral_link_visits",
-      "202611240001_add_capture_rule_thresholds"
-    ]);
+    expect((await migrateStorageSchema(db)).applied).toEqual(
+      POST_PREDECESSOR_MIGRATION_IDS.filter((id) => id >= "202611100001_add_report_identity_snapshots")
+    );
     await expect(assertStorageSchemaMigrationsApplied(db)).resolves.toBeUndefined();
     expect(await snapshot()).toEqual(before);
     expect(

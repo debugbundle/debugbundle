@@ -1,3 +1,4 @@
+import { AvailabilityIncidentSeveritySchema } from "../../shared-types/src/availability-severity.js";
 import { recordReportHealthRecovery } from "./report-health-store.js";
 import { createAvailabilityCheckManagementStore } from "./availability-check-management-store.js";
 import { randomUUID } from "node:crypto";
@@ -41,6 +42,7 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
       failure_threshold: Number(row["failure_threshold"]),
       recovery_threshold: Number(row["recovery_threshold"]),
       environment: String(row["environment"]),
+      ...(row["incident_severity"] === undefined ? {} : { incident_severity: AvailabilityIncidentSeveritySchema.parse(row["incident_severity"]) }),
       service_name: typeof row["service_name"] === "string" ? row["service_name"] : null,
       due_at: String(row["due_at"]),
       claimed_at: String(row["claimed_at"]),
@@ -93,6 +95,9 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
       return await runInTransaction(db, async (tx) => {
         const currentResult = await tx.query<Record<string, unknown>>(
           `
+            WITH writer AS MATERIALIZED (
+              SELECT set_config('debugbundle.availability_maintenance_writer','v1',true)
+            )
             SELECT
               c.id::text AS check_id,
               c.project_id::text AS project_id,
@@ -109,6 +114,7 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
               c.failure_threshold,
               c.recovery_threshold,
               c.environment,
+              c.incident_severity,
               c.service_name,
               c.status,
               c.consecutive_failures,
@@ -116,6 +122,7 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
               c.linked_incident_id::text AS linked_incident_id,
               i.status AS linked_incident_status
             FROM availability_checks c
+            CROSS JOIN writer
             JOIN projects p ON p.id = c.project_id
             JOIN organizations o ON o.id = p.organization_id
             LEFT JOIN incidents i ON i.id = c.linked_incident_id
@@ -153,6 +160,7 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
           failure_threshold: Number(row["failure_threshold"]),
           recovery_threshold: Number(row["recovery_threshold"]),
           environment: String(row["environment"]),
+      ...(row["incident_severity"] === undefined ? {} : { incident_severity: AvailabilityIncidentSeveritySchema.parse(row["incident_severity"]) }),
           service_name: typeof row["service_name"] === "string" ? row["service_name"] : null,
           due_at: input.scheduled_for,
           claimed_at: input.started_at,
@@ -165,7 +173,7 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
         };
 
         const resultId = randomUUID();
-        await tx.query(
+        const classified = await tx.query<{ maintenance_window_id: string | null; reset_streak: boolean }>(
           `
             INSERT INTO availability_check_results (
               id,
@@ -201,6 +209,8 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
               $14,
               now()
             )
+            RETURNING maintenance_window_id::text,
+              debugbundle_availability_reset_after_maintenance(check_id,started_at) AS reset_streak
           `,
           [
             resultId,
@@ -220,8 +230,14 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
           ]
         );
 
-        // A monitor-internal error says nothing about the customer's endpoint.
-        const unverified = input.result.status === "internal_error";
+        const maintenanceId = classified.rows[0]?.maintenance_window_id ?? null;
+        const suppressed = maintenanceId !== null;
+        if (suppressed || classified.rows[0]?.reset_streak === true) {
+          claimedCheck.consecutive_failures = 0;
+          claimedCheck.consecutive_successes = 0;
+        }
+        // Internal errors and maintenance observations cannot establish endpoint health.
+        const unverified = suppressed || input.result.status === "internal_error";
         const failed = input.result.status !== "success" && !unverified;
         const nextConsecutiveFailures = unverified
           ? claimedCheck.consecutive_failures
@@ -297,11 +313,12 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
               consecutive_successes = $4,
               last_checked_at = $5::timestamptz,
               next_check_at = $6::timestamptz,
-              last_result_status = $7,
-              last_result_http_status = $8,
-              last_result_error_kind = $9,
-              last_result_error_message = $10,
-              last_result_duration_ms = $11,
+              last_result_status = CASE WHEN $13 THEN last_result_status ELSE $7 END,
+              last_result_http_status = CASE WHEN $13 THEN last_result_http_status ELSE $8 END,
+              last_result_error_kind = CASE WHEN $13 THEN last_result_error_kind ELSE $9 END,
+              last_result_error_message = CASE WHEN $13 THEN last_result_error_message ELSE $10 END,
+              last_result_duration_ms = CASE WHEN $13 THEN last_result_duration_ms ELSE $11 END,
+              last_verified_started_at = CASE WHEN $14 THEN $12::timestamptz ELSE last_verified_started_at END,
               claimed_at = NULL,
               updated_at = now()
             WHERE id = $1::uuid
@@ -317,7 +334,10 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
             input.result.http_status,
             input.result.error_kind,
             input.result.error_message,
-            input.result.duration_ms
+            input.result.duration_ms,
+            input.started_at,
+            suppressed,
+            !unverified
           ]
         );
 
@@ -333,7 +353,15 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
             occurred_at: input.completed_at
           });
         }
-        if (!unverified) {
+        if (suppressed) {
+          await tx.query(
+            `INSERT INTO availability_check_daily_rollups(id,check_id,project_id,day,state,maintenance_checks)
+              VALUES($1,$2,$3,$4,'unknown',1)
+              ON CONFLICT(check_id,day) DO UPDATE SET
+                maintenance_checks=availability_check_daily_rollups.maintenance_checks+1,updated_at=now()`,
+            [randomUUID(),input.check_id,claimedCheck.project_id,availabilityCheckDayBucket(input.completed_at)]
+          );
+        } else if (!unverified) {
           const day = availabilityCheckDayBucket(input.completed_at);
           const outcomeState = deriveAvailabilityCheckDailyState(input.result);
           // Confirmed failures affect each UTC day, including continuations of an existing incident.
@@ -385,6 +413,7 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
             ON CONFLICT (check_id, day)
             DO UPDATE SET
               state = CASE
+                WHEN availability_check_daily_rollups.total_checks = 0 THEN EXCLUDED.state
                 WHEN EXCLUDED.state = 'down' OR availability_check_daily_rollups.state = 'down'
                   OR cardinality(COALESCE(availability_check_daily_rollups.incident_ids, ARRAY[]::uuid[])) > 0 THEN 'down'
                 WHEN EXCLUDED.state = 'degraded' OR availability_check_daily_rollups.failed_checks > 0 OR availability_check_daily_rollups.degraded_checks > 0 THEN 'degraded'
@@ -434,7 +463,8 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
             ...input.result,
             result_id: resultId,
             started_at: input.started_at,
-            completed_at: input.completed_at
+            completed_at: input.completed_at,
+            ...(maintenanceId === null ? {} : { maintenance_window_id: maintenanceId })
           },
           next_status: nextStatus,
           emit_failure_event: emitFailureEvent,

@@ -1,3 +1,4 @@
+import { AvailabilityIncidentSeveritySchema, type AvailabilityIncidentSeverity } from "../../../packages/shared-types/src/availability-severity.js";
 import { handleStatusCommand } from "./management-status-command-handler.js";
 import {
   createHealthCheckWithAuthCommand as defaultCreateHealthCheckCommand,
@@ -114,6 +115,7 @@ export async function handleHealthCommand(
       "failure-threshold",
       "recovery-threshold",
       "environment",
+      "incident-severity",
       "service",
       "enabled"
     ]);
@@ -131,6 +133,9 @@ export async function handleHealthCommand(
 
     const enabled = readBooleanStringOption(parsedArgv, "enabled") ?? true;
     const environment = readStringOption(parsedArgv, "environment");
+    const rawSeverity = readStringOption(parsedArgv, "incident-severity");
+    const incidentSeverity = AvailabilityIncidentSeveritySchema.optional().safeParse(rawSeverity);
+    if (!incidentSeverity.success) throw new CliInputError("Use medium, high or critical for --incident-severity.");
     const serviceName = readOptionalServiceName(parsedArgv);
     const failureThreshold = readIntegerOption(parsedArgv, "failure-threshold");
 
@@ -147,6 +152,7 @@ export async function handleHealthCommand(
         ...(failureThreshold === undefined ? {} : { failureThreshold }),
         recoveryThreshold: readIntegerOption(parsedArgv, "recovery-threshold") ?? 2,
         ...(environment === undefined ? {} : { environment }),
+        ...(incidentSeverity.data === undefined ? {} : { incidentSeverity: incidentSeverity.data }),
         ...(serviceName === undefined ? {} : { serviceName }),
         enabled
       })
@@ -168,6 +174,7 @@ export async function handleHealthCommand(
       "failure-threshold",
       "recovery-threshold",
       "environment",
+      "incident-severity",
       "service",
       "enabled"
     ]);
@@ -196,6 +203,7 @@ export async function handleHealthCommand(
       failureThreshold?: number;
       recoveryThreshold?: number;
       environment?: string;
+      incidentSeverity?: AvailabilityIncidentSeverity;
       serviceName?: string | null;
       enabled?: boolean;
     });
@@ -209,6 +217,9 @@ export async function handleHealthCommand(
     const failureThreshold = readIntegerOption(parsedArgv, "failure-threshold");
     const recoveryThreshold = readIntegerOption(parsedArgv, "recovery-threshold");
     const environment = readStringOption(parsedArgv, "environment");
+    const rawSeverity = readStringOption(parsedArgv, "incident-severity");
+    const incidentSeverity = AvailabilityIncidentSeveritySchema.optional().safeParse(rawSeverity);
+    if (!incidentSeverity.success) throw new CliInputError("Use medium, high or critical for --incident-severity.");
     const serviceName = readOptionalServiceName(parsedArgv);
     const enabled = readBooleanStringOption(parsedArgv, "enabled");
 
@@ -222,6 +233,7 @@ export async function handleHealthCommand(
     if (failureThreshold !== undefined) input.failureThreshold = failureThreshold;
     if (recoveryThreshold !== undefined) input.recoveryThreshold = recoveryThreshold;
     if (environment !== undefined) input.environment = environment;
+    if (incidentSeverity.data !== undefined) input.incidentSeverity = incidentSeverity.data;
     if (serviceName !== undefined) input.serviceName = serviceName;
     if (enabled !== undefined) input.enabled = enabled;
 
@@ -236,6 +248,7 @@ export async function handleHealthCommand(
       failureThreshold !== undefined ||
       recoveryThreshold !== undefined ||
       environment !== undefined ||
+      incidentSeverity.data !== undefined ||
       serviceName !== undefined ||
       enabled !== undefined;
 

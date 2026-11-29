@@ -1,8 +1,9 @@
 import { PendingButton } from "../components/system/pending-button.js";
-import { BoundedListLimit } from "../components/system/bounded-list-limit.js";
+import { CursorPaginationControls } from "../components/system/cursor-pagination-controls.js";
+import { TableListFooter } from "../components/system/table-list-footer.js";
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
 import { useSession } from "../lib/session.js";
 import { getProjectEffectiveRole } from "../lib/project-access.js";
-import { TableActionButton } from "../components/system/table-action-button.js";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -15,13 +16,20 @@ import {
 } from "../components/ui/alert-dialog.js";
 import { WebhookEventTypeSchema } from "../../../../packages/webhook-client/src/index.js";
 import { WebhookRuleFields } from "../components/system/webhook-rule-fields.js";
-import { ActivityIcon, PlusIcon, SendIcon, PencilIcon, Trash2Icon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  ActivityIcon,
+  PencilIcon,
+  PlusIcon,
+  RotateCwIcon,
+  SendIcon,
+  Trash2Icon
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { PlaintextTokenReveal } from "../components/system/plaintext-token-reveal.js";
 import { ProjectResourceEmptyState } from "../components/system/project-resource-empty-state.js";
-import type { ProjectContext } from "../components/system/project-layout.js";
+import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
@@ -69,6 +77,10 @@ import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 
 type DeliveryState = Record<string, WebhookDeliveryRecord[]>;
 
+// The existing list endpoints return bounded histories without cursors.
+const WEBHOOK_ENDPOINT_CAP = 100;
+const RECENT_DELIVERIES_PER_ENDPOINT = 100;
+
 export function ProjectWebhooksPage(): JSX.Element {
   const { project, projectId } = useOutletContext<ProjectContext>();
   const { session } = useSession();
@@ -83,8 +95,9 @@ export function ProjectWebhooksPage(): JSX.Element {
   const [isSaving, setIsSaving] = useState(false);
   const [activeMutationId, setActiveMutationId] = useState<string | null>(null);
   const [testEvent, setTestEvent] = useState<WebhookEventType>("verification.passed");
-  const [endpointLimit, setEndpointLimit] = useState(20);
-  const [deliveryLimit, setDeliveryLimit] = useState(5);
+  const [testingWebhook, setTestingWebhook] = useState<WebhookRecord | null>(null);
+  const endpointPagination = useWebhookTablePagination();
+  const deliveryPagination = useWebhookTablePagination();
   const [webhooks, setWebhooks] = useState<WebhookRecord[] | null>(null);
   const [webhooksError, setWebhooksError] = useState(false);
   const [deliveriesError, setDeliveriesError] = useState(false);
@@ -116,6 +129,7 @@ export function ProjectWebhooksPage(): JSX.Element {
     resetCreateWebhookForm();
     setCreatedWebhook(null);
     setPendingDelete(null);
+    setTestingWebhook(null);
     setActiveMutationId(null);
     setActiveTestWebhookId(null);
     setIsSaving(false);
@@ -129,7 +143,7 @@ export function ProjectWebhooksPage(): JSX.Element {
     setWebhooks(null);
     setWebhooksError(false);
     setDeliveriesByWebhook({});
-    void listProjectWebhooks(projectId, endpointLimit).then(
+    void listProjectWebhooks(projectId, WEBHOOK_ENDPOINT_CAP).then(
       (records) => {
         if (active) {
           setDeliveriesLoading(records.length > 0);
@@ -143,20 +157,31 @@ export function ProjectWebhooksPage(): JSX.Element {
     return () => {
       active = false;
     };
-  }, [projectId, endpointRevision, endpointLimit]);
+  }, [projectId, endpointRevision]);
+
+  const endpointPage = endpointPagination.pageFor(webhooks?.length ?? 0);
+  const { size: endpointSize } = endpointPagination;
+  const visibleWebhooks = useMemo(
+    () => webhooks?.slice((endpointPage - 1) * endpointSize, endpointPage * endpointSize) ?? [],
+    [endpointPage, endpointSize, webhooks]
+  );
 
   useEffect(() => {
     let active = true;
     setDeliveriesError(false);
-    setDeliveriesLoading(webhooks !== null && webhooks.length > 0);
-    if (webhooks === null || webhooks.length === 0) return;
+    setDeliveriesLoading(visibleWebhooks.length > 0);
+    if (visibleWebhooks.length === 0) return;
     // A failed history read must not hide working endpoint configuration or other histories.
     void Promise.allSettled(
-      webhooks.map(
+      visibleWebhooks.map(
         async (webhook) =>
           [
             webhook.webhook_id,
-            await listProjectWebhookDeliveries(webhook.webhook_id, projectId, deliveryLimit)
+            await listProjectWebhookDeliveries(
+              webhook.webhook_id,
+              projectId,
+              RECENT_DELIVERIES_PER_ENDPOINT
+            )
           ] as const
       )
     ).then((results) => {
@@ -171,11 +196,11 @@ export function ProjectWebhooksPage(): JSX.Element {
     return () => {
       active = false;
     };
-  }, [projectId, webhooks, deliveryRevision, deliveryLimit]);
+  }, [projectId, visibleWebhooks, deliveryRevision]);
 
   const resolvedProjectId = projectId;
 
-  const recentDeliveries = (webhooks ?? [])
+  const recentDeliveries = visibleWebhooks
     .flatMap((webhook) =>
       (deliveriesByWebhook[webhook.webhook_id] ?? []).map((delivery) => ({
         webhook,
@@ -189,6 +214,12 @@ export function ProjectWebhooksPage(): JSX.Element {
 
       return rightTimestamp.localeCompare(leftTimestamp);
     });
+  const deliveryPage = deliveryPagination.pageFor(recentDeliveries.length);
+  const { size: deliverySize } = deliveryPagination;
+  const visibleDeliveries = recentDeliveries.slice(
+    (deliveryPage - 1) * deliverySize,
+    deliveryPage * deliverySize
+  );
 
   async function handleCreateWebhook(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -239,7 +270,9 @@ export function ProjectWebhooksPage(): JSX.Element {
       });
       if (generation !== projectGeneration.current) return;
       setCreatedWebhook(signing_secret === undefined ? null : { ...created, signing_secret });
-      setWebhooks((current) => [...(current ?? []), created]);
+      setWebhooks((current) => [created, ...(current ?? [])].slice(0, WEBHOOK_ENDPOINT_CAP));
+      endpointPagination.setPage(1);
+      deliveryPagination.setPage(1);
       setDeliveriesByWebhook((current) => ({
         ...current,
         [created.webhook_id]: []
@@ -279,8 +312,16 @@ export function ProjectWebhooksPage(): JSX.Element {
       if (generation !== projectGeneration.current) return;
       setDeliveriesByWebhook((current) => ({
         ...current,
-        [webhookId]: [delivery, ...(current[webhookId] ?? [])].slice(0, deliveryLimit)
+        [webhookId]: [
+          delivery,
+          ...(current[webhookId] ?? []).filter(
+            (entry) => entry.delivery_id !== delivery.delivery_id
+          )
+        ].slice(0, RECENT_DELIVERIES_PER_ENDPOINT)
       }));
+      setDeliveryRevision((value) => value + 1);
+      setTestingWebhook(null);
+      deliveryPagination.setPage(1);
       showSuccessToast("Test webhook sent successfully.");
     } catch {
       if (generation === projectGeneration.current) showErrorToast("Could not send test webhook.");
@@ -359,8 +400,7 @@ export function ProjectWebhooksPage(): JSX.Element {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div />
+      <ProjectTabActions>
         <Dialog
           open={isCreateOpen}
           onOpenChange={(open) => {
@@ -378,7 +418,8 @@ export function ProjectWebhooksPage(): JSX.Element {
             title={editingWebhook === null ? "Create webhook" : "Edit webhook"}
             size="xl"
             footer={
-              <PendingButton pending={isSaving}
+              <PendingButton
+                pending={isSaving}
                 type="submit"
                 disabled={isSaving || selectedEvents.length === 0 || endpointUrl.trim() === ""}
               >
@@ -413,7 +454,7 @@ export function ProjectWebhooksPage(): JSX.Element {
             />
           </DialogFormContent>
         </Dialog>
-      </div>
+      </ProjectTabActions>
 
       {createdWebhook?.signing_secret === undefined ? null : (
         <PlaintextTokenReveal
@@ -424,27 +465,7 @@ export function ProjectWebhooksPage(): JSX.Element {
         />
       )}
 
-      <Field>
-        <FieldLabel htmlFor="webhook-test-event">Test event</FieldLabel>
-        <Select
-          value={testEvent}
-          onValueChange={(value) => setTestEvent(value as WebhookEventType)}
-        >
-          <SelectTrigger id="webhook-test-event" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              {WebhookEventTypeSchema.options.map((event) => (
-                <SelectItem key={event} value={event}>
-                  {event}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      </Field>
-      <div className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
         <Card>
           <CardHeader>
             <CardTitle>Webhook endpoints</CardTitle>
@@ -453,12 +474,6 @@ export function ProjectWebhooksPage(): JSX.Element {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <BoundedListLimit
-              id="webhook-endpoint-limit"
-              label="Endpoint limit"
-              value={endpointLimit}
-              onChange={setEndpointLimit}
-            />
             {webhooksError ? (
               <Notice title="Could not load webhook endpoints" tone="destructive">
                 <p>Please try loading the endpoints again.</p>
@@ -494,11 +509,11 @@ export function ProjectWebhooksPage(): JSX.Element {
                     <TableHead>Endpoint</TableHead>
                     <TableHead>Events</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
+                    <TableActionsHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {webhooks.map((webhook) => (
+                  {visibleWebhooks.map((webhook) => (
                     <TableRow key={webhook.webhook_id}>
                       <TableCell className="font-medium">{webhook.url}</TableCell>
                       <TableCell>{webhook.events.join(", ")}</TableCell>
@@ -507,56 +522,63 @@ export function ProjectWebhooksPage(): JSX.Element {
                           {webhook.is_enabled ? "enabled" : "disabled"}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-right">
-                        {canManage(webhook) ? (
-                          <div className="flex justify-end gap-2">
-                            <TableActionButton
-                              label="Edit webhook"
-                              icon={PencilIcon}
-                              disabled={activeMutationId === webhook.webhook_id}
-                              onClick={() => startEdit(webhook)}
-                            />
-                            <TableActionButton
-                              label="Delete webhook"
-                              icon={Trash2Icon}
-                              disabled={activeMutationId === webhook.webhook_id}
-                              onClick={() => setPendingDelete(webhook)}
-                            />
-                          </div>
-                        ) : null}
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={activeTestWebhookId === webhook.webhook_id}
-                          onClick={() => void handleSendTest(webhook.webhook_id)}
-                        >
-                          <SendIcon data-icon="inline-start" />
-                          {activeTestWebhookId === webhook.webhook_id
-                            ? "Sending test..."
-                            : "Send test webhook"}
-                        </Button>
-                      </TableCell>
+                      <TableRowActions
+                        label={`Actions for webhook ${webhook.url}`}
+                        actions={[
+                          {
+                            label: "Send test webhook",
+                            icon: SendIcon,
+                            disabled: activeTestWebhookId !== null,
+                            onSelect: () => {
+                              setTestEvent("verification.passed");
+                              setTestingWebhook(webhook);
+                            }
+                          },
+                          ...(canManage(webhook)
+                            ? [
+                                {
+                                  label: "Edit webhook",
+                                  icon: PencilIcon,
+                                  disabled: activeMutationId === webhook.webhook_id,
+                                  onSelect: () => startEdit(webhook)
+                                },
+                                {
+                                  label: "Delete webhook",
+                                  icon: Trash2Icon,
+                                  destructive: true,
+                                  disabled: activeMutationId === webhook.webhook_id,
+                                  onSelect: () => setPendingDelete(webhook)
+                                }
+                              ]
+                            : [])
+                        ]}
+                      />
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
             )}
           </CardContent>
+          {webhooks && webhooks.length > 0 ? (
+            <WebhookTableFooter
+              id="webhook-endpoints-page-size"
+              title="Webhook endpoints"
+              count={webhooks.length}
+              pagination={endpointPagination}
+              onPageChange={() => deliveryPagination.setPage(1)}
+            />
+          ) : null}
         </Card>
 
         <Card>
           <CardHeader>
             <CardTitle>Delivery status</CardTitle>
-            <CardDescription>Recent delivery attempts for this project's webhooks.</CardDescription>
+            <CardDescription>
+              Up to {RECENT_DELIVERIES_PER_ENDPOINT} recent attempts per endpoint on the current
+              endpoints page.
+            </CardDescription>
           </CardHeader>
           <CardContent>
-            <BoundedListLimit
-              id="webhook-delivery-limit"
-              label="Delivery limit per endpoint"
-              value={deliveryLimit}
-              onChange={setDeliveryLimit}
-            />
             {deliveriesError ? (
               <Notice title="Could not load webhook deliveries" tone="destructive">
                 <p>
@@ -600,11 +622,11 @@ export function ProjectWebhooksPage(): JSX.Element {
                     <TableHead>Event</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Attempts</TableHead>
-                    <TableHead>Action</TableHead>
+                    <TableActionsHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {recentDeliveries.map(({ webhook, delivery }) => (
+                  {visibleDeliveries.map(({ webhook, delivery }) => (
                     <TableRow key={delivery.delivery_id}>
                       <TableCell className="font-medium">{webhook.url}</TableCell>
                       <TableCell>{delivery.event_type}</TableCell>
@@ -614,42 +636,89 @@ export function ProjectWebhooksPage(): JSX.Element {
                         </Badge>
                       </TableCell>
                       <TableCell>{delivery.attempt_count}</TableCell>
-                      <TableCell>
-                        {canManage(webhook) &&
-                        (delivery.status === "failed" || delivery.status === "disabled") ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={!webhook.is_enabled || activeMutationId !== null}
-                            onClick={() =>
-                              void retryDelivery(webhook.webhook_id, delivery.delivery_id)
-                            }
-                          >
-                            Retry delivery
-                          </Button>
-                        ) : null}
-                      </TableCell>
+                      <TableRowActions
+                        label={`Actions for delivery ${delivery.delivery_id}`}
+                        actions={
+                          canManage(webhook) &&
+                          (delivery.status === "failed" || delivery.status === "disabled")
+                            ? [
+                                {
+                                  label: "Retry delivery",
+                                  icon: RotateCwIcon,
+                                  disabled: !webhook.is_enabled || activeMutationId !== null,
+                                  onSelect: () =>
+                                    void retryDelivery(webhook.webhook_id, delivery.delivery_id)
+                                }
+                              ]
+                            : []
+                        }
+                      />
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
             )}
-
-            <div className="mt-5 rounded-lg border border-border/80 bg-background/60 p-4 text-sm text-muted-foreground">
-              <div className="flex items-center gap-2 font-medium text-foreground">
-                <ActivityIcon className="size-4" />
-                Synthetic webhook tests
-              </div>
-              <p className="mt-2 leading-6">
-                The test action sends a signed <span className="font-mono">{testEvent}</span> event
-                through the real delivery pipeline so endpoint verification stays close to
-                production behavior.
-              </p>
-            </div>
           </CardContent>
+          {!deliveriesLoading && recentDeliveries.length > 0 ? (
+            <WebhookTableFooter
+              id="webhook-deliveries-page-size"
+              title="Webhook deliveries"
+              count={recentDeliveries.length}
+              pagination={deliveryPagination}
+            />
+          ) : null}
         </Card>
       </div>
+      <Dialog
+        open={testingWebhook !== null}
+        onOpenChange={(open) => {
+          if (!open && activeTestWebhookId === null) setTestingWebhook(null);
+        }}
+      >
+        <DialogFormContent
+          title="Send test webhook"
+          description="Choose the event type for a signed synthetic payload. The test uses the usual delivery pipeline and appears in the delivery history."
+          busy={activeTestWebhookId !== null}
+          footer={
+            <PendingButton
+              type="submit"
+              pending={activeTestWebhookId !== null}
+              pendingLabel="Sending…"
+            >
+              Send test webhook
+            </PendingButton>
+          }
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (testingWebhook) void handleSendTest(testingWebhook.webhook_id);
+          }}
+        >
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {testingWebhook?.url}
+          </p>
+          <Field>
+            <FieldLabel htmlFor="webhook-test-event">Test event</FieldLabel>
+            <Select
+              value={testEvent}
+              onValueChange={(value) => setTestEvent(WebhookEventTypeSchema.parse(value))}
+              disabled={activeTestWebhookId !== null}
+            >
+              <SelectTrigger id="webhook-test-event" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                <SelectGroup>
+                  {WebhookEventTypeSchema.options.map((event) => (
+                    <SelectItem key={event} value={event}>
+                      {event}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+        </DialogFormContent>
+      </Dialog>
       <AlertDialog
         open={pendingDelete !== null}
         onOpenChange={(open) => {
@@ -679,6 +748,71 @@ export function ProjectWebhooksPage(): JSX.Element {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+interface WebhookTablePagination {
+  size: number;
+  setSize: (value: number) => void;
+  setPage: (value: number) => void;
+  pageFor: (count: number) => number;
+}
+
+function useWebhookTablePagination(): WebhookTablePagination {
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
+  return {
+    size,
+    setSize(value: number) {
+      setSize(value);
+      setPage(1);
+    },
+    setPage,
+    pageFor(count: number) {
+      return Math.min(page, Math.max(1, Math.ceil(count / size)));
+    }
+  };
+}
+
+function WebhookTableFooter({
+  id,
+  title,
+  count,
+  pagination,
+  onPageChange
+}: {
+  id: string;
+  title: string;
+  count: number;
+  pagination: WebhookTablePagination;
+  onPageChange?: () => void;
+}): JSX.Element {
+  const page = pagination.pageFor(count);
+  const totalPages = Math.max(1, Math.ceil(count / pagination.size));
+  function go(next: number): void {
+    pagination.setPage(next);
+    onPageChange?.();
+  }
+  return (
+    <TableListFooter
+      id={id}
+      value={pagination.size}
+      ariaLabel={`${title} rows per page`}
+      onChange={(size) => {
+        pagination.setSize(size);
+        onPageChange?.();
+      }}
+    >
+      <CursorPaginationControls
+        embedded
+        page={page}
+        totalPages={totalPages}
+        hasNextPage={page < totalPages}
+        isLoading={false}
+        onPreviousPage={() => go(page - 1)}
+        onNextPage={() => go(page + 1)}
+      />
+    </TableListFooter>
   );
 }
 

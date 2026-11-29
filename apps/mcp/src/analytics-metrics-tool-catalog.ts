@@ -35,13 +35,14 @@ export const ANALYTICS_METRICS_MCP_TOOL_CATALOG = [
   {
     name: "get_usage_summary",
     group: "analytics_metrics",
-    description: "Get aggregate AnalyticsBundle usage summary metrics for a project.",
+    description: "Get aggregate project usage metrics with optional chart-ready time buckets.",
     inputSchema: z.object({
       bearerToken: z.string(),
       projectId: z.string(),
       from: z.string().optional(),
       to: z.string().optional(),
       last: z.string().optional(),
+      includeSeries: z.boolean().optional(),
       granularity: z.enum(["hour", "day"]).optional(),
       service: z.string().optional(),
       environment: z.string().optional(),

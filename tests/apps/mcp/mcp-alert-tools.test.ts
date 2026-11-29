@@ -24,6 +24,7 @@ describe("mcp alert tools", () => {
   it("declares alert tool parity", () => {
     expect(ALERT_MCP_TOOL_NAMES).toEqual([
       "list_alerts",
+      "get_alert_coverage",
       "list_alert_groups",
       "get_alert_group",
       "create_alert",

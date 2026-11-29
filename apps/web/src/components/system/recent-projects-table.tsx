@@ -1,3 +1,4 @@
+import { projectPath } from "../../lib/project-url.js";
 import { FolderIcon, PlusIcon } from "lucide-react";
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
@@ -88,7 +89,7 @@ export function RecentProjectsTable({
                     key={project.project_id}
                     className="cursor-pointer"
                     onClick={() => {
-                      void navigate(`/projects/${project.project_id}`);
+                      void navigate(projectPath(project));
                     }}
                   >
                     <TableCell className="font-medium">

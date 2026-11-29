@@ -1,3 +1,5 @@
+import { AnalyticsMonthlyAllowanceError } from "../../../../packages/storage/src/analytics-usage-store.js";
+import type { AnalyticsFlowStore } from "../../../../packages/storage/src/analytics-flow-store.js";
 import { AnalyticsFlowCaptureSchemas as schemas } from "../../../../packages/shared-types/src/analytics-flows.js";
 import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -13,6 +15,7 @@ import { AnalyticsFlowError } from "../../../../packages/storage/src/analytics-f
 import { enforceRequestRateLimit, requireRateLimitedProjectAccess } from "../api-helpers.js";
 import {
   claimAnalyticsIngestionQuota,
+  getAnalyticsQuotaClaimKeysForEvent,
   releaseAnalyticsQuotaClaimBestEffort,
   toRetryAfterSeconds
 } from "../analytics-quota.js";
@@ -233,33 +236,18 @@ async function capture(
       ])
     )
     .digest("hex");
-  const claim = await claimAnalyticsIngestionQuota({
-    dependencies,
-    organization_id: organizationId,
-    organization_plan: auth.context.organization_plan,
-    now: new Date(input.now),
-    events: [
-      {
-        event: {
-          event_id: `flow:${identity}`,
-          correlation: {
-            session_id: `flow:${createHash("sha256").update(body.data.context).digest("hex")}`
-          },
-          payload: { kind: operation === "start" ? "session_start" : "funnel_step" }
-        }
-      }
-    ]
-  });
-  if (!claim.allowed)
-    return reply
-      .header("Retry-After", toRetryAfterSeconds(claim.retry_after_ms))
-      .status(429)
-      .send({ error: "analytics_quota_exceeded" });
-  try {
+  const meteredEvent = {
+    event_id: `flow:${identity}`,
+    correlation: {
+      session_id: `flow:${createHash("sha256").update(body.data.context).digest("hex")}`
+    },
+    payload: { kind: operation === "start" ? "session_start" : "funnel_step" }
+  };
+  const perform = async (activeStore: AnalyticsFlowStore): Promise<unknown> => {
     let result: unknown;
     if (operation === "start") {
       const start = schemas.start.parse(body.data);
-      result = await store.start({
+      result = await activeStore.start({
         ...scope,
         origin_project_ids: input.origin_project_ids,
         context: start.context,
@@ -270,12 +258,49 @@ async function capture(
         ...(start.campaign === undefined ? {} : { campaign: start.campaign })
       });
     } else if (operation === "step") {
-      await store.step({ ...input, ...schemas.step.parse(body.data) });
+      await activeStore.step({ ...input, ...schemas.step.parse(body.data) });
       result = { recorded: true };
     } else if (operation === "handoff")
-      result = await store.handoff({ ...input, ...schemas.handoff.parse(body.data) });
-    else result = await store.arrive({ ...input, ...schemas.arrive.parse(body.data) });
-    return reply.status(200).send(result);
+      result = await activeStore.handoff({ ...input, ...schemas.handoff.parse(body.data) });
+    else result = await activeStore.arrive({ ...input, ...schemas.arrive.parse(body.data) });
+    return result;
+  };
+
+  if (dependencies.analyticsFlowAdmission !== undefined) {
+    const keys = getAnalyticsQuotaClaimKeysForEvent(meteredEvent);
+    try {
+      return reply.status(200).send(await dependencies.analyticsFlowAdmission(
+        organizationId,
+        keys.map((claim_key) => ({
+          claim_key,
+          metric: claim_key.startsWith("session:") ? "analytics_sessions" : "analytics_events"
+        })),
+        perform
+      ));
+    } catch (error) {
+      if (error instanceof AnalyticsMonthlyAllowanceError) {
+        const retryAfterMs = Math.max(1000, Date.parse(error.window.ends_at) - Date.now());
+        return reply.header("Retry-After", toRetryAfterSeconds(retryAfterMs))
+          .status(429).send({ error: "analytics_quota_exceeded" });
+      }
+      return flowError(reply, error);
+    }
+  }
+
+  const claim = await claimAnalyticsIngestionQuota({
+    dependencies,
+    organization_id: organizationId,
+    organization_plan: auth.context.organization_plan,
+    now: new Date(input.now),
+    events: [{ event: meteredEvent }]
+  });
+  if (!claim.allowed)
+    return reply
+      .header("Retry-After", toRetryAfterSeconds(claim.retry_after_ms))
+      .status(429)
+      .send({ error: "analytics_quota_exceeded" });
+  try {
+    return reply.status(200).send(await perform(store));
   } catch (error) {
     if (claim.release)
       await releaseAnalyticsQuotaClaimBestEffort({ dependencies, release: claim.release });

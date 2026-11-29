@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, afterEach, expect, it, vi } from "vitest";
@@ -346,12 +347,9 @@ describe("project inventory", () => {
       await screen.findByRole("link", { name: /typeerror in checkout handler/i })
     ).closest("tr");
     expect(incidentRow).not.toBeNull();
-    const rowButtons = within(incidentRow as HTMLTableRowElement).getAllByRole("button");
-    expect(rowButtons.length).toBeGreaterThan(0);
-
-    await user.click(rowButtons[0] as HTMLButtonElement);
-    await user.click(rowButtons[0] as HTMLButtonElement);
-    await user.click(rowButtons[0] as HTMLButtonElement);
+    await selectRowAction(user, incidentRow as HTMLTableRowElement, "Download bundle");
+    await selectRowAction(user, incidentRow as HTMLTableRowElement, "Download bundle");
+    await selectRowAction(user, incidentRow as HTMLTableRowElement, "Download bundle");
 
     await waitFor(() => {
       expect(bundleAttempt).toBe(3);

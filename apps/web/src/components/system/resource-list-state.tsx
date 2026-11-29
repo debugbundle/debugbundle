@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { useDelayedVisibility } from "../../lib/use-delayed-visibility.js";
+import { PendingContent } from "./pending-content.js";
 
 interface ResourceListStateProps<TItem> {
   items: TItem[] | null;
@@ -9,11 +9,14 @@ interface ResourceListStateProps<TItem> {
   children: (items: TItem[]) => ReactNode;
 }
 
-export function ResourceListState<TItem>({ items, loading, empty, children }: ResourceListStateProps<TItem>): JSX.Element {
-  const showLoading = useDelayedVisibility(items === null);
-
+export function ResourceListState<TItem>({
+  items,
+  loading,
+  empty,
+  children
+}: ResourceListStateProps<TItem>): JSX.Element {
   if (items === null) {
-    return showLoading ? <>{loading}</> : <></>;
+    return <PendingContent className="min-h-28">{loading}</PendingContent>;
   }
 
   if (items.length === 0) {

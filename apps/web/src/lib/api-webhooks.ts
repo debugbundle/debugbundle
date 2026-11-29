@@ -63,10 +63,9 @@ export async function listProjectWebhookDeliveries(
     limit: String(limit)
   });
 
-  const body = await readJson<{ deliveries: WebhookDeliveryRecord[] }>(
-    await fetch(`${API_BASE}/v1/webhooks/${webhookId}/deliveries?${searchParams.toString()}`, {
-      credentials: "include"
-    })
+  const body = await readDashboardJson<{ deliveries: WebhookDeliveryRecord[] }>(
+    `/v1/webhooks/${webhookId}/deliveries?${searchParams.toString()}`,
+    "live"
   );
 
   return body.deliveries;
@@ -89,6 +88,7 @@ export async function testProjectWebhook(
     )
   );
 
+  invalidateDashboardReads(`/v1/webhooks/${webhookId}/deliveries`);
   return body.delivery;
 }
 export async function updateProjectWebhook(
@@ -128,7 +128,7 @@ export async function retryProjectWebhookDelivery(
   deliveryId: string,
   projectId: string
 ): Promise<{ delivery_id: string; event_type: WebhookEventType }> {
-  return RetryWebhookDeliveryResponseSchema.parse(
+  const result = RetryWebhookDeliveryResponseSchema.parse(
     await readJson(
       await fetch(
         `${API_BASE}/v1/webhooks/${webhookId}/deliveries/${deliveryId}/retry?project_id=${encodeURIComponent(projectId)}`,
@@ -141,4 +141,6 @@ export async function retryProjectWebhookDelivery(
       )
     )
   );
+  invalidateDashboardReads(`/v1/webhooks/${webhookId}/deliveries`);
+  return result;
 }

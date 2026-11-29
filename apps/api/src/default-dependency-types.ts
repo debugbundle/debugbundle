@@ -41,6 +41,14 @@ import type { ReferralConfig } from "./default-referrals.js";
 export interface CreateApiDependenciesInput {
   projectMergesEnabled?: boolean;
   captureRuleV2WritesEnabled?: boolean;
+  atomicMonthlyProbeAdmission?: boolean;
+  atomicMonthlyWebhookAdmission?: boolean;
+  atomicMonthlyRawIngestionAdmission?: boolean;
+  atomicAnalyticsMonthlyAdmission?: boolean;
+  availabilityMaintenanceOperatorEmails?: readonly string[] | undefined;
+  alertEnvironmentWritesEnabled?: boolean;
+  availabilitySeverityWritesEnabled?: boolean;
+  objectNamespaceCleanupEnabled?: boolean;
   objectStore: ObjectStoreClient & ObjectStoreReader & ObjectStorePrefixDeleter;
   queue: QueueClient;
   db: Queryable;
@@ -162,6 +170,7 @@ export interface DefaultApiDependencies extends Omit<
     | "listPendingInvitesForProject"
     | "createInviteForProject"
     | "cancelInviteForProject"
+    | "resendInviteForProject"
     | "updateProjectMemberRole"
     | "removeProjectMember"
     | "leaveProjectMembership"
@@ -207,6 +216,7 @@ export interface DefaultApiDependencies extends Omit<
     | "listServicesForOrganization"
     | "listIncidentLogsForOrganization"
   > & {
+    readTrends: NonNullable<ApiDependencies["incidentRetrieval"]["readTrends"]>;
     countIncidentsForOrganization: NonNullable<
       ApiDependencies["incidentRetrieval"]["countIncidentsForOrganization"]
     >;

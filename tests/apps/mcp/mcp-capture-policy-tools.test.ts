@@ -13,6 +13,7 @@ describe("mcp capture-policy tools", () => {
     expect(CAPTURE_POLICY_MCP_TOOL_NAMES).toEqual([
       "get_capture_policy",
       "update_capture_policy",
+      "list_request_route_suggestions",
     ]);
   });
 
@@ -37,6 +38,7 @@ describe("mcp capture-policy tools", () => {
 
     const tools = createCapturePolicyMcpTools({
       getCapturePolicy: vi.fn().mockResolvedValue(policyFixture),
+      listRequestRouteSuggestions: vi.fn().mockResolvedValue({ coverage: "limited", suggestions: [] }),
       updateCapturePolicy: vi
         .fn()
         .mockResolvedValue({
@@ -92,6 +94,7 @@ describe("mcp capture-policy tools", () => {
 
   it("maps capture-policy api and unknown errors to mcp tool errors", async () => {
     const tools = createCapturePolicyMcpTools({
+      listRequestRouteSuggestions: vi.fn(),
       getCapturePolicy: vi
         .fn()
         .mockRejectedValue(new CapturePolicyApiError(401, "invalid_member_token")),
@@ -116,6 +119,7 @@ describe("mcp capture-policy tools", () => {
 
   it("forwards optional update fields through update tool", async () => {
     const api = {
+      listRequestRouteSuggestions: vi.fn(),
       getCapturePolicy: vi.fn().mockResolvedValue({}),
       updateCapturePolicy: vi.fn().mockResolvedValue({}),
     };

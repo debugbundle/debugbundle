@@ -4,6 +4,7 @@ import type {
   TierName
 } from "../../shared-types/src/index.js";
 import type { AccountAnalyticsStore } from "./account-analytics-store.js";
+import type { BundleRequestAllowance } from "./bundle-request-admission.js";
 import type {
   ImprovementRetrievalRecord,
   ImprovementsCursor,
@@ -149,6 +150,7 @@ export interface ReservedImprovementBundleGeneration {
   source_event_id: string;
   source_occurred_at: string;
   trigger: ImprovementBundleTrigger;
+  monthly_allowance?: BundleRequestAllowance;
 }
 
 export interface ImprovementOpportunityStore {
@@ -216,6 +218,7 @@ export interface ImprovementOpportunityStore {
     event_id: string;
     occurred_at: string;
     trigger: ImprovementBundleTrigger;
+    enforce_monthly_allowance?: boolean;
   }): Promise<ReservedImprovementBundleGeneration>;
   markImprovementBundleGenerationFailure(input: {
     opportunity_id: string;

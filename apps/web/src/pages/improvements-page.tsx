@@ -8,6 +8,10 @@ import { CursorPaginationControls } from "../components/system/cursor-pagination
 import { TableListFooter } from "../components/system/table-list-footer.js";
 import { ImprovementReviewSection } from "../components/system/improvement-review-section.js";
 import { BoundedTableTitle } from "../components/system/bounded-table-title.js";
+import {
+  TableTimestampCell,
+  tableTimestampHeadClassName
+} from "../components/system/table-timestamp-cell.js";
 import { ProjectColorTagDot } from "../components/system/project-color-tag-dot.js";
 import { HostedImprovementsUpgradeCallout } from "../components/system/hosted-improvements-upgrade-callout.js";
 import { PageHeader } from "../components/system/page-header.js";
@@ -487,7 +491,7 @@ export function ImprovementsTable(input: {
             field="last_detected_at"
             sort={sort}
             onSortChange={onSortChange}
-            className="text-right whitespace-nowrap"
+            className={tableTimestampHeadClassName}
             align="right"
           />
         </TableRow>
@@ -552,9 +556,7 @@ export function ImprovementsTable(input: {
             <TableCell className="whitespace-nowrap">
               {formatOccurrenceSummary(improvement.occurrence_count)}
             </TableCell>
-            <TableCell className="pr-3 text-right text-sm text-muted-foreground whitespace-nowrap">
-              {formatDate(improvement.last_detected_at)}
-            </TableCell>
+            <TableTimestampCell value={improvement.last_detected_at} />
           </TableRow>
         ))}
       </TableBody>

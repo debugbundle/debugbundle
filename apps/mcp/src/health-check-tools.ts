@@ -1,3 +1,4 @@
+import { AvailabilityIncidentSeveritySchema, type AvailabilityIncidentSeverity } from "../../../packages/shared-types/src/availability-severity.js";
 import { HealthCheckApiError } from "../../cli/src/health-check-commands.js";
 
 export const HEALTH_CHECK_MCP_TOOL_NAMES = [
@@ -43,6 +44,7 @@ export function createHealthCheckMcpTools(api: {
     failureThreshold?: number;
     recoveryThreshold: number;
     environment?: string;
+    incidentSeverity?: AvailabilityIncidentSeverity;
     serviceName?: string | null;
     enabled: boolean;
   }): Promise<unknown>;
@@ -60,6 +62,7 @@ export function createHealthCheckMcpTools(api: {
     failureThreshold?: number;
     recoveryThreshold?: number;
     environment?: string;
+    incidentSeverity?: AvailabilityIncidentSeverity;
     serviceName?: string | null;
     enabled?: boolean;
   }): Promise<unknown>;
@@ -141,6 +144,7 @@ export function createHealthCheckMcpTools(api: {
           failureThreshold?: number;
           recoveryThreshold: number;
           environment?: string;
+    incidentSeverity?: AvailabilityIncidentSeverity;
           serviceName?: string | null;
           enabled: boolean;
         } = {
@@ -159,6 +163,8 @@ export function createHealthCheckMcpTools(api: {
             typeof input["recoveryThreshold"] === "number" ? input["recoveryThreshold"] : 2,
           enabled: typeof input["enabled"] === "boolean" ? input["enabled"] : true
         };
+        if (input["incidentSeverity"] !== undefined)
+          requestInput.incidentSeverity = AvailabilityIncidentSeveritySchema.parse(input["incidentSeverity"]);
         if (typeof input["environment"] === "string") {
           requestInput.environment = input["environment"];
         }
@@ -191,6 +197,7 @@ export function createHealthCheckMcpTools(api: {
           failureThreshold?: number;
           recoveryThreshold?: number;
           environment?: string;
+    incidentSeverity?: AvailabilityIncidentSeverity;
           serviceName?: string | null;
           enabled?: boolean;
         } = {
@@ -225,6 +232,8 @@ export function createHealthCheckMcpTools(api: {
         if (typeof input["recoveryThreshold"] === "number") {
           requestInput.recoveryThreshold = input["recoveryThreshold"];
         }
+        if (input["incidentSeverity"] !== undefined)
+          requestInput.incidentSeverity = AvailabilityIncidentSeveritySchema.parse(input["incidentSeverity"]);
         if (typeof input["environment"] === "string") {
           requestInput.environment = input["environment"];
         }

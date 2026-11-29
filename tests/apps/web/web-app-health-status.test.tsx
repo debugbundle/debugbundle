@@ -37,7 +37,7 @@ describe("web app — health status", () => {
           return jsonResponse(200, { projects: [project] });
         }
 
-        if (url.endsWith(`/v1/projects/${project.project_id}/availability-checks?limit=100`)) {
+        if (url.endsWith(`/v1/projects/${project.project_id}/availability-checks?limit=100&include_maintenance=true`)) {
           return jsonResponse(200, {
             checks: [
               {
@@ -102,7 +102,7 @@ describe("web app — health status", () => {
 
         if (
           url.endsWith(
-            `/v1/projects/${project.project_id}/availability-checks/chk_new/daily-rollups?limit=30`
+            `/v1/projects/${project.project_id}/availability-checks/chk_new/daily-rollups?limit=30&include_maintenance=true`
           )
         ) {
           return jsonResponse(200, { rollups: [] });
@@ -110,7 +110,7 @@ describe("web app — health status", () => {
 
         if (
           url.endsWith(
-            `/v1/projects/${project.project_id}/availability-checks/chk_123/daily-rollups?limit=30`
+            `/v1/projects/${project.project_id}/availability-checks/chk_123/daily-rollups?limit=30&include_maintenance=true`
           )
         ) {
           return jsonResponse(200, {
@@ -213,7 +213,7 @@ describe("web app — health status", () => {
           return jsonResponse(200, { projects: [project] });
         }
 
-        if (url.endsWith(`/v1/projects/${project.project_id}/availability-checks?limit=100`)) {
+        if (url.endsWith(`/v1/projects/${project.project_id}/availability-checks?limit=100&include_maintenance=true`)) {
           return jsonResponse(200, {
             checks: [
               {
@@ -261,7 +261,7 @@ describe("web app — health status", () => {
 
         if (
           url.endsWith(
-            `/v1/projects/${project.project_id}/availability-checks/chk_123/daily-rollups?limit=30`
+            `/v1/projects/${project.project_id}/availability-checks/chk_123/daily-rollups?limit=30&include_maintenance=true`
           )
         ) {
           return jsonResponse(200, { rollups: [] });

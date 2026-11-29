@@ -1,7 +1,6 @@
 import { nodeFetch } from "../../../packages/node-http/src/index.js";
 import {
   readFile as readFileFromFs,
-  stat as statFromFs,
   rename as renameFromFs,
   writeFile as writeFileFromFs,
   mkdir as mkdirFromFs
@@ -11,10 +10,13 @@ import { join } from "node:path";
 import {
   formatAcceptedLogFormats,
   parseAcceptedLogFormat,
-  parseLogFile
+  LogRecordDecoder
 } from "../../../packages/log-parser/src/index.js";
 
-import { partitionEventsForIngestion } from "../../../packages/shared-types/src/index.js";
+import {
+  partitionEventsForIngestion,
+  type EventEnvelope
+} from "../../../packages/shared-types/src/index.js";
 
 import { readConnectionConfig } from "./connection-config.js";
 import {
@@ -25,12 +27,17 @@ import {
 } from "./ingest-command.js";
 import { processCommand as defaultProcessCommand } from "./process-command.js";
 import type { CliCommandResult } from "./token-commands.js";
+import {
+  LogEventBatches,
+  openLogFile,
+  readLogChunks,
+  type LogFileReader
+} from "./streaming-log-input.js";
 
 type DirectoryMaker = (path: string, options: { recursive: true }) => Promise<void>;
 type FileReader = (path: string) => Promise<Buffer>;
 type FileRenamer = (sourcePath: string, destinationPath: string) => Promise<void>;
 type FileWriter = (path: string, content: string) => Promise<void>;
-type StatReader = (path: string) => Promise<{ size: number }>;
 type Sleeper = (milliseconds: number) => Promise<void>;
 
 type WatchCommandInput = {
@@ -59,7 +66,7 @@ type WatchCommandDependencies = {
   }>;
   signal?: AbortSignal;
   sleep?: Sleeper;
-  stat?: StatReader;
+  openLogFile?: typeof openLogFile;
   writeFile?: FileWriter;
   fetchImpl?: typeof fetch;
 };
@@ -124,6 +131,19 @@ function formatHumanOutput(summary: {
   ].join("\n");
 }
 
+function isMissingFile(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}
+
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
+function readTail(file: LogFileReader, offset: number): Promise<Buffer> {
+  const length = Math.min(256, offset);
+  return file.read(offset - length, length);
+}
+
 export async function watchCommand(
   input: WatchCommandInput,
   dependencies: WatchCommandDependencies = {}
@@ -158,7 +178,7 @@ export async function watchCommand(
   const sleep =
     dependencies.sleep ??
     (async (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
-  const stat = dependencies.stat ?? statFromFs;
+  const open = dependencies.openLogFile ?? openLogFile;
   const writeFile =
     dependencies.writeFile ??
     (async (path: string, content: string) => writeFileFromFs(path, content, "utf8"));
@@ -193,116 +213,139 @@ export async function watchCommand(
       };
     }
 
-    let offset = (await stat(input.logPath)).size;
-    let pendingChunk = "";
-    let knownTail = "";
+    const decoderInput = { filePath: input.logPath, format: parsedFormat, profile };
+    let decoder = new LogRecordDecoder(decoderInput);
+    const batches = new LogEventBatches();
     let eventsIngested = 0;
     let batchesWritten = 0;
     let processRuns = 0;
     let lastEventFile: string | null = null;
+    let failed: CliCommandResult | null = null;
+
+    async function deliver(events: EventEnvelope[]): Promise<void> {
+      if (events.length === 0 || failed !== null) return;
+      if (cloudBaseUrl !== null && typeof projectToken === "string") {
+        const partitioned = partitionEventsForIngestion(events);
+        if (partitioned === null) {
+          failed = { exitCode: 1, output: "Cloud watch event exceeds the ingestion byte limit." };
+          return;
+        }
+        for (const batch of partitioned) {
+          const result = await sendEvents({ baseUrl: cloudBaseUrl, projectToken, events: batch });
+          if (
+            result.accepted !== batch.length ||
+            result.rejected !== 0 ||
+            result.errors.length !== 0
+          ) {
+            failed = {
+              exitCode: 1,
+              output: "Cloud watch ingestion did not fully accept the appended batch."
+            };
+            return;
+          }
+          eventsIngested += batch.length;
+          batchesWritten += 1;
+        }
+        return;
+      }
+      const eventFile = buildEventFileName(events, `${input.logPath}:${batchesWritten + 1}`);
+      const destinationPath = join(eventDirectory, eventFile);
+      const temporaryPath = `${destinationPath}.tmp`;
+      await writeFile(temporaryPath, `${JSON.stringify(events, null, 2)}\n`);
+      await rename(temporaryPath, destinationPath);
+      const processResult =
+        dependencies.processCommand === undefined
+          ? await processLocalEvents({ json: true }, { cwd })
+          : await processLocalEvents({ json: true });
+      if (processResult.exitCode !== 0) {
+        failed = processResult;
+        return;
+      }
+      JSON.parse(processResult.output) as ProcessSummary;
+      eventsIngested += events.length;
+      batchesWritten += 1;
+      processRuns += 1;
+      lastEventFile = eventFile;
+    }
+
+    async function feed(events: Iterable<EventEnvelope>): Promise<void> {
+      for (const batch of batches.add(events)) {
+        await deliver(batch);
+        if (failed !== null) return;
+      }
+    }
 
     await mkdir(eventDirectory, { recursive: true });
+    let file = await open(input.logPath);
+    try {
+      let offset = file.size;
+      let knownTail = await readTail(file, offset);
+      let skippingOldLine = knownTail.length > 0 && knownTail[knownTail.length - 1] !== 10;
 
-    while (signal?.aborted !== true) {
-      const currentSize = (await stat(input.logPath)).size;
-      if (currentSize < offset) {
-        offset = 0;
-        pendingChunk = "";
-        knownTail = "";
+      async function readAppends(reader: LogFileReader): Promise<void> {
+        if (reader.size === offset && parsedFormat === "php-error") {
+          await feed(decoder.flushIdlePhpDiagnostic());
+        }
+        for await (const chunk of readLogChunks(reader, offset)) {
+          offset += chunk.length;
+          if (skippingOldLine) {
+            const boundary = chunk.indexOf(10);
+            if (boundary < 0) continue;
+            skippingOldLine = false;
+            await feed(decoder.push(chunk.subarray(boundary + 1)));
+          } else {
+            await feed(decoder.push(chunk));
+          }
+          if (failed !== null) return;
+        }
+        await deliver(batches.flush());
       }
 
-      if (currentSize > offset) {
-        const fileBuffer = await readFile(input.logPath);
-        const comparableTailLength = Math.min(Buffer.byteLength(knownTail), offset);
-        if (comparableTailLength > 0) {
-          const previousTail = fileBuffer
-            .subarray(offset - comparableTailLength, offset)
-            .toString("utf8");
-          const expectedTail = Buffer.from(knownTail)
-            .subarray(Buffer.byteLength(knownTail) - comparableTailLength)
-            .toString("utf8");
-          if (previousTail !== expectedTail) {
+      while (!isAborted(signal) && failed === null) {
+        let next: LogFileReader;
+        try {
+          next = await open(input.logPath);
+        } catch (error) {
+          if (!isMissingFile(error)) throw error;
+          await sleep(pollIntervalMs);
+          continue;
+        }
+        try {
+          if (file.identity !== next.identity) {
+            await readAppends({ ...file, size: await file.currentSize() });
+            if (failed !== null) break;
+            await feed(decoder.finish(false));
+            await deliver(batches.flush());
+          }
+          if (failed !== null) break;
+          if (
+            file.identity !== next.identity ||
+            next.size < offset ||
+            !(await readTail(next, offset)).equals(knownTail)
+          ) {
             offset = 0;
-            pendingChunk = "";
+            decoder = new LogRecordDecoder(decoderInput);
+            skippingOldLine = false;
           }
+          await file.close();
+          file = next;
+        } finally {
+          if (file !== next) await next.close();
         }
-
-        const appendedChunk = fileBuffer.subarray(offset).toString("utf8");
-        offset = fileBuffer.length;
-        knownTail = fileBuffer.subarray(Math.max(0, fileBuffer.length - 256)).toString("utf8");
-
-        const combinedChunk = `${pendingChunk}${appendedChunk}`;
-        const lastNewlineIndex = combinedChunk.lastIndexOf("\n");
-        if (lastNewlineIndex >= 0) {
-          const completeChunk = combinedChunk.slice(0, lastNewlineIndex + 1);
-          pendingChunk = combinedChunk.slice(lastNewlineIndex + 1);
-
-          const events = parseLogFile(completeChunk, {
-            filePath: input.logPath,
-            format: parsedFormat,
-            profile
-          });
-
-          if (events.length > 0) {
-            if (useCloudDelivery) {
-              const batches = partitionEventsForIngestion(events);
-              if (batches === null)
-                return {
-                  exitCode: 1,
-                  output: "Cloud watch event exceeds the ingestion byte limit."
-                };
-              for (const batch of batches) {
-                const result = await sendEvents({
-                  baseUrl: cloudBaseUrl as string,
-                  projectToken: projectToken as string,
-                  events: batch
-                });
-                if (
-                  result.accepted !== batch.length ||
-                  result.rejected !== 0 ||
-                  result.errors.length !== 0
-                ) {
-                  return {
-                    exitCode: 1,
-                    output: "Cloud watch ingestion did not fully accept the appended batch."
-                  };
-                }
-                eventsIngested += batch.length;
-                batchesWritten += 1;
-              }
-            } else {
-              const eventFile = buildEventFileName(
-                events,
-                `${input.logPath}:${batchesWritten + 1}`
-              );
-              const destinationPath = join(eventDirectory, eventFile);
-              const temporaryPath = `${destinationPath}.tmp`;
-
-              await writeFile(temporaryPath, `${JSON.stringify(events, null, 2)}\n`);
-              await rename(temporaryPath, destinationPath);
-
-              const processResult =
-                dependencies.processCommand === undefined
-                  ? await processLocalEvents({ json: true }, { cwd })
-                  : await processLocalEvents({ json: true });
-              if (processResult.exitCode !== 0) {
-                return processResult;
-              }
-
-              eventsIngested += events.length;
-              batchesWritten += 1;
-              processRuns += 1;
-              lastEventFile = eventFile;
-              JSON.parse(processResult.output) as ProcessSummary;
-            }
-          }
-        } else {
-          pendingChunk = combinedChunk;
-        }
+        await readAppends(file);
+        knownTail = await readTail(file, offset);
+        if (failed === null && !isAborted(signal)) await sleep(pollIntervalMs);
       }
 
-      await sleep(pollIntervalMs);
+      if (failed === null) {
+        await feed(decoder.finish(false));
+        await deliver(batches.flush());
+      }
+    } finally {
+      await file.close();
     }
+
+    if (failed !== null) return failed;
 
     const outputSummary = {
       status: "ok",

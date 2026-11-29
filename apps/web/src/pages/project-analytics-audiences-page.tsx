@@ -1,3 +1,4 @@
+import { PendingContent } from "../components/system/pending-content.js";
 import { formatAnalyticsDimensionValue } from "../lib/analytics-presentation.js";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
 import { UsersIcon } from "lucide-react";
@@ -88,7 +89,11 @@ export function ProjectAnalyticsAudiencesPage(): JSX.Element {
         onRefresh={() => setAttempt((current) => current + 1)}
       />
 
-      {isLoading && data === null ? <AudienceSkeleton /> : null}
+      {isLoading && data === null ? (
+        <PendingContent className="min-h-44">
+          <AudienceSkeleton />
+        </PendingContent>
+      ) : null}
 
       {isUnavailable ? (
         <Notice title="Could not load audience analytics" tone="destructive">

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, afterEach, expect, it, vi } from "vitest";
@@ -38,14 +39,17 @@ describe("webhook management", () => {
         });
       }
 
-      if (url.endsWith("/v1/webhooks?project_id=proj_123&limit=20") && init?.method === undefined) {
+      if (
+        url.endsWith("/v1/webhooks?project_id=proj_123&limit=100") &&
+        init?.method === undefined
+      ) {
         return jsonResponse(200, {
           webhooks: [createWebhook()]
         });
       }
 
       if (
-        url.endsWith("/v1/webhooks/wh_123/deliveries?project_id=proj_123&limit=5") &&
+        url.endsWith("/v1/webhooks/wh_123/deliveries?project_id=proj_123&limit=100") &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -75,15 +79,16 @@ describe("webhook management", () => {
     render(<App initialEntries={["/projects/proj_123/webhooks"]} />);
 
     // Wait for webhook content to load
-    await screen.findByRole("button", { name: /send test webhook/i });
+    await screen.findByRole("button", { name: /^Actions for webhook / });
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some(([input]) =>
-          requestUrl(input).includes("/v1/webhooks/wh_123/deliveries?project_id=proj_123&limit=5")
+          requestUrl(input).includes("/v1/webhooks/wh_123/deliveries?project_id=proj_123&limit=100")
         )
       ).toBe(true);
     });
 
+    await selectRowAction(user, /^Actions for webhook /, "Send test webhook");
     await user.click(screen.getByRole("button", { name: /send test webhook/i }));
 
     await waitFor(() => {
@@ -114,7 +119,10 @@ describe("webhook management", () => {
         });
       }
 
-      if (url.endsWith("/v1/webhooks?project_id=proj_123&limit=20") && init?.method === undefined) {
+      if (
+        url.endsWith("/v1/webhooks?project_id=proj_123&limit=100") &&
+        init?.method === undefined
+      ) {
         return jsonResponse(200, {
           webhooks: []
         });
@@ -141,7 +149,10 @@ describe("webhook management", () => {
         });
       }
 
-      if (url.endsWith("/v1/webhooks/wh_456/deliveries?limit=5") && init?.method === undefined) {
+      if (
+        url.endsWith("/v1/webhooks/wh_456/deliveries?project_id=proj_123&limit=100") &&
+        init?.method === undefined
+      ) {
         return jsonResponse(200, {
           deliveries: []
         });
@@ -186,7 +197,10 @@ describe("webhook management", () => {
         });
       }
 
-      if (url.endsWith("/v1/webhooks?project_id=proj_123&limit=20") && init?.method === undefined) {
+      if (
+        url.endsWith("/v1/webhooks?project_id=proj_123&limit=100") &&
+        init?.method === undefined
+      ) {
         return jsonResponse(200, {
           webhooks: []
         });
@@ -227,7 +241,10 @@ describe("webhook management", () => {
         });
       }
 
-      if (url.endsWith("/v1/webhooks/wh_789/deliveries?limit=5") && init?.method === undefined) {
+      if (
+        url.endsWith("/v1/webhooks/wh_789/deliveries?project_id=proj_123&limit=100") &&
+        init?.method === undefined
+      ) {
         return jsonResponse(200, {
           deliveries: []
         });
@@ -281,7 +298,10 @@ describe("webhook management", () => {
         });
       }
 
-      if (url.endsWith("/v1/webhooks?project_id=proj_123&limit=20") && init?.method === undefined) {
+      if (
+        url.endsWith("/v1/webhooks?project_id=proj_123&limit=100") &&
+        init?.method === undefined
+      ) {
         return jsonResponse(200, {
           webhooks: []
         });

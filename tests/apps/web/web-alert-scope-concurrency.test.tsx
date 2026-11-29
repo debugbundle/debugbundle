@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -88,7 +89,7 @@ it("does not restore a confirmed deletion from an older initial list", async () 
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
   const user = await createWhileLoading();
   const row = await screen.findByRole("row", { name: /created@example.test/ });
-  await user.click(within(row).getByRole("button", { name: "Delete" }));
+  await selectRowAction(user, row, "Delete");
   await user.click(screen.getByRole("button", { name: "Delete alert" }));
   await waitFor(() =>
     expect(screen.queryByRole("row", { name: /created@example.test/ })).toBeNull()
@@ -129,7 +130,7 @@ it("keeps a confirmed creation after closing a pending save without exposing rul
   );
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
-  await screen.findByRole("button", { name: "Edit" });
+  await screen.findByRole("button", { name: /^Actions for alert / });
   await user.click(screen.getByRole("button", { name: "Create alert rule" }));
   const dialog = screen.getByRole("dialog");
   await user.clear(within(dialog).getByLabelText(/recipient email/i));

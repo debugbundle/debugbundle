@@ -23,7 +23,11 @@ export function reconcileAlertScopeRead(
     .map((alert) => {
       const record = byId.get(alert.alert_id);
       return record?.updated_at === alert.updated_at && record.service_id === alert.service_id
-        ? { ...alert, scope: record.scope ?? null }
+        ? {
+            ...alert,
+            scope: record.scope ?? null,
+            ...(record.environments === undefined ? {} : { environments: record.environments })
+          }
         : alert;
     });
 }

@@ -83,7 +83,9 @@ export function ProjectSetupSummaryGrid({ project }: { project: ProjectRecord })
         getProjectAnalyticsSettings(project.project_id),
         listProjectWebhooks(project.project_id, PROJECT_SETUP_SUMMARY_LIST_LIMIT),
         listProjectProbeActivations(project.project_id),
-        listProjectAvailabilityChecks(project.project_id, PROJECT_SETUP_SUMMARY_LIST_LIMIT),
+        listProjectAvailabilityChecks(project.project_id, PROJECT_SETUP_SUMMARY_LIST_LIMIT, {
+          includeMaintenance: true
+        }),
         getProjectCapturePolicy(project.project_id),
         getProjectImprovementSettings(project.project_id),
         listProjectWeeklyReportChannels(project.project_id, PROJECT_SETUP_SUMMARY_LIST_LIMIT),

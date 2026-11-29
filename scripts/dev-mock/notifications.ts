@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { AlertCoverageQuerySchema } from "../../packages/shared-types/src/alert-coverage.js";
+import { previewAlertCoverage } from "./alert-coverage.js";
 import {
   applyNotificationChange,
   defaultNotificationPreferences,
@@ -16,7 +18,8 @@ import type { MockResponse } from "./api.js";
 /** Preview-only state. Reuses production schemas/policies and never queues or sends mail. */
 export function createNotificationMocks(
   data: ReturnType<typeof createDevMockFixtures>,
-  isSignedIn: () => boolean
+  isSignedIn: () => boolean,
+  hasSlackDestination: (projectId: string, id: string) => boolean = () => false
 ): {
   handle(
     method: string,
@@ -35,25 +38,17 @@ export function createNotificationMocks(
         /^\/v1\/(account|projects\/([^/]+))\/notification-preferences(?:\/(pause|resume))?$/.exec(
           path
         );
-      if (!match) return null;
+      const coverage = /^\/v1\/projects\/([^/]+)\/alert-coverage$/.exec(path);
+      if (!match && !coverage) return null;
       const reply = (body: unknown, status = 200): MockResponse => ({
         status,
         body,
         headers: { "cache-control": "no-store" }
       });
       if (!isSignedIn()) return reply({ error: "unauthorized" }, 401);
-      const parsedQuery = querySchema.safeParse(Object.fromEntries(query));
-      if (!parsedQuery.success) return reply({ error: "invalid_notification_scope" }, 400);
-      const audience = parsedQuery.data.audience,
-        projectId = match[2] ?? null;
+      const projectId = coverage?.[1] ?? match?.[2] ?? null;
       const project = data.projects.find((p) => p["project_id"] === projectId);
       if (projectId !== null && !project) return reply({ error: "project_not_found" }, 404);
-      const canManage =
-        audience === "personal" ||
-        (projectId === null
-          ? data.session.role === "owner"
-          : project?.["owner_user_id"] === data.session.user_id ||
-            project?.["effective_role"] === "admin");
       const key = (who: "personal" | "shared", id: string | null): string =>
         JSON.stringify([
           who,
@@ -64,7 +59,31 @@ export function createNotificationMocks(
         ]);
       const read = (who: "personal" | "shared", id: string | null): NotificationPreferences =>
         settings.get(key(who, id)) ?? defaultNotificationPreferences(id !== null);
-      const action = match[3];
+      if (coverage && projectId) {
+        if (method !== "GET") return reply({ error: "method_not_allowed" }, 405);
+        const draft = AlertCoverageQuerySchema.safeParse(Object.fromEntries(query));
+        if (!draft.success) return reply({ error: "invalid_query" }, 400);
+        return reply({
+          coverage: previewAlertCoverage(
+            data.alerts,
+            projectId,
+            data.session.email,
+            draft.data,
+            read,
+            hasSlackDestination
+          )
+        });
+      }
+      const parsedQuery = querySchema.safeParse(Object.fromEntries(query));
+      if (!parsedQuery.success) return reply({ error: "invalid_notification_scope" }, 400);
+      const audience = parsedQuery.data.audience;
+      const canManage =
+        audience === "personal" ||
+        (projectId === null
+          ? data.session.role === "owner"
+          : project?.["owner_user_id"] === data.session.user_id ||
+            project?.["effective_role"] === "admin");
+      const action = match?.[3];
       if (method !== (action ? "POST" : "GET") && !(method === "PATCH" && !action))
         return reply({ error: "method_not_allowed" }, 405);
       if (method !== "GET") {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -67,7 +68,7 @@ it("traverses group and member cursors with project scope and bounded requests",
       <AlertGroupsCard projectId={project} />
     </MemoryRouter>
   );
-  await user.click(await screen.findByRole("button", { name: `Inspect group ${first}` }));
+  await selectRowAction(user, `Actions for group ${first}`, "Inspect group");
   await user.click(await screen.findByRole("button", { name: /next members/i }));
   expect(await screen.findByRole("link", { name: member })).toHaveAttribute(
     "href",
@@ -78,10 +79,10 @@ it("traverses group and member cursors with project scope and bounded requests",
   await user.click(screen.getByRole("button", { name: /back to groups/i }));
   await user.click(await screen.findByRole("button", { name: /next groups/i }));
   expect(
-    await screen.findByRole("button", { name: `Inspect group ${second}` })
+    await screen.findByRole("button", { name: `Actions for group ${second}` })
   ).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /previous groups/i }));
-  await screen.findByRole("button", { name: `Inspect group ${first}` });
+  await screen.findByRole("button", { name: `Actions for group ${first}` });
   expect(requests.some((url) => url.includes("cursor=member-next"))).toBe(true);
   expect(requests.some((url) => url.includes("cursor=group-next"))).toBe(true);
   expect(screen.queryByText(/of \d/i)).toBeNull();
@@ -136,21 +137,21 @@ it("applies the footer page size immediately and resets group and member cursors
       <AlertGroupsCard projectId={project} />
     </MemoryRouter>
   );
-  await screen.findByRole("button", { name: `Inspect group ${first}` });
+  await screen.findByRole("button", { name: `Actions for group ${first}` });
   const rowsSelect = screen.getByRole("combobox", { name: "Grouped deliveries rows per page" });
   expect(
     screen.getByRole("table").compareDocumentPosition(rowsSelect) & Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Apply grouped delivery page limit" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Next groups" }));
-  await screen.findByRole("button", { name: `Inspect group ${second}` });
+  await screen.findByRole("button", { name: `Actions for group ${second}` });
   expect(screen.getByText("Page 2")).toBeInTheDocument();
   await chooseSelectOption(user, "Grouped deliveries rows per page", "100");
   await waitFor(() => expect(requests.at(-1)).toContain("limit=100"));
   expect(requests.at(-1)).not.toContain("cursor=");
-  await screen.findByRole("button", { name: `Inspect group ${first}` });
+  await screen.findByRole("button", { name: `Actions for group ${first}` });
   expect(screen.getByText("Page 1")).toBeInTheDocument();
-  await user.click(await screen.findByRole("button", { name: `Inspect group ${first}` }));
+  await selectRowAction(user, `Actions for group ${first}`, "Inspect group");
   await waitFor(() => expect(requests.at(-1)).toContain(`/direct/${first}`));
   expect(requests.at(-1)).toContain("limit=100");
   await user.click(await screen.findByRole("button", { name: "Next members" }));
@@ -162,7 +163,7 @@ it("applies the footer page size immediately and resets group and member cursors
   expect(requests.at(-1)).not.toContain("cursor=");
   await screen.findByText("Page 1");
   await user.click(screen.getByRole("button", { name: "Back to groups" }));
-  await screen.findByRole("button", { name: `Inspect group ${first}` });
+  await screen.findByRole("button", { name: `Actions for group ${first}` });
   expect(requests.at(-1)).toContain("limit=50");
   expect(requests.at(-1)).not.toContain("cursor=");
 });

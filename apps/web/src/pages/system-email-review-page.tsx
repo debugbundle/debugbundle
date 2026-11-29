@@ -1,4 +1,5 @@
-import { MailIcon } from "lucide-react";
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
+import { MailIcon, MailOpenIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { CalloutCard } from "../components/system/callout-card.js";
@@ -265,7 +266,7 @@ export function SystemEmailReviewPage(): JSX.Element {
                   <TableHead>Email</TableHead>
                   <TableHead>Category</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="w-[96px] text-right">Review</TableHead>
+                  <TableActionsHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -301,16 +302,17 @@ export function SystemEmailReviewPage(): JSX.Element {
                           )}
                         </div>
                       </TableCell>
-                      <TableCell className="align-top text-right">
-                        <Button
-                          type="button"
-                          variant={isSelected ? "secondary" : "ghost"}
-                          size="sm"
-                          onClick={() => setSelectedId(entry.id)}
-                        >
-                          {isSelected ? "Viewing" : "View"}
-                        </Button>
-                      </TableCell>
+                      <TableRowActions
+                        label={`Actions for ${entry.id}`}
+                        actions={[
+                          {
+                            label: isSelected ? "Viewing" : "View",
+                            icon: MailOpenIcon,
+                            disabled: isSelected,
+                            onSelect: () => setSelectedId(entry.id)
+                          }
+                        ]}
+                      />
                     </TableRow>
                   );
                 })}

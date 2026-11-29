@@ -6,6 +6,15 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-11-29
+
+### Added
+
+- Preview alert coverage, filter rules by environment and set incident severity per availability check.
+- Review incident trends and per-project counts on the dashboard, resend pending project invites and compare post-deploy 404 suggestions in Project Improvements, with expandable evidence for each route.
+- Parse Pino and Go slog JSON in the CLI and convert other supported backend logger formats to DebugBundle NDJSON.
+- Add bounded operator maintenance windows and verify ambiguous network failures before counting a customer outage. Add rollout controls for durable object cleanup and atomic monthly usage admission.
+
 ### Fixed
 
 - CLI, ordinary MCP and OpenClaw 1.30.1 report GitHub status successfully before a GitHub App or project repository is connected.

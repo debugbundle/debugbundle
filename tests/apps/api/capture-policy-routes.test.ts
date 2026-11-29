@@ -65,23 +65,80 @@ function createDependencies(
 }
 
 describe("capture-policy routes", () => {
+  it("only reads route evidence with sufficient policy coverage and annotates existing promotion", async () => {
+    const project = "00000000-0000-0000-0000-000000000001";
+    const time = "2026-11-27T12:00:00.000Z";
+    const getCapturePolicyForProject = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({
+        preset: "investigative",
+        capture_request_events: "all",
+        immediate_client_error_path_rules: [
+          { status_code: 404, path_pattern: "/checkout", methods: ["GET"] }
+        ]
+      });
+    const listRequestRouteEvidence = vi.fn().mockResolvedValue([
+      {
+        route: "/checkout",
+        method: "GET",
+        service: "api",
+        environment: "production",
+        deployed_at: time,
+        prior_success_at: time,
+        first_404_at: time,
+        last_404_at: time,
+        retained_404_count: 3
+      }
+    ]);
+    const upsertCapturePolicyForProject = vi.fn();
+    const app = createDependencies({
+      capturePolicyManagement: {
+        getCapturePolicyForProject,
+        listRequestRouteEvidence,
+        upsertCapturePolicyForProject
+      }
+    });
+    const request = {
+      url: `/v1/projects/${project}/capture-policy/404-suggestions`,
+      headers: { authorization: "Bearer dbundle_mem_owner_token" }
+    };
+    try {
+      const limited = await app.inject(request);
+      expect(limited.json()).toEqual({ coverage: "limited", suggestions: [] });
+      expect(listRequestRouteEvidence).not.toHaveBeenCalled();
+      const qualified = await app.inject(request);
+      expect(qualified.statusCode).toBe(200);
+      expect(qualified.headers["cache-control"]).toBe("no-store");
+      expect(qualified.json()).toMatchObject({
+        coverage: "all_requests",
+        suggestions: [{ route: "/checkout", already_promoted: true, policy_scope: "project" }]
+      });
+      expect(listRequestRouteEvidence).toHaveBeenCalledWith({
+        project_id: project,
+        organization_id: "org_123"
+      });
+      expect(upsertCapturePolicyForProject).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+
   it.each([true, false, null])(
     "keeps the diagnostic override %s typed and reports minimal policy disabled",
     async (value) => {
-      const upsertCapturePolicyForProject = vi
-        .fn()
-        .mockResolvedValue({
-          project_id: "00000000-0000-0000-0000-000000000001",
-          preset: "minimal",
-          capture_logs: null,
-          capture_request_events: null,
-          capture_breadcrumbs: null,
-          capture_probe_events: null,
-          capture_diagnostic_context: value,
-          immediate_client_error_statuses: null,
-          immediate_client_error_path_rules: null,
-          updated_at: "2026-10-27T00:00:00Z"
-        });
+      const upsertCapturePolicyForProject = vi.fn().mockResolvedValue({
+        project_id: "00000000-0000-0000-0000-000000000001",
+        preset: "minimal",
+        capture_logs: null,
+        capture_request_events: null,
+        capture_breadcrumbs: null,
+        capture_probe_events: null,
+        capture_diagnostic_context: value,
+        immediate_client_error_statuses: null,
+        immediate_client_error_path_rules: null,
+        updated_at: "2026-10-27T00:00:00Z"
+      });
       const app = createDependencies({
         capturePolicyManagement: {
           getCapturePolicyForProject: vi.fn(),

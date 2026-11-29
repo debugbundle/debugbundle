@@ -1,3 +1,4 @@
+import { ALERT_ENVIRONMENT_COLUMN } from "./alert-environment-schema.js";
 import { STORAGE_BOOTSTRAP_INCIDENT_STATEMENTS } from "./storage-bootstrap-incident-statements.js";
 import { STORAGE_BOOTSTRAP_ACCOUNT_ANALYTICS_STATEMENTS } from "./storage-bootstrap-account-analytics-statements.js";
 import {
@@ -499,6 +500,7 @@ export const STORAGE_BOOTSTRAP_STATEMENTS = [
   `,
   `
     CREATE TABLE alert_rules (
+      ${ALERT_ENVIRONMENT_COLUMN},
       id uuid PRIMARY KEY,
       scope_origin_ids uuid[],
       filter_project_id uuid REFERENCES projects(id) ON DELETE CASCADE,

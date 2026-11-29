@@ -1,3 +1,8 @@
+import {
+  AvailabilityIncidentSeveritySchema,
+  defaultAvailabilityIncidentSeverity,
+  type AvailabilityIncidentSeverity
+} from "../../../../packages/shared-types/src/availability-severity.js";
 import type { Dispatch, SetStateAction } from "react";
 
 import {
@@ -25,15 +30,26 @@ const METHOD_OPTIONS: Array<{ value: "GET" | "HEAD"; label: string }> = [
 
 export function AvailabilityCheckFormFields({
   formState,
+  editing,
+  environmentDefault,
+  savedSeverity,
   limits,
   scopeOptions,
   setFormState
 }: {
   formState: AvailabilityCheckFormState;
+  editing: boolean;
+  environmentDefault: string;
+  savedSeverity: AvailabilityIncidentSeverity | undefined;
   limits: AvailabilityCheckLimits | null;
   scopeOptions: ProjectScopeOptions;
   setFormState: Dispatch<SetStateAction<AvailabilityCheckFormState>>;
 }): JSX.Element {
+  const severity =
+    formState.incident_severity ??
+    savedSeverity ??
+    defaultAvailabilityIncidentSeverity(formState.environment || environmentDefault);
+
   return (
     <FieldGroup>
       <Field>
@@ -221,6 +237,37 @@ export function AvailabilityCheckFormFields({
           />
         </Field>
       </div>
+      {!limits?.incident_severity_configurable ||
+      (editing && savedSeverity === undefined) ? null : (
+        <Field>
+          <FieldLabel htmlFor="health-check-severity">Incident severity</FieldLabel>
+          <Select
+            value={severity}
+            onValueChange={(value) => {
+              const incident_severity = AvailabilityIncidentSeveritySchema.parse(value);
+              setFormState((current) => ({ ...current, incident_severity }));
+            }}
+          >
+            <SelectTrigger
+              id="health-check-severity"
+              className="w-full"
+              aria-describedby="health-check-severity-help"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="medium">Medium</SelectItem>
+                <SelectItem value="high">High</SelectItem>
+                <SelectItem value="critical">Critical</SelectItem>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <FieldDescription id="health-check-severity-help">
+            Applies when the next outage opens or an outage returns after recovery.
+          </FieldDescription>
+        </Field>
+      )}
       <Field orientation="horizontal" className="items-center justify-between gap-4">
         <div className="flex flex-1 flex-col gap-1">
           <FieldLabel id="health-check-enabled-label" htmlFor="health-check-enabled">

@@ -1,7 +1,7 @@
+import { createLifecycleWebhookIntents } from "./lifecycle-webhook-intents.js";
 import type { BillingStore } from "./billing-store.js";
 import type { AccountAnalyticsStore } from "./account-analytics-store.js";
-import type { IncidentLifecycleService, IncidentRetrievalRecord, WebhookEventType } from "./types.js";
-import { queueAllowanceLimitReachedNotification, queueAllowanceThresholdNotifications } from "./operational-email-notifications.js";
+import type { IncidentLifecycleService, IncidentRetrievalRecord, WebhookDeliveryStore, WebhookEventType } from "./types.js";
 import type { OperationalEmailDeliveryStore } from "./types.js";
 
 type IncidentResolutionInput = {
@@ -39,7 +39,7 @@ type IncidentDerivedImprovementStore = {
   resolveIncidentDerivedImprovementsForIncident?(input: IncidentResolutionInput): Promise<number>;
 };
 
-type IncidentLifecycleWebhookStore = {
+type IncidentLifecycleWebhookStore = Pick<WebhookDeliveryStore, "createDeliveryIntent" | "enforcesMonthlyAllowance"> & {
   listMatchingWebhooks(input: {
     project_id: string;
     event_type: WebhookEventType;
@@ -49,16 +49,7 @@ type IncidentLifecycleWebhookStore = {
     bundle_type?: "failure" | "improvement";
     is_verification?: boolean;
   }): Promise<Array<{ webhook_id: string; target_url: string; signing_secret: string }>>;
-  createDeliveryIntent(input: {
-    webhook_id: string;
-    project_id: string;
-    incident_id: string | null;
-    event_type: WebhookEventType;
-    occurred_at: string;
-    target_url: string;
-    signing_secret: string;
-    payload: Record<string, unknown>;
-  }): Promise<{ delivery_id: string }>;
+
 };
 
 interface CreateIncidentLifecycleServiceInput {
@@ -135,43 +126,13 @@ async function publishResolvedWebhook(
   }
 
   const payload = buildLifecyclePayload("bundle.resolved", incident);
-  let remainingWebhookDeliveries: number | null = null;
-  let webhookAllowanceUsed: number | null = null;
-  let webhookAllowanceLimit: number | null = null;
-  let webhookUsageWindowStartsAt: string | null = null;
-  let webhookUsageWindowEndsAt: string | null = null;
-  if (input.billingStore !== undefined) {
-    const billingSummary = await input.billingStore.getBillingSummaryForProject({
-      project_id: incident.project_id,
-      now: new Date().toISOString()
-    });
-    const allowance = billingSummary?.allowances.monthly_webhook_deliveries;
-    if (billingSummary !== null && allowance !== undefined) {
-      remainingWebhookDeliveries = Math.max(0, allowance.limit - allowance.used);
-      webhookAllowanceUsed = allowance.used;
-      webhookAllowanceLimit = allowance.limit;
-      webhookUsageWindowStartsAt = billingSummary.usage_window.starts_at;
-      webhookUsageWindowEndsAt = billingSummary.usage_window.ends_at;
-    }
-  }
-
-  for (const target of targets) {
-    if (remainingWebhookDeliveries !== null && remainingWebhookDeliveries <= 0) {
-      if (input.operationalEmailDeliveryStore !== undefined && webhookAllowanceLimit !== null) {
-        await queueAllowanceLimitReachedNotification({
-          store: input.operationalEmailDeliveryStore,
-          project_id: incident.project_id,
-          meter: "monthly_webhook_deliveries",
-          used: webhookAllowanceUsed ?? webhookAllowanceLimit,
-          limit: webhookAllowanceLimit,
-          usage_window_starts_at: webhookUsageWindowStartsAt,
-          usage_window_ends_at: webhookUsageWindowEndsAt
-        });
-      }
-      break;
-    }
-
-    const delivery = await input.webhookDeliveryStore.createDeliveryIntent({
+  await createLifecycleWebhookIntents({
+    projectId: incident.project_id,
+    targets,
+    store: input.webhookDeliveryStore,
+    billingStore: input.billingStore,
+    emailStore: input.operationalEmailDeliveryStore,
+    buildDelivery: (target) => ({
       webhook_id: target.webhook_id,
       project_id: incident.project_id,
       incident_id: incident.incident_id,
@@ -180,34 +141,19 @@ async function publishResolvedWebhook(
       target_url: target.target_url,
       signing_secret: target.signing_secret,
       payload
-    });
-    await input.accountAnalyticsStore?.recordMetricDeltas({
-      organization_id: organizationId,
-      occurred_at: resolvedAt,
-      source: "webhook_delivery_created",
-      dedupe_key: `webhook_delivery_created:${delivery.delivery_id}`,
-      deltas: {
-        webhook_deliveries_created: 1
-      }
-    });
-    if (remainingWebhookDeliveries !== null) {
-      const previousUsed = webhookAllowanceUsed ?? 0;
-      remainingWebhookDeliveries -= 1;
-      webhookAllowanceUsed = previousUsed + 1;
-      if (input.operationalEmailDeliveryStore !== undefined && webhookAllowanceLimit !== null) {
-        await queueAllowanceThresholdNotifications({
-          store: input.operationalEmailDeliveryStore,
-          project_id: incident.project_id,
-          meter: "monthly_webhook_deliveries",
-          previous_used: previousUsed,
-          next_used: webhookAllowanceUsed,
-          limit: webhookAllowanceLimit,
-          usage_window_starts_at: webhookUsageWindowStartsAt,
-          usage_window_ends_at: webhookUsageWindowEndsAt
+    }),
+    async onCreated(deliveryId) {
+      await input.accountAnalyticsStore?.recordMetricDeltas({
+          organization_id: organizationId,
+          occurred_at: resolvedAt,
+          source: "webhook_delivery_created",
+          dedupe_key: `webhook_delivery_created:${deliveryId}`,
+          deltas: {
+            webhook_deliveries_created: 1
+          }
         });
-      }
     }
-  }
+  });
 }
 
 export function createIncidentLifecycleService(input: CreateIncidentLifecycleServiceInput): IncidentLifecycleService {

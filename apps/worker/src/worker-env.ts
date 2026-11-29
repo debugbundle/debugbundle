@@ -2,6 +2,7 @@ import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import { Redis } from "ioredis";
 import type { Pool } from "pg";
 import { z } from "zod";
+import { availabilityNetworkReferences } from "../../../packages/storage/src/availability-network-verification.js";
 
 import {
   parsePostgresSslMode,
@@ -31,6 +32,7 @@ const WorkerEnvSchema = z.object({
   AVAILABILITY_CHECK_LOOP_INTERVAL_MS: z.coerce.number().int().min(100).default(250),
   AVAILABILITY_CHECK_CLAIM_BATCH_SIZE: z.coerce.number().int().min(1).max(100).default(20),
   AVAILABILITY_CHECK_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(8),
+  AVAILABILITY_EGRESS_REFERENCE_URLS: availabilityNetworkReferences,
   RETENTION_CLEANUP_INTERVAL_MS: z.coerce
     .number()
     .int()
@@ -45,6 +47,9 @@ const WorkerEnvSchema = z.object({
     .default(6 * 60 * 60 * 1000),
   WEBHOOK_DELIVERY_SCHEDULER_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(25),
   WEBHOOK_DELIVERY_TIMEOUT_MS: z.coerce.number().int().min(100).max(30000).default(5000),
+  WEBHOOK_MONTHLY_ATOMIC_ADMISSION_ENABLED: z.enum(["true", "false"]).default("false"),
+  BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED: z.enum(["true", "false"]).default("false"),
+  ALERT_MONTHLY_ATOMIC_ADMISSION_ENABLED: z.enum(["true", "false"]).default("false"),
   GITHUB_APP_ID: z.string().min(1).optional(),
   GITHUB_APP_PRIVATE_KEY: z.string().min(1).optional(),
   INTEGRATION_SECRET_ENCRYPTION_KEY: z.string().min(1).optional(),
@@ -55,6 +60,7 @@ const WorkerEnvSchema = z.object({
   LIFECYCLE_WEBHOOK_TARGET_URL: z.string().url().optional(),
   LIFECYCLE_WEBHOOK_SECRET: z.string().min(1).optional(),
   WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65535).default(0),
+  OBJECT_NAMESPACE_CLEANUP_ENABLED: z.enum(["true", "false"]).default("false"),
   WORKER_RUN_ONCE: z.enum(["0", "1"]).default("0"),
   WORKER_START_PAUSED: z.enum(["0", "1"]).default("0"),
   ANALYTICS_HASH_SECRET: z.string().min(1),
@@ -300,11 +306,18 @@ export function parseWorkerEnv(env: Record<string, string | undefined>): WorkerE
     AVAILABILITY_CHECK_LOOP_INTERVAL_MS: env["AVAILABILITY_CHECK_LOOP_INTERVAL_MS"],
     AVAILABILITY_CHECK_CLAIM_BATCH_SIZE: env["AVAILABILITY_CHECK_CLAIM_BATCH_SIZE"],
     AVAILABILITY_CHECK_CONCURRENCY: env["AVAILABILITY_CHECK_CONCURRENCY"],
+    AVAILABILITY_EGRESS_REFERENCE_URLS: env["AVAILABILITY_EGRESS_REFERENCE_URLS"] ??
+      (env["NODE_ENV"] === "production" && env["SELFHOST_MODE"] !== "true"
+        ? "https://dns.google/,https://cloudflare-dns.com/"
+        : ""),
     RETENTION_CLEANUP_INTERVAL_MS: env["RETENTION_CLEANUP_INTERVAL_MS"],
     ANALYTICS_OPPORTUNITY_EVALUATION_INTERVAL_MS:
       env["ANALYTICS_OPPORTUNITY_EVALUATION_INTERVAL_MS"],
     WEBHOOK_DELIVERY_SCHEDULER_BATCH_SIZE: env["WEBHOOK_DELIVERY_SCHEDULER_BATCH_SIZE"],
     WEBHOOK_DELIVERY_TIMEOUT_MS: env["WEBHOOK_DELIVERY_TIMEOUT_MS"],
+    WEBHOOK_MONTHLY_ATOMIC_ADMISSION_ENABLED: env["WEBHOOK_MONTHLY_ATOMIC_ADMISSION_ENABLED"],
+    BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED: env["BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED"],
+    ALERT_MONTHLY_ATOMIC_ADMISSION_ENABLED: env["ALERT_MONTHLY_ATOMIC_ADMISSION_ENABLED"],
     GITHUB_APP_ID: readOptionalEnv(env["GITHUB_APP_ID"]),
     GITHUB_APP_PRIVATE_KEY: readOptionalEnv(env["GITHUB_APP_PRIVATE_KEY"]),
     INTEGRATION_SECRET_ENCRYPTION_KEY: readOptionalEnv(env["INTEGRATION_SECRET_ENCRYPTION_KEY"]),
@@ -315,6 +328,7 @@ export function parseWorkerEnv(env: Record<string, string | undefined>): WorkerE
     LIFECYCLE_WEBHOOK_TARGET_URL: readOptionalEnv(env["LIFECYCLE_WEBHOOK_TARGET_URL"]),
     LIFECYCLE_WEBHOOK_SECRET: readOptionalEnv(env["LIFECYCLE_WEBHOOK_SECRET"]),
     WORKER_HEALTH_PORT: env["WORKER_HEALTH_PORT"],
+    OBJECT_NAMESPACE_CLEANUP_ENABLED: env["OBJECT_NAMESPACE_CLEANUP_ENABLED"],
     WORKER_RUN_ONCE: env["WORKER_RUN_ONCE"],
     WORKER_START_PAUSED: env["WORKER_START_PAUSED"],
     ANALYTICS_HASH_SECRET: env["ANALYTICS_HASH_SECRET"],

@@ -36,6 +36,7 @@ export const PublicStatusDaySchema = z
     successful_checks: z.number().int().nonnegative(),
     failed_checks: z.number().int().nonnegative(),
     degraded_checks: z.number().int().nonnegative(),
+    maintenance_checks: z.number().int().positive().optional(),
     downtime_seconds: z.number().nonnegative()
   })
   .strict();
@@ -44,6 +45,8 @@ const checkView = z
     key: z.string().max(40),
     name: z.string().max(120),
     current_state: state,
+    maintenance_active: z.literal(true).optional(),
+    maintenance_verification_pending: z.literal(true).optional(),
     uptime_percentage: percentage,
     last_verified_at: verifiedAt,
     days: z.array(PublicStatusDaySchema).length(30)

@@ -226,6 +226,23 @@ describe("storage adapters", () => {
     expect(secondListCall.input.ContinuationToken).toBe("page2");
   });
 
+  it("reports partial S3 deletion errors even on a successful batch response", async () => {
+    sendMock
+      .mockResolvedValueOnce({ Contents: [{ Key: "bundles/project/incident" }], IsTruncated: false })
+      .mockResolvedValueOnce({ Errors: [{ Key: "bundles/project/incident", Code: "AccessDenied" }] });
+    const client = createS3ObjectStoreClient({
+      endpoint: "http://localstack:4566",
+      region: "us-east-1",
+      bucket: "debugbundle-raw-events",
+      accessKeyId: "test",
+      secretAccessKey: "test"
+    });
+
+    await expect(client.deleteObjectsByPrefix("bundles/project/")).rejects.toThrow(
+      "s3_batch_delete_incomplete"
+    );
+  });
+
   it("should skip delete when prefix listing is empty", async (): Promise<void> => {
     sendMock.mockResolvedValueOnce({ Contents: [], IsTruncated: false });
 

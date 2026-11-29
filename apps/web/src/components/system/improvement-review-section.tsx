@@ -1,6 +1,7 @@
+import { TableActionsHead, TableRowActions } from "./table-row-actions.js";
 import { useEffect, useState } from "react";
 import type { ReviewPlanDocument } from "../../../../../packages/smart-improvements/src/review-planning-contract.js";
-import { LightbulbIcon } from "lucide-react";
+import { EyeIcon, LightbulbIcon } from "lucide-react";
 import {
   reviewPolicy,
   type ReviewSettings,
@@ -214,7 +215,7 @@ function ImprovementReviewInventory({
                   <TableRow>
                     <TableHead>Project / UTC week</TableHead>
                     <TableHead>State</TableHead>
-                    <TableHead className="text-right">Review</TableHead>
+                    <TableActionsHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -229,11 +230,16 @@ function ImprovementReviewInventory({
                       <TableCell>
                         <Badge variant="outline">{labels[review.status]}</Badge>
                       </TableCell>
-                      <TableCell className="text-right">
-                        <Button size="sm" variant="outline" onClick={() => setSelected(review)}>
-                          View review
-                        </Button>
-                      </TableCell>
+                      <TableRowActions
+                        label={`Actions for review ${review.project_name}`}
+                        actions={[
+                          {
+                            label: "View review",
+                            icon: EyeIcon,
+                            onSelect: () => setSelected(review)
+                          }
+                        ]}
+                      />
                     </TableRow>
                   ))}
                 </TableBody>

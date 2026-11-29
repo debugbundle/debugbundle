@@ -5,6 +5,7 @@ export const MEMBER_MCP_TOOL_NAMES = [
   "list_project_member_invites",
   "invite_project_member",
   "cancel_project_member_invite",
+  "resend_project_member_invite",
   "update_project_member_role",
   "remove_project_member",
   "leave_project"
@@ -12,7 +13,8 @@ export const MEMBER_MCP_TOOL_NAMES = [
 
 function mapMcpError(error: unknown): never {
   if (error instanceof MemberApiError) {
-    throw new Error(`mcp_tool_error:${error.code}`);
+    const retry = error.retryAfterSeconds === undefined ? "" : `:retry_after_seconds=${error.retryAfterSeconds}`;
+    throw new Error(`mcp_tool_error:${error.code}${retry}`);
   }
 
   throw new Error("mcp_tool_error:unknown_error");
@@ -60,6 +62,18 @@ export function createMemberMcpTools(api: MemberApi): Record<(typeof MEMBER_MCP_
     async cancel_project_member_invite(input) {
       try {
         return await api.cancelInvite({
+          bearerToken: String(input["bearerToken"]),
+          projectId: String(input["projectId"]),
+          inviteId: String(input["inviteId"])
+        });
+      } catch (error) {
+        mapMcpError(error);
+      }
+    },
+
+    async resend_project_member_invite(input) {
+      try {
+        return await api.resendInvite({
           bearerToken: String(input["bearerToken"]),
           projectId: String(input["projectId"]),
           inviteId: String(input["inviteId"])

@@ -1,3 +1,5 @@
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
+import { projectPath } from "../lib/project-url.js";
 import { inventoryTitle } from "../lib/inventory-title.js";
 import { PendingButton } from "../components/system/pending-button.js";
 import { usePendingAction } from "../lib/use-pending-action.js";
@@ -10,24 +12,13 @@ import { ProjectAgentCredentialsCard } from "../components/system/project-agent-
 import { PlaintextTokenReveal } from "../components/system/plaintext-token-reveal.js";
 import { ProjectNameWithAccessIndicator } from "../components/system/project-name-with-access-indicator.js";
 import { ProjectResourceEmptyState } from "../components/system/project-resource-empty-state.js";
-import type { ProjectContext } from "../components/system/project-layout.js";
+import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
 import {
   SortableTableHead,
   toggleSort,
   type SortState
 } from "../components/system/sortable-table-head.js";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger
-} from "../components/ui/alert-dialog.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
@@ -195,7 +186,7 @@ export function ProjectsPage(): JSX.Element {
                       key={project.project_id}
                       className="cursor-pointer"
                       onClick={() => {
-                        void navigate(`/projects/${project.project_id}`);
+                        void navigate(projectPath(project));
                       }}
                     >
                       <TableCell className="font-medium">
@@ -285,8 +276,7 @@ export function ProjectTokensPage(): JSX.Element {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div />
+      <ProjectTabActions>
         {canManageProjectTokens ? (
           <Dialog
             open={isCreateOpen}
@@ -343,7 +333,7 @@ export function ProjectTokensPage(): JSX.Element {
             </DialogFormContent>
           </Dialog>
         ) : null}
-      </div>
+      </ProjectTabActions>
 
       {createdToken?.plaintext === undefined ? null : (
         <PlaintextTokenReveal value={createdToken.plaintext} />
@@ -385,9 +375,7 @@ export function ProjectTokensPage(): JSX.Element {
                   <TableHead>Label</TableHead>
                   <TableHead>Created</TableHead>
                   <TableHead>Last used</TableHead>
-                  {canManageProjectTokens ? (
-                    <TableHead className="text-right">Action</TableHead>
-                  ) : null}
+                  {canManageProjectTokens ? <TableActionsHead /> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -404,33 +392,23 @@ export function ProjectTokensPage(): JSX.Element {
                       {token.last_used_at === null ? "Never" : formatDate(token.last_used_at)}
                     </TableCell>
                     {canManageProjectTokens ? (
-                      <TableCell className="text-right">
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button type="button" variant="outline" size="sm">
-                              <Trash2Icon data-icon="inline-start" />
-                              Revoke
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Revoke project token</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                This will stop SDK ingestion for any deployment still using the
-                                token.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Cancel</AlertDialogCancel>
-                              <AlertDialogAction
-                                onClick={() => void handleRevokeToken(token.token_id)}
-                              >
-                                Revoke token
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      </TableCell>
+                      <TableRowActions
+                        label={`Actions for token ${token.label}`}
+                        actions={[
+                          {
+                            label: "Revoke",
+                            icon: Trash2Icon,
+                            destructive: true,
+                            confirm: {
+                              title: "Revoke project token",
+                              description:
+                                "This will stop SDK ingestion for any deployment still using the token.",
+                              label: "Revoke token"
+                            },
+                            onSelect: () => void handleRevokeToken(token.token_id)
+                          }
+                        ]}
+                      />
                     ) : null}
                   </TableRow>
                 ))}

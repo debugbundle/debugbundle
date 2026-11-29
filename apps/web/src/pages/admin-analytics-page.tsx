@@ -1,7 +1,5 @@
-import { OperatorEmailGate } from "../components/system/operator-email-gate.js";
 import { ActivityIcon, GaugeIcon, HeartPulseIcon, PackageIcon, UsersIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
 
 import { PageHeader } from "../components/system/page-header.js";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
@@ -17,14 +15,12 @@ import {
 import { Notice } from "../components/ui/notice.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import {
-  ApiRequestError,
-  getAdminAnalyticsAccessStatus,
   getAdminMalformedRejectionBreakdown,
   getAdminAnalyticsSummary,
   type AdminMalformedRejectionBreakdown,
   type AdminAnalyticsSummary
 } from "../lib/api.js";
-import { useSession } from "../lib/session.js";
+import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 
 type AdminAnalyticsState =
   | { status: "loading" }
@@ -33,8 +29,6 @@ type AdminAnalyticsState =
       summary: AdminAnalyticsSummary;
       malformedBreakdown: AdminMalformedRejectionBreakdown | null;
     }
-  | { status: "email_auth_required" }
-  | { status: "redirecting" }
   | { status: "error" };
 
 const INTEGER_FORMAT = new Intl.NumberFormat();
@@ -60,10 +54,9 @@ interface StatCardEntry {
 }
 
 export function AdminAnalyticsPage(): JSX.Element {
-  const navigate = useNavigate();
-  const { session, setSession } = useSession();
   const [state, setState] = useState<AdminAnalyticsState>({ status: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
+  const showLoading = useDelayedVisibility(state.status === "loading");
 
   useEffect(() => {
     let cancelled = false;
@@ -77,100 +70,40 @@ export function AdminAnalyticsPage(): JSX.Element {
         if (!cancelled) {
           setState({ status: "ready", summary, malformedBreakdown });
         }
-      } catch (error) {
-        if (cancelled) {
-          return;
-        }
-
-        if (error instanceof ApiRequestError && error.status === 404) {
-          try {
-            const accessStatus = await getAdminAnalyticsAccessStatus();
-            if (cancelled) {
-              return;
-            }
-
-            setState(
-              accessStatus.status === "email_auth_required"
-                ? { status: "email_auth_required" }
-                : { status: "error" }
-            );
-          } catch (accessError) {
-            if (cancelled) {
-              return;
-            }
-
-            if (accessError instanceof ApiRequestError && accessError.status === 404) {
-              setState({ status: "redirecting" });
-              void navigate("/", { replace: true });
-              return;
-            }
-
-            setState({ status: "error" });
-          }
-
-          return;
-        }
-
-        setState({ status: "error" });
+      } catch {
+        if (!cancelled) setState({ status: "error" });
       }
     })();
-
     return () => {
       cancelled = true;
     };
-  }, [navigate, reloadToken]);
-
-  if (state.status === "redirecting") {
-    return <AdminAnalyticsSkeleton />;
-  }
-
-  if (state.status === "email_auth_required") {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          description="Aggregate internal analytics for product health, adoption, and operator-facing trends."
-          actions={
-            <>
-              <Badge variant="outline">Email auth required</Badge>
-              <Button className="ml-auto" variant="outline" asChild>
-                <Link to="/programmes">Programmes &amp; offers</Link>
-              </Button>
-            </>
-          }
-        />
-
-        <OperatorEmailGate
-          email={session?.email ?? ""}
-          onVerified={(nextSession) => {
-            setSession(nextSession);
-            setState({ status: "loading" });
-            setReloadToken((current) => current + 1);
-          }}
-        />
-      </div>
-    );
-  }
+  }, [reloadToken]);
 
   if (state.status === "error") {
     return (
       <div className="space-y-6">
-        <PageHeader
-          description="Aggregate internal analytics for product health, adoption, and operator-facing trends."
-          actions={
-            <Button className="ml-auto" variant="outline" asChild>
-              <Link to="/programmes">Programmes &amp; offers</Link>
-            </Button>
-          }
-        />
+        <PageHeader description="Aggregate internal analytics for product health, adoption, and operator-facing trends." />
         <Notice tone="warning" title="Analytics unavailable">
-          The admin analytics summary could not be loaded right now.
+          <Button
+            variant="outline"
+            onClick={() => {
+              setState({ status: "loading" });
+              setReloadToken((value) => value + 1);
+            }}
+          >
+            Retry
+          </Button>
         </Notice>
       </div>
     );
   }
 
   if (state.status === "loading") {
-    return <AdminAnalyticsSkeleton />;
+    return (
+      <div className="min-h-44" aria-busy="true">
+        {showLoading && <AdminAnalyticsSkeleton />}
+      </div>
+    );
   }
 
   const { malformedBreakdown, summary } = state;
@@ -326,9 +259,6 @@ export function AdminAnalyticsPage(): JSX.Element {
             <Badge variant="secondary">
               Generated {DATE_TIME_FORMAT.format(new Date(summary.generated_at))}
             </Badge>
-            <Button className="ml-auto" variant="outline" asChild>
-              <Link to="/programmes">Programmes &amp; offers</Link>
-            </Button>
           </>
         }
       />

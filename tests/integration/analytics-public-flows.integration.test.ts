@@ -1,7 +1,9 @@
 import { createPostgresRetentionStore } from "../../packages/storage/src/retention-store.js";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createPostgresAnalyticsFlowStore } from "../../packages/storage/src/analytics-flow-store.js";
+import { createAnalyticsFlowAdmission } from "../../packages/storage/src/analytics-flow-admission.js";
+import { createPostgresAnalyticsUsageStore } from "../../packages/storage/src/analytics-usage-store.js";
 import {
   bootstrapStorageAndCreateBucket,
   createIntegrationPool,
@@ -65,6 +67,38 @@ runIntegration("public customer flows", () => {
   afterAll(async () => {
     await pool.end();
     s3.destroy();
+  });
+
+  it("commits public-flow usage with the accepted mutation and rolls back invalid work", async () => {
+    const db = createQueryable(pool);
+    const run = createAnalyticsFlowAdmission(db);
+    const usage = createPostgresAnalyticsUsageStore(db);
+    const context = secret();
+    const actual = new Date();
+    const period = new Date(Date.UTC(actual.getUTCFullYear(), actual.getUTCMonth(), 1)).toISOString();
+    const counts = { organization_id: organization, period_starts_at: period };
+    const claims = [
+      { claim_key: `event:flow:${context}`, metric: "analytics_events" as const },
+      { claim_key: `session:flow:${context}`, metric: "analytics_sessions" as const }
+    ];
+    const start = {
+      project_id: project, flow_key: "onboarding", context,
+      step_key: "visit", origin: source, now: actual.toISOString()
+    };
+    await expect(run(organization, claims, (flow) => flow.start({ ...start, origin: auth })))
+      .rejects.toThrow();
+    expect(await usage.getAnalyticsUsageForOrganization(counts)).toMatchObject({
+      monthly_analytics_events: 0, monthly_analytics_sessions: 0
+    });
+    await run(organization, claims, (flow) => flow.start(start));
+    await run(organization, claims, (flow) => flow.start(start));
+    expect(await usage.getAnalyticsUsageForOrganization(counts)).toMatchObject({
+      monthly_analytics_events: 1, monthly_analytics_sessions: 1
+    });
+    await store.withdraw(start);
+    await pool.query("DELETE FROM analytics_flow_runs WHERE context_hash=$1", [
+      createHash("sha256").update(context).digest("hex")
+    ]);
   });
 
   it("measures site/auth/login/app with retries, unlinked coverage and project isolation", async () => {

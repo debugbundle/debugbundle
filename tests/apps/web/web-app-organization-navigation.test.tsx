@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import { render, screen } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+import { resolveDocumentationUrl } from "../../../apps/web/src/lib/external-links.js";
 import { describe, afterEach, expect, it, vi } from "vitest";
 import { App } from "../../../apps/web/src/app.tsx";
 import { resetBrowserSessionClientState } from "../../../apps/web/src/lib/api.ts";
@@ -100,6 +102,36 @@ describe("organization navigation", () => {
 
     await screen.findByRole("heading", { name: /projects/i, level: 1 });
     expect(screen.queryByRole("link", { name: /^organization$/i })).not.toBeInTheDocument();
+  });
+
+  it("shows Documentation in the sidebar and keeps Billing in the account menu", async () => {
+    const session = createSession();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/v1/auth/session")) return jsonResponse(200, { session });
+        if (url.endsWith("/v1/projects")) return jsonResponse(200, { projects: [] });
+        return jsonResponse(404, { error: "not_found" });
+      })
+    );
+
+    const user = userEvent.setup();
+    render(<App initialEntries={["/projects"]} />);
+    const docs = await screen.findByRole("link", { name: "Documentation" });
+    expect(docs).toHaveAttribute("href", resolveDocumentationUrl());
+    expect(docs).toHaveAttribute("target", "_blank");
+    const group = docs.closest('[data-sidebar="group"]');
+    expect(group).toHaveClass("w-full");
+    expect(group?.querySelector('[data-sidebar="separator"]')).toHaveClass("w-36");
+    expect(docs).toHaveClass("w-full");
+    expect(screen.getByRole("link", { name: "Access tokens" })).toHaveClass("w-full");
+    expect(screen.queryByText("Management", { exact: true })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Billing" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: new RegExp(session.email, "i") }));
+    expect(await screen.findByRole("menuitem", { name: "Billing" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Documentation" })).toBeNull();
   });
 
   it("keeps the organization entry hidden outside the Team tier as well", async () => {

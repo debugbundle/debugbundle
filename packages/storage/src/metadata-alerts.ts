@@ -50,6 +50,7 @@ export function createMetadataAlerts(
         project_id: string;
         created_by_user_id: string;
         service_id: string | null;
+        environments?: string[];
         channel: AlertRuleRecord["channel"];
         condition_type: AlertRuleRecord["condition_type"];
         severity_min: AlertRuleRecord["severity_min"];
@@ -66,6 +67,7 @@ export function createMetadataAlerts(
             project_id,
             created_by_user_id,
             service_id,
+            environments,
             channel,
             condition_type,
             severity_min,
@@ -115,6 +117,7 @@ export function createMetadataAlerts(
         project_id: string;
         created_by_user_id: string;
         service_id: string | null;
+        environments?: string[];
         channel: AlertRuleRecord["channel"];
         condition_type: AlertRuleRecord["condition_type"];
         severity_min: AlertRuleRecord["severity_min"];
@@ -142,15 +145,17 @@ export function createMetadataAlerts(
             webhook_payload_version,
             is_enabled,
             created_at,
-            updated_at
+            updated_at,
+            environments
           )
-          SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10::jsonb, $11, $13, $12, now(), now()
+          SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10::jsonb, $11, $13, $12, now(), now(), $14::text[]
           FROM management_scope WHERE ${ruleActorAllowedSql("$2::uuid", "$3::uuid", "$3::uuid")}
           RETURNING
             id AS alert_id,
             project_id,
             created_by_user_id,
             service_id,
+            environments,
             channel,
             condition_type,
             severity_min,
@@ -176,7 +181,8 @@ export function createMetadataAlerts(
             ? (input.signing_secret ?? `dbundle_asec_${randomBytes(32).toString("base64url")}`)
             : null,
           input.is_enabled,
-          input.channel === "webhook" && input.signing_secret !== undefined ? 1 : 0
+          input.channel === "webhook" && input.signing_secret !== undefined ? 1 : 0,
+          input.environments ?? []
         ]
       );
 
@@ -203,6 +209,7 @@ export function createMetadataAlerts(
         project_id: string;
         created_by_user_id: string;
         service_id: string | null;
+        environments?: string[];
         channel: AlertRuleRecord["channel"];
         condition_type: AlertRuleRecord["condition_type"];
         severity_min: AlertRuleRecord["severity_min"];
@@ -218,6 +225,7 @@ export function createMetadataAlerts(
           UPDATE alert_rules ar
           SET
             service_id = CASE WHEN $3::boolean THEN $4::uuid ELSE ar.service_id END,
+            environments = COALESCE($21::text[], ar.environments),
             scope_origin_ids=CASE WHEN $20::boolean THEN debugbundle_project_origins(p.id) ELSE ar.scope_origin_ids END,
             channel = COALESCE($5, ar.channel),
             condition_type = COALESCE($6, ar.condition_type),
@@ -254,6 +262,7 @@ export function createMetadataAlerts(
             ar.project_id,
             ar.created_by_user_id,
             ar.service_id,
+            ar.environments,
             ar.channel,
             ar.condition_type,
             ar.severity_min,
@@ -284,7 +293,8 @@ export function createMetadataAlerts(
           input.actor_user_id ?? null,
           input.signing_secret ?? null,
           `dbundle_asec_${randomBytes(32).toString("base64url")}`,
-          input.project_scope === "current_project"
+          input.project_scope === "current_project",
+          input.environments ?? null
         ]
       );
 

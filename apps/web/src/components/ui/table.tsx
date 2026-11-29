@@ -8,7 +8,7 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto rounded-lg border bg-card"
+      className="relative w-full min-w-0 max-w-full overflow-x-auto rounded-lg border bg-card"
     >
       <table
         data-slot="table"

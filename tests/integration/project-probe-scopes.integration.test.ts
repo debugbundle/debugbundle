@@ -3,7 +3,10 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { bootstrapStorageSchema } from "../../packages/storage/src/migrations.js";
 import { migrateStorageSchema } from "../../packages/storage/src/schema-migrations.js";
 import { createProjectMergeStore } from "../../packages/storage/src/project-merge-store.js";
+import { createPostgresBillingStore } from "../../packages/storage/src/billing-store.js";
 import { createMetadataProbes } from "../../packages/storage/src/metadata-probes.js";
+import { ProjectProbeAllowanceError } from "../../packages/storage/src/project-probe-errors.js";
+import { getTierCapabilities } from "../../packages/shared-types/src/tier-capabilities.js";
 import { createServiceDefinitionStore } from "../../packages/storage/src/service-definition-store.js";
 import { deriveProbeTriggerTokenKey } from "../../packages/auth/src/index.js";
 import { seedExternalProjectCollaborator } from "../helpers/shared-project-collaborator.js";
@@ -113,6 +116,83 @@ runIntegration("probe activation origin and SDK signing scopes", () => {
       .update(decoded(token).payload)
       .digest("base64url");
   }
+
+  it("admits exactly the last monthly activation across two projects of the same account", async () => {
+    const f = await fixture();
+    const capabilities = getTierCapabilities("team");
+    const limit = capabilities.monthly_remote_activations * capabilities.included_capacity_units;
+    await pool.query(
+      `INSERT INTO probe_activations(id,project_id,created_by_member_id,label_pattern,service,environment,
+        trigger_token_hash,trigger_expires_at,expires_at,deactivated_at)
+       SELECT gen_random_uuid(),$1,$2,'prior.*','*','production',gen_random_uuid()::text,now(),now(),now()
+       FROM generate_series(1,$3::int)`,
+      [f.target, f.userId, limit - 1]
+    );
+    const results = await Promise.allSettled([
+      probes.createProbeActivationForProjectInOrganization({
+        ...f.activate(f.target, "*"),
+        enforce_monthly_allowance: true
+      }),
+      probes.createProbeActivationForProjectInOrganization({
+        ...f.activate(f.source, "*"),
+        enforce_monthly_allowance: true
+      })
+    ]);
+    const winner = results.find((result) => result.status === "fulfilled");
+    const rejected = results.find((result) => result.status === "rejected");
+    expect(winner?.value).toMatchObject({ monthly_allowance: { used: limit - 1, limit } });
+    expect(rejected?.reason).toBeInstanceOf(ProjectProbeAllowanceError);
+    expect(rejected?.reason).toMatchObject({ allowance: { used: limit, limit } });
+  });
+
+  it("keeps charging the authoritative paid window through delayed renewal and project deletion", async () => {
+    const f = await fixture();
+    const capabilities = getTierCapabilities("team");
+    const limit = capabilities.monthly_remote_activations * capabilities.included_capacity_units;
+    const now = new Date();
+    const startsAt = new Date(now.getTime() - 32 * 86_400_000).toISOString();
+    const endsAt = new Date(now.getTime() - 86_400_000).toISOString();
+    await pool.query(
+      `UPDATE organizations SET billing_period_starts_at=$2, billing_period_ends_at=$3,
+        billing_interval='month' WHERE id=$1`,
+      [f.organizationId, startsAt, endsAt]
+    );
+    await pool.query(
+      `INSERT INTO probe_activations(id,project_id,created_by_member_id,label_pattern,service,environment,
+        trigger_token_hash,trigger_expires_at,expires_at,deactivated_at,created_at)
+       SELECT gen_random_uuid(),$1,$2,'prior.*','*','production',gen_random_uuid()::text,now(),now(),now(),$4
+       FROM generate_series(1,$3::int)`,
+      [f.target, f.userId, limit - 1, startsAt]
+    );
+    const admitted = await probes.createProbeActivationForProjectInOrganization({
+      ...f.activate(f.source, "*"),
+      enforce_monthly_allowance: true
+    });
+    expect(admitted?.monthly_allowance).toMatchObject({ used: limit - 1, limit });
+    const probeUsage = async () => {
+      const summary = await createPostgresBillingStore(db).getBillingSummaryForOrganization({
+        organization_id: f.organizationId,
+        now: now.toISOString()
+      });
+      return summary?.allowances.monthly_remote_activations;
+    };
+    expect(await probeUsage()).toEqual({ used: limit, limit });
+    await pool.query("DELETE FROM projects WHERE id=$1", [f.source]);
+    expect(await probeUsage()).toEqual({ used: limit, limit });
+    await expect(
+      probes.createProbeActivationForProjectInOrganization({
+        ...f.activate(f.target, "*"),
+        enforce_monthly_allowance: true
+      })
+    ).rejects.toMatchObject({ allowance: { used: limit, limit } });
+
+    await pool.query(
+      `UPDATE organizations SET billing_period_starts_at=$2, billing_period_ends_at=$3 WHERE id=$1`,
+      [f.organizationId, endsAt, new Date(now.getTime() + 30 * 86_400_000).toISOString()]
+    );
+    expect(await probeUsage()).toEqual({ used: 0, limit });
+  });
+
   it("merges immediately while isolating old wildcard signatures from broader credentials", async () => {
     const f = await fixture();
     const old = await probes.createProbeActivationForProjectInOrganization(

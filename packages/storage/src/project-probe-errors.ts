@@ -14,3 +14,17 @@ export class ProjectProbeError extends Error {
     this.name = "ProjectProbeError";
   }
 }
+
+export interface ProbeMonthlyAllowance {
+  used: number;
+  limit: number;
+  starts_at: string;
+  ends_at: string;
+}
+
+export class ProjectProbeAllowanceError extends Error {
+  constructor(public readonly allowance: ProbeMonthlyAllowance) {
+    super("monthly_quota_exceeded");
+    this.name = "ProjectProbeAllowanceError";
+  }
+}

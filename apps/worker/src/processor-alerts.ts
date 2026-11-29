@@ -1,3 +1,4 @@
+import type { AlertMonthlyAllowance } from "../../../packages/storage/src/alert-delivery-admission.js";
 import { createHash } from "node:crypto";
 import { filterNotificationDigest } from "../../../packages/storage/src/notification-legacy-delivery.js";
 import { resolveAlertNoisePolicy } from "../../../packages/shared-types/src/alert-notification-policy.js";
@@ -70,26 +71,56 @@ export async function processNextEvaluateAlertsJob(
 
   const alerts = await dependencies.alertStore.listMatchingAlerts(matchingAlertInput);
 
-  let remainingAlertDeliveries: number | null = null;
-  let alertAllowanceUsed: number | null = null;
-  let alertAllowanceLimit: number | null = null;
-  let alertUsageWindowStartsAt: string | null = null;
-  let alertUsageWindowEndsAt: string | null = null;
+  const atomicAdmission = dependencies.atomicMonthlyAlertAdmission === true;
+  const atomicOptions = atomicAdmission ? { enforce_monthly_allowance: true } : {};
+  let legacyAllowance: AlertMonthlyAllowance | undefined;
   const notificationKey = job.notification_key ?? job.dedupe_key;
-  if (dependencies.billingStore !== undefined) {
-    const billingSummary = await dependencies.billingStore.getBillingSummaryForProject({
+  if (!atomicAdmission && dependencies.billingStore !== undefined) {
+    const summary = await dependencies.billingStore.getBillingSummaryForProject({
       project_id: job.project_id,
       now: new Date().toISOString()
     });
-    const allowance = billingSummary?.allowances.monthly_alert_deliveries;
-    if (billingSummary !== null && allowance !== undefined) {
-      remainingAlertDeliveries = Math.max(0, allowance.limit - allowance.used);
-      alertAllowanceUsed = allowance.used;
-      alertAllowanceLimit = allowance.limit;
-      alertUsageWindowStartsAt = billingSummary.usage_window.starts_at;
-      alertUsageWindowEndsAt = billingSummary.usage_window.ends_at;
+    const allowance = summary?.allowances.monthly_alert_deliveries;
+    if (summary != null && allowance !== undefined) {
+      legacyAllowance = { ...summary.usage_window, ...allowance };
     }
   }
+
+  function mayStartDelivery(): boolean {
+    return legacyAllowance === undefined || legacyAllowance.used < legacyAllowance.limit;
+  }
+
+  const recordAllowanceProgress = async (input: {
+    allowance?: AlertMonthlyAllowance | undefined;
+    created: boolean;
+    blocked: boolean;
+  }): Promise<void> => {
+    const allowance = input.allowance ?? legacyAllowance;
+    if (allowance === undefined) return;
+    const { used, limit, starts_at, ends_at } = allowance;
+    if (input.created && input.allowance === undefined && legacyAllowance !== undefined) {
+      legacyAllowance.used += 1;
+    }
+    const store = dependencies.operationalEmailDeliveryStore;
+    if (store === undefined) return;
+    const notification = {
+      store,
+      project_id: job.project_id,
+      meter: "monthly_alert_deliveries" as const,
+      limit,
+      usage_window_starts_at: starts_at,
+      usage_window_ends_at: ends_at
+    };
+    if (input.created) {
+      await queueAllowanceThresholdNotifications({
+        ...notification,
+        previous_used: used,
+        next_used: used + 1
+      });
+    } else if (input.blocked && used >= limit) {
+      await queueAllowanceLimitReachedNotification({ ...notification, used });
+    }
+  };
 
   let providerFailure: AlertDeliveryError | null = null;
   for (const alert of alerts) {
@@ -140,42 +171,14 @@ export async function processNextEvaluateAlertsJob(
           schedule: policy.daily,
           notification_key: noisePolicy.notification_key,
           cooldown_seconds: noisePolicy.cooldown_seconds,
-          allow_new_delivery: remainingAlertDeliveries === null || remainingAlertDeliveries > 0
+          allow_new_delivery: mayStartDelivery(),
+          ...atomicOptions
         });
-        if (queued.created_delivery && remainingAlertDeliveries !== null) {
-          const previousUsed = alertAllowanceUsed ?? 0;
-          remainingAlertDeliveries -= 1;
-          alertAllowanceUsed = previousUsed + 1;
-          if (
-            dependencies.operationalEmailDeliveryStore !== undefined &&
-            alertAllowanceLimit !== null
-          ) {
-            await queueAllowanceThresholdNotifications({
-              store: dependencies.operationalEmailDeliveryStore,
-              project_id: job.project_id,
-              meter: "monthly_alert_deliveries",
-              previous_used: previousUsed,
-              next_used: alertAllowanceUsed,
-              limit: alertAllowanceLimit,
-              usage_window_starts_at: alertUsageWindowStartsAt,
-              usage_window_ends_at: alertUsageWindowEndsAt
-            });
-          }
-        } else if (
-          queued.allowance_exhausted === true &&
-          dependencies.operationalEmailDeliveryStore !== undefined &&
-          alertAllowanceLimit !== null
-        ) {
-          await queueAllowanceLimitReachedNotification({
-            store: dependencies.operationalEmailDeliveryStore,
-            project_id: job.project_id,
-            meter: "monthly_alert_deliveries",
-            used: alertAllowanceUsed ?? alertAllowanceLimit,
-            limit: alertAllowanceLimit,
-            usage_window_starts_at: alertUsageWindowStartsAt,
-            usage_window_ends_at: alertUsageWindowEndsAt
-          });
-        }
+        await recordAllowanceProgress({
+          allowance: queued.monthly_allowance,
+          created: queued.created_delivery,
+          blocked: queued.allowance_exhausted === true
+        });
       }
       continue;
     }
@@ -216,46 +219,15 @@ export async function processNextEvaluateAlertsJob(
         recipient,
         payload,
         aggregation_window_seconds: noisePolicy.aggregation_window_seconds,
-        allow_new_digest: remainingAlertDeliveries === null || remainingAlertDeliveries > 0
+        allow_new_digest: mayStartDelivery(),
+        ...atomicOptions
       });
 
-      if (queued.created && queued.created_digest && remainingAlertDeliveries !== null) {
-        const previousUsed = alertAllowanceUsed ?? 0;
-        remainingAlertDeliveries -= 1;
-        alertAllowanceUsed = previousUsed + 1;
-        if (
-          dependencies.operationalEmailDeliveryStore !== undefined &&
-          alertAllowanceLimit !== null
-        ) {
-          await queueAllowanceThresholdNotifications({
-            store: dependencies.operationalEmailDeliveryStore,
-            project_id: job.project_id,
-            meter: "monthly_alert_deliveries",
-            previous_used: previousUsed,
-            next_used: alertAllowanceUsed,
-            limit: alertAllowanceLimit,
-            usage_window_starts_at: alertUsageWindowStartsAt,
-            usage_window_ends_at: alertUsageWindowEndsAt
-          });
-        }
-      } else if (
-        queued.created === false &&
-        queued.digest_id === null &&
-        dependencies.operationalEmailDeliveryStore !== undefined &&
-        alertAllowanceLimit !== null &&
-        remainingAlertDeliveries !== null &&
-        remainingAlertDeliveries <= 0
-      ) {
-        await queueAllowanceLimitReachedNotification({
-          store: dependencies.operationalEmailDeliveryStore,
-          project_id: job.project_id,
-          meter: "monthly_alert_deliveries",
-          used: alertAllowanceUsed ?? alertAllowanceLimit,
-          limit: alertAllowanceLimit,
-          usage_window_starts_at: alertUsageWindowStartsAt,
-          usage_window_ends_at: alertUsageWindowEndsAt
-        });
-      }
+      await recordAllowanceProgress({
+        allowance: queued.monthly_allowance,
+        created: queued.created && queued.created_digest,
+        blocked: !queued.created && queued.digest_id === null
+      });
       continue;
     }
 
@@ -267,7 +239,8 @@ export async function processNextEvaluateAlertsJob(
       condition_type: job.condition_type,
       dedupe_key: job.dedupe_key,
       notification_key: noisePolicy.notification_key,
-      allow_new_delivery: remainingAlertDeliveries === null || remainingAlertDeliveries > 0,
+      allow_new_delivery: mayStartDelivery(),
+      ...atomicOptions,
       cooldown_seconds: noisePolicy.cooldown_seconds,
       channel: alert.channel,
       ...(coalescingKey === undefined
@@ -280,22 +253,11 @@ export async function processNextEvaluateAlertsJob(
     });
 
     if (intent.delivery_id === null) {
-      if (
-        remainingAlertDeliveries !== null &&
-        remainingAlertDeliveries <= 0 &&
-        dependencies.operationalEmailDeliveryStore !== undefined &&
-        alertAllowanceLimit !== null
-      ) {
-        await queueAllowanceLimitReachedNotification({
-          store: dependencies.operationalEmailDeliveryStore,
-          project_id: job.project_id,
-          meter: "monthly_alert_deliveries",
-          used: alertAllowanceUsed ?? alertAllowanceLimit,
-          limit: alertAllowanceLimit,
-          usage_window_starts_at: alertUsageWindowStartsAt,
-          usage_window_ends_at: alertUsageWindowEndsAt
-        });
-      }
+      await recordAllowanceProgress({
+        allowance: intent.monthly_allowance,
+        created: false,
+        blocked: true
+      });
       continue;
     }
 
@@ -310,26 +272,11 @@ export async function processNextEvaluateAlertsJob(
         }
       });
 
-    if (intent.created && remainingAlertDeliveries !== null) {
-      const previousUsed = alertAllowanceUsed ?? 0;
-      remainingAlertDeliveries -= 1;
-      alertAllowanceUsed = previousUsed + 1;
-      if (
-        dependencies.operationalEmailDeliveryStore !== undefined &&
-        alertAllowanceLimit !== null
-      ) {
-        await queueAllowanceThresholdNotifications({
-          store: dependencies.operationalEmailDeliveryStore,
-          project_id: job.project_id,
-          meter: "monthly_alert_deliveries",
-          previous_used: previousUsed,
-          next_used: alertAllowanceUsed,
-          limit: alertAllowanceLimit,
-          usage_window_starts_at: alertUsageWindowStartsAt,
-          usage_window_ends_at: alertUsageWindowEndsAt
-        });
-      }
-    }
+    await recordAllowanceProgress({
+      allowance: intent.monthly_allowance,
+      created: intent.created,
+      blocked: false
+    });
 
     const delivery = {
       delivery_id: intent.delivery_id,
@@ -350,7 +297,12 @@ export async function processNextEvaluateAlertsJob(
         incident_id: job.incident_id,
         occurred_at: job.occurred_at
       });
-      if (currentPolicy?.mode === "off") {
+      const matchesCurrentEnvironment = await dependencies.alertStore.canDispatchDirectAlert?.({
+        alert_id: alert.alert_id,
+        project_id: job.project_id,
+        environment: job.environment
+      });
+      if (currentPolicy?.mode === "off" || matchesCurrentEnvironment === false) {
         await dependencies.alertStore.markAlertDeliveryResult({
           delivery_id: intent.delivery_id,
           delivered: false,

@@ -1,5 +1,7 @@
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
-import { ChevronDownIcon, ChevronRightIcon, FunnelIcon } from "lucide-react";
+import { FunnelIcon, ListTreeIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
@@ -88,7 +90,11 @@ export function ProjectAnalyticsFunnelsPage(): JSX.Element {
         onRefresh={() => setAttempt((current) => current + 1)}
       />
 
-      {isLoading && response === null ? <Skeleton className="h-64 w-full" /> : null}
+      {isLoading && response === null ? (
+        <PendingContent className="min-h-64">
+          <Skeleton className="h-64 w-full" />
+        </PendingContent>
+      ) : null}
 
       {hasError ? (
         <Notice title="Could not load funnel analytics" tone="destructive">
@@ -146,14 +152,12 @@ function FunnelSummaryTable({
     <Table aria-label="Funnel metrics">
       <TableHeader>
         <TableRow>
-          <TableHead className="w-10">
-            <span className="sr-only">Steps</span>
-          </TableHead>
           <TableHead>Funnel</TableHead>
           <TableHead className="text-right">Entered</TableHead>
           <TableHead className="text-right">Completed</TableHead>
           <TableHead className="text-right">Dropoffs</TableHead>
           <TableHead className="text-right">Conversion rate</TableHead>
+          <TableActionsHead />
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -161,19 +165,6 @@ function FunnelSummaryTable({
           const isSelected = selectedFunnelKey === funnel.funnel_key;
           return (
             <TableRow key={funnel.funnel_key} data-state={isSelected ? "selected" : undefined}>
-              <TableCell>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`${isSelected ? "Hide" : "View"} steps for ${funnel.funnel_key}`}
-                  aria-expanded={isSelected}
-                  aria-controls="analytics-funnel-step-analysis"
-                  onClick={() => onSelect(funnel.funnel_key)}
-                >
-                  {isSelected ? <ChevronDownIcon /> : <ChevronRightIcon />}
-                </Button>
-              </TableCell>
               <TableCell className="font-medium">{funnel.funnel_key}</TableCell>
               <MetricCell value={funnel.sessions_entered} />
               <MetricCell value={funnel.sessions_completed} />
@@ -181,6 +172,16 @@ function FunnelSummaryTable({
               <TableCell className="text-right tabular-nums">
                 {PERCENT_FORMAT.format(funnel.conversion_rate)}
               </TableCell>
+              <TableRowActions
+                label={`Actions for funnel ${funnel.funnel_key}`}
+                actions={[
+                  {
+                    label: isSelected ? "Hide steps" : "View steps",
+                    icon: ListTreeIcon,
+                    onSelect: () => onSelect(funnel.funnel_key)
+                  }
+                ]}
+              />
             </TableRow>
           );
         })}

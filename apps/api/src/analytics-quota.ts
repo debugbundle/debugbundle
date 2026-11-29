@@ -5,6 +5,7 @@ import type {
   BillingSummaryRecord
 } from "../../../packages/storage/src/index.js";
 import type { ApiDependencies } from "./api-types.js";
+import type { AnalyticsIngestionAdmissionScope } from "../../../packages/storage/src/analytics-ingestion-admission.js";
 
 export type AnalyticsQuotaMetric =
   | "monthly_analytics_events"
@@ -114,31 +115,41 @@ async function claimAnalyticsUsage(input: {
   analytics_journey_samples: number;
   analytics_bundle_generations: number;
   claims?: AnalyticsAllowanceIdempotencyClaim[];
+  durable_ingestion?: boolean;
 }): Promise<AnalyticsQuotaClaim> {
-  const billingSummary = await readBillingSummary({
+  const analyticsUsage = input.dependencies.analyticsUsage;
+  if (analyticsUsage === undefined || isSelfHostMode()) return { allowed: true };
+  const metered = input.durable_ingestion && input.claims !== undefined
+    ? await analyticsUsage.claimCurrentAnalyticsUsage?.({
+        organization_id: input.organization_id,
+        claims: input.claims,
+        hold_for_ingestion: true
+      })
+    : undefined;
+  const billingSummary = metered === undefined ? await readBillingSummary({
     dependencies: input.dependencies,
     organization_id: input.organization_id,
     now: input.now
-  });
-  const analyticsUsage = input.dependencies.analyticsUsage;
-  if (billingSummary === null || analyticsUsage === undefined) {
-    return { allowed: true };
-  }
+  }) : null;
+  const window = metered?.window ?? billingSummary?.usage_window;
+  if (window === undefined) return { allowed: true };
 
   const release: AnalyticsAllowanceReleaseInput = {
     organization_id: input.organization_id,
-    period_starts_at: billingSummary.usage_window.starts_at,
+    period_starts_at: window.starts_at,
     analytics_events: input.analytics_events,
     analytics_sessions: input.analytics_sessions,
     analytics_journey_samples: input.analytics_journey_samples,
-    analytics_bundle_generations: input.analytics_bundle_generations
+    analytics_bundle_generations: input.analytics_bundle_generations,
+    ...(input.durable_ingestion ? { only_held_ingestion: true } : {})
   };
-  const claim = await analyticsUsage.claimAnalyticsUsageForOrganization({
+  const claim = metered?.claim ?? await analyticsUsage.claimAnalyticsUsageForOrganization({
     ...release,
     ...(input.claims === undefined ? {} : { claims: input.claims }),
+    ...(input.durable_ingestion ? { hold_for_ingestion: true } : {}),
     limits: buildAnalyticsLimits({
       organization_plan: input.organization_plan,
-      billingSummary
+      billingSummary: billingSummary!
     })
   });
   if (claim.allowed) {
@@ -169,8 +180,8 @@ async function claimAnalyticsUsage(input: {
     metric: claim.metric,
     used: claim.used,
     limit: claim.limit,
-    retry_after_ms: getQuotaRetryAfterMs(billingSummary.usage_window.ends_at, input.now),
-    usage_window: billingSummary.usage_window
+    retry_after_ms: getQuotaRetryAfterMs(window.ends_at, input.now),
+    usage_window: window
   };
 }
 
@@ -180,6 +191,7 @@ export async function claimAnalyticsIngestionQuota(input: {
   organization_plan: string | undefined;
   events: AnalyticsQuotaEvent[];
   now: Date;
+  durable_ingestion?: boolean;
 }): Promise<AnalyticsQuotaClaim> {
   if (input.organization_id === undefined || input.events.length === 0) {
     return { allowed: true };
@@ -194,7 +206,8 @@ export async function claimAnalyticsIngestionQuota(input: {
     analytics_sessions: countIncomingSessionStarts(input.events),
     analytics_journey_samples: 0,
     analytics_bundle_generations: 0,
-    claims: buildIngestionQuotaClaims(input.events)
+    claims: buildIngestionQuotaClaims(input.events),
+    ...(input.durable_ingestion ? { durable_ingestion: true } : {})
   });
 }
 
@@ -210,14 +223,28 @@ export async function claimAnalyticsIngestionQuotaAtBoundary<
   accepted_events: TEvent[];
   rejected_events: TEvent[];
   releases: AnalyticsAllowanceReleaseInput[];
+  scopes: ReadonlyMap<TEvent, AnalyticsIngestionAdmissionScope>;
   retry_after_ms: number | null;
 }> {
-  const batchClaim = await claimAnalyticsIngestionQuota(input);
+  const durable_ingestion = input.dependencies.ingestionPersistence.durableAnalyticsIngestion === true;
+  const scopes = new Map<TEvent, AnalyticsIngestionAdmissionScope>();
+  function assignScope(entry: TEvent, release: AnalyticsAllowanceReleaseInput | undefined): void {
+    if (durable_ingestion && release !== undefined) {
+      scopes.set(entry, {
+        organization_id: release.organization_id,
+        period_starts_at: release.period_starts_at,
+        claim_keys: getAnalyticsQuotaClaimKeysForEvent(entry.event)
+      });
+    }
+  }
+  const batchClaim = await claimAnalyticsIngestionQuota({ ...input, durable_ingestion });
   if (batchClaim.allowed) {
+    for (const entry of input.events) assignScope(entry, batchClaim.release);
     return {
       accepted_events: input.events,
       rejected_events: [],
       releases: batchClaim.release === undefined ? [] : [batchClaim.release],
+      scopes,
       retry_after_ms: null
     };
   }
@@ -227,6 +254,7 @@ export async function claimAnalyticsIngestionQuotaAtBoundary<
       accepted_events: [],
       rejected_events: input.events,
       releases: [],
+      scopes,
       retry_after_ms: batchClaim.retry_after_ms
     };
   }
@@ -239,9 +267,10 @@ export async function claimAnalyticsIngestionQuotaAtBoundary<
   // The full-batch claim is the normal fast path. Near a boundary, atomic
   // per-event claims consume every usable unit without over-claiming a meter.
   for (const event of input.events) {
-    const eventClaim = await claimAnalyticsIngestionQuota({ ...input, events: [event] });
+    const eventClaim = await claimAnalyticsIngestionQuota({ ...input, events: [event], durable_ingestion });
     if (eventClaim.allowed) {
       acceptedEvents.push(event);
+      assignScope(event, eventClaim.release);
       if (eventClaim.release !== undefined) {
         releases.push(eventClaim.release);
       }
@@ -255,6 +284,7 @@ export async function claimAnalyticsIngestionQuotaAtBoundary<
     accepted_events: acceptedEvents,
     rejected_events: rejectedEvents,
     releases,
+    scopes,
     retry_after_ms: retryAfterMs
   };
 }

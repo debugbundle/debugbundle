@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib";
 import bundleExample from "../../examples/bundle.failure.json" with { type: "json" };
 import { createReportContextCollector } from "../../packages/storage/src/report-context-collector.js";
 import { bootstrapStorageSchema } from "../../packages/storage/src/migrations.js";
+import { migrateStorageSchema } from "../../packages/storage/src/schema-migrations.js";
 import { createReportDefinitionStore } from "../../packages/storage/src/report-definition-store.js";
 import { createReportSourceTextStore } from "../../packages/storage/src/report-source-text-store.js";
 import { createReportFactStore } from "../../packages/storage/src/report-facts-store.js";
@@ -44,6 +45,7 @@ runIntegration("whole-scope report fact assembly", () => {
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
     await bootstrapStorageSchema(db);
+    await migrateStorageSchema(db);
     org = randomUUID();
     project = randomUUID();
     owner = randomUUID();

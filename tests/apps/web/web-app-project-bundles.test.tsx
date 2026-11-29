@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { openRowMenu, selectRowAction } from "./web-table-menu-helpers.js";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -87,9 +88,7 @@ describe("web app — project bundles", () => {
       .getByRole("link", { name: /typeerror in checkout handler/i })
       .closest("tr");
     expect(incidentRow).not.toBeNull();
-    const rowButtons = within(incidentRow as HTMLTableRowElement).getAllByRole("button");
-    expect(rowButtons.length).toBeGreaterThan(0);
-    await user.click(rowButtons[0] as HTMLButtonElement);
+    await selectRowAction(user, incidentRow as HTMLTableRowElement, "Download bundle");
 
     await waitFor(() => {
       expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
@@ -250,7 +249,10 @@ describe("web app — project bundles", () => {
 
     render(<App initialEntries={[`/projects/${project.project_id}/bundles`]} />);
 
-    const viewBundleLink = await screen.findByRole("link", { name: /view bundle/i });
+    const viewBundleLink = within(await openRowMenu(userEvent.setup(), /^Actions for /)).getByRole(
+      "menuitem",
+      { name: /view bundle/i }
+    );
     expect(viewBundleLink).toHaveAttribute(
       "href",
       `/projects/${project.project_id}/bundles/${incident.incident_id}`

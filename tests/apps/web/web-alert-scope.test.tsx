@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -62,7 +63,7 @@ it("restricts editing choices to the accepted origin and preserves that boundary
   const { writes } = mockScopedAlerts([createAlert({ scope: appScope() })]);
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
-  await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for alert /, "Edit");
   const dialog = screen.getByRole("dialog", { name: "Edit alert rule" });
   const trigger = within(dialog).getByLabelText("Service scope");
   await waitFor(() => expect(trigger).toBeEnabled());
@@ -98,7 +99,7 @@ it("shows a selected environment while keeping its broader allowed scope explici
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
   expect(await screen.findByText("App (production)")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for alert /, "Edit");
   const dialog = screen.getByRole("dialog", { name: "Edit alert rule" });
   const trigger = within(dialog).getByLabelText("Service scope");
   await waitFor(() => expect(trigger).toBeEnabled());
@@ -111,6 +112,27 @@ it("shows a selected environment while keeping its broader allowed scope explici
   expect(writes[0]).not.toHaveProperty("project_scope");
 });
 
+it("edits an independent environment filter without changing all-services scope", async () => {
+  const { writes } = mockScopedAlerts([
+    createAlert({ scope: globalScope(), environments: ["production"] })
+  ]);
+  const user = userEvent.setup();
+  render(<App initialEntries={["/projects/proj_123/alerts"]} />);
+  expect(await screen.findByText("Environments: production")).toBeVisible();
+  await selectRowAction(user, /^Actions for alert /, "Edit");
+  const dialog = screen.getByRole("dialog", { name: "Edit alert rule" });
+  await user.click(within(dialog).getByLabelText("Environments"));
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "staging" }));
+  await user.keyboard("{Escape}");
+  await user.click(within(dialog).getByRole("button", { name: /save changes/i }));
+  await waitFor(() =>
+    expect(writes[0]).toMatchObject({
+      environments: ["production", "staging"],
+      service_id: null
+    })
+  );
+});
+
 it("preserves unknown legacy filters and confirmed saves when scope refresh fails", async () => {
   const { writes, fetchMock } = mockScopedAlerts(
     [createAlert({ service_id: APP_PRODUCTION, config: { to: "owner@example.test" } })],
@@ -119,7 +141,7 @@ it("preserves unknown legacy filters and confirmed saves when scope refresh fail
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
   expect(await screen.findByText("Scope unavailable")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for alert /, "Edit");
   const dialog = screen.getByRole("dialog", { name: "Edit alert rule" });
   expect(within(dialog).getByLabelText("Service scope")).toBeDisabled();
   await user.clear(within(dialog).getByLabelText(/recipient email/i));
@@ -153,7 +175,7 @@ it("preserves a known filter if service inventory fails while other fields are e
   );
   const user = userEvent.setup();
   render(<App initialEntries={["/projects/proj_123/alerts"]} />);
-  await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for alert /, "Edit");
   const dialog = screen.getByRole("dialog", { name: "Edit alert rule" });
   await within(dialog).findByText("Could not load services. The current scope is preserved.");
   expect(within(dialog).getByLabelText("Service scope")).toBeDisabled();
@@ -175,7 +197,7 @@ it.each(["failed", "stale"] as const)(
     });
     const user = userEvent.setup();
     render(<App initialEntries={["/projects/proj_123/alerts"]} />);
-    await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+    await selectRowAction(user, /^Actions for alert /, "Edit");
     const dialog = screen.getByRole("dialog", { name: "Edit alert rule" });
     const trigger = within(dialog).getByLabelText("Service scope");
     await waitFor(() => expect(trigger).toBeEnabled());

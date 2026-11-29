@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
@@ -207,7 +208,7 @@ it("opens and refreshes saved facts without a generation or settings mutation", 
     </MemoryRouter>
   );
   expect(await screen.findByText("Saved project")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "View review" }));
+  await selectRowAction(user, /^Actions for review /, "View review");
   expect(await screen.findByText(/AI guidance is unavailable/)).toBeVisible();
   expect(screen.getByText("Lifetime observations: 8")).toBeVisible();
   expect(screen.getByRole("link", { name: "Critical open incident" })).toHaveAttribute(
@@ -239,7 +240,7 @@ it("shows configuration effects and preserves investigation safeguards in noise 
       <ImprovementReviewSection session={f.session} />
     </MemoryRouter>
   );
-  await user.click(await screen.findByRole("button", { name: "View review" }));
+  await selectRowAction(user, /^Actions for review /, "View review");
   expect(
     await screen.findByText("Affects: accepted event volume, incident creation.")
   ).toBeVisible();
@@ -255,7 +256,7 @@ it("shows typed next steps and verification through the existing saved-review di
       <ImprovementReviewSection session={f.session} />
     </MemoryRouter>
   );
-  await user.click(await screen.findByRole("button", { name: "View review" }));
+  await selectRowAction(user, /^Actions for review /, "View review");
   expect(await screen.findByRole("heading", { name: "Next steps" })).toBeVisible();
   expect(screen.getByText("Investigate failure")).toBeVisible();
   expect(screen.getByText(/a quiet period, deleted source or resolved status alone/)).toBeVisible();
@@ -379,7 +380,7 @@ it("clears the open review and pending reads when workspace context changes", as
         <ImprovementReviewSection session={f.session} />
       </MemoryRouter>
     );
-  await user.click(await screen.findByRole("button", { name: "View review" }));
+  await selectRowAction(user, /^Actions for review /, "View review");
   await screen.findByText(/AI guidance is unavailable/);
   calls.list.mockResolvedValue({ reviews: [], next_cursor: null });
   view.rerender(

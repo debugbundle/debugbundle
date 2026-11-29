@@ -79,6 +79,7 @@ function createAnalyticsSettings(): AnalyticsSettings {
 function createServer(input: {
   organizationPlan?: "free" | "solo" | "team";
   persistAndEnqueue?: ApiServerDependencies["ingestionPersistence"]["persistAndEnqueue"];
+  rawAdmission?: ApiServerDependencies["ingestionPersistence"]["rawAdmission"];
   persistAnalyticsAndEnqueue?: NonNullable<
     ApiServerDependencies["ingestionPersistence"]["persistAnalyticsAndEnqueue"]
   >;
@@ -101,6 +102,7 @@ function createServer(input: {
       persistAndEnqueue:
         input.persistAndEnqueue ??
         vi.fn().mockResolvedValue({ object_key: "raw-events/project/event.json.gz" }),
+      ...(input.rawAdmission === undefined ? {} : { rawAdmission: input.rawAdmission }),
       ...(input.persistAnalyticsAndEnqueue === undefined
         ? {}
         : { persistAnalyticsAndEnqueue: input.persistAnalyticsAndEnqueue })
@@ -237,6 +239,67 @@ function createDeployMetadataEvent(eventId: string) {
 }
 
 describe("ingestion monthly allowance boundaries", () => {
+  it("preserves original indexes and unmetered events with durable raw admission", async () => {
+    const first = "10000000-0000-4000-8000-000000000001";
+    const rejected = "10000000-0000-4000-8000-000000000002";
+    const replay = "10000000-0000-4000-8000-000000000003";
+    const deployment = "10000000-0000-4000-8000-000000000004";
+    const incrementOrgUsageCounter = vi.fn();
+    const incrementProjectUsageCounter = vi.fn();
+    const persistAndEnqueue = vi.fn();
+    const persist = vi.fn<NonNullable<ApiServerDependencies["ingestionPersistence"]["rawAdmission"]>["persist"]>()
+      .mockResolvedValue(true);
+    const reserve = vi.fn<NonNullable<ApiServerDependencies["ingestionPersistence"]["rawAdmission"]>["reserve"]>()
+      .mockImplementation(async (_org, candidates) => ({
+        allowance: { ...createBillingSummary({ used: 9, limit: 10 }).usage_window, used: 9, limit: 10 },
+        decisions: candidates.map((candidate) => {
+          if (candidate.job.event_id === rejected) return { kind: "quota" };
+          if (candidate.job.event_id === replay) return { kind: "already_queued" };
+          if (candidate.job.event_id === deployment) return { kind: "unmetered" };
+          return {
+            kind: "held",
+            new_reservation: true,
+            admission: { id: "hold-id", organization_id: "org_123", ...candidate }
+          };
+        })
+      }));
+    const app = createServer({
+      organizationPlan: "free",
+      persistAndEnqueue,
+      incrementOrgUsageCounter,
+      incrementProjectUsageCounter,
+      rawAdmission: {
+        reserve,
+        persist,
+        prepare: async (event, project_id) => ({
+          body: Buffer.from(event.event_id),
+          job: { project_id, event_id: event.event_id, object_key: "raw-events/fixture.json.gz" }
+        })
+      }
+    });
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/events",
+      headers: { authorization: "Bearer dbundle_proj_test" },
+      payload: { events: [
+        createDebugEvent(first), createDebugEvent(rejected), createDebugEvent(replay),
+        createDeployMetadataEvent(deployment)
+      ] }
+    });
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toMatchObject({
+      accepted: 3, rejected: 1, errors: [{ index: 1, reason: "monthly_quota_exceeded" }]
+    });
+    expect(reserve.mock.calls[0]?.[1].map((candidate) => candidate.event_class)).toEqual([
+      "incident_signal", "incident_signal", "incident_signal", "context_signal"
+    ]);
+    expect(persist.mock.calls.map(([prepared]) => prepared.job.event_id)).toEqual([first, deployment]);
+    expect(persistAndEnqueue).not.toHaveBeenCalled();
+    expect(incrementOrgUsageCounter).not.toHaveBeenCalled();
+    expect(incrementProjectUsageCounter).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it("uses the final raw-ingestion unit before rejecting only the batch surplus", async (): Promise<void> => {
     const persistAndEnqueue = vi
       .fn()

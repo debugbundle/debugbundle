@@ -7,10 +7,12 @@ import {
   type CapturePolicyOverrides,
   type CapturePolicyResponse,
   getDefaultPreset,
+  isImmediateRequestIncident,
   resolvePolicy,
   type ResolvedCapturePolicy
 } from "../../../../packages/shared-types/src/index.js";
 import type { ApiDependencies } from "../api-types.js";
+import type { RequestRouteSuggestions } from "../../../../packages/shared-types/src/request-route-suggestions.js";
 import { recordAuditLog, resolveAuditActorType } from "../audit-logging.js";
 import { requireRateLimitedProjectAccess } from "../api-helpers.js";
 import { ProjectParamsSchema } from "../schemas.js";
@@ -46,7 +48,47 @@ function buildCapturePolicyResponse(input: {
   };
 }
 
-export function registerCapturePolicyRoutes(app: FastifyInstance, dependencies: ApiDependencies): void {
+export function registerCapturePolicyRoutes(
+  app: FastifyInstance,
+  dependencies: ApiDependencies
+): void {
+  app.get("/v1/projects/:id/capture-policy/404-suggestions", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const params = ProjectParamsSchema.safeParse(request.params);
+    if (!params.success) return reply.status(400).send({ error: "invalid_project_id" });
+    const auth = await requireRateLimitedProjectAccess(request, reply, dependencies, {
+      bucket: "management-read",
+      projectId: params.data.id
+    });
+    if (auth === null) return;
+    const management = dependencies.capturePolicyManagement;
+    if (!management?.listRequestRouteEvidence)
+      return reply.status(404).send({ error: "request_route_suggestions_unavailable" });
+    const scope = { organization_id: auth.access.organization_id, project_id: params.data.id };
+    const stored = await management.getCapturePolicyForProject(scope);
+    const policy = stored
+      ? resolvePolicy(stored)
+      : buildDefaultRecord(auth.access.organization_plan);
+    if (policy.capture_request_events !== "all")
+      return reply.send({ coverage: "limited", suggestions: [] } satisfies RequestRouteSuggestions);
+    const evidence = await management.listRequestRouteEvidence(scope);
+    return reply.send({
+      coverage: "all_requests",
+      suggestions: evidence.map((item) => ({
+        ...item,
+        already_promoted: isImmediateRequestIncident({
+          responseStatus: 404,
+          requestPath: item.route,
+          httpMethod: item.method,
+          capturePreset: policy.preset,
+          immediateClientErrorStatuses: policy.immediate_client_error_statuses,
+          immediateClientErrorPathRules: policy.immediate_client_error_path_rules
+        }),
+        policy_scope: "project"
+      }))
+    } satisfies RequestRouteSuggestions);
+  });
+
   app.get("/v1/projects/:id/capture-policy", async (request, reply) => {
     const parsedParams = ProjectParamsSchema.safeParse(request.params);
     if (!parsedParams.success) {
@@ -62,7 +104,9 @@ export function registerCapturePolicyRoutes(app: FastifyInstance, dependencies: 
     }
 
     const accessMode: CapturePolicyResponse["access_mode"] =
-      auth.access.effective_role === "owner" || auth.access.effective_role === "admin" ? "manage" : "preview";
+      auth.access.effective_role === "owner" || auth.access.effective_role === "admin"
+        ? "manage"
+        : "preview";
 
     if (dependencies.capturePolicyManagement === undefined) {
       return reply.status(200).send(

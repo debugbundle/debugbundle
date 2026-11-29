@@ -14,14 +14,16 @@ import type {
   Queryable
 } from "./types.js";
 import { mapProjectMemberRow, mapProjectInviteRow } from "./metadata-project-shared.js";
+import { resendProjectInvite } from "./project-invite-resend.js";
 
 export function createMetadataInvitations(
   db: Queryable
 ): Pick<
   PostgresMetadataStore,
-  "createInviteForProject" | "cancelInviteForProject" | "acceptProjectInviteForUser"
+  "createInviteForProject" | "cancelInviteForProject" | "acceptProjectInviteForUser" | "resendInviteForProject"
 > {
   return {
+    resendInviteForProject: (input) => resendProjectInvite(db, input),
     async createInviteForProject(input: {
       project_id: string;
       user_id: string;

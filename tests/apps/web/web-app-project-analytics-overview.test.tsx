@@ -5,6 +5,8 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../../../apps/web/src/app.tsx";
+import { CountLineChart } from "../../../apps/web/src/components/system/count-line-chart.js";
+import { ThemeProvider } from "../../../apps/web/src/lib/theme.js";
 import { resetBrowserSessionClientState } from "../../../apps/web/src/lib/api.ts";
 import { createProject, createSession, jsonResponse, requestUrl } from "./web-test-helpers.js";
 
@@ -93,6 +95,10 @@ function installOverviewFetch(
         });
       }
 
+      if (!input.empty && url.includes("/v1/analytics/series?")) {
+        return jsonResponse(200, usageSeries);
+      }
+
       if (url.includes("/v1/analytics/summary?")) {
         metricsRequests += 1;
         if (input.failMetricsOnce && metricsRequests === 1) {
@@ -114,6 +120,7 @@ function installOverviewFetch(
             exits: input.empty ? 0 : 720,
             conversions: input.empty ? 0 : 146
           },
+          ...(input.empty ? {} : { series: usageSeries }),
           breakdowns: {
             device_types: input.empty ? [] : [{ value: "mobile", sessions: 720, pageviews: 2910 }],
             browsers: [],
@@ -197,6 +204,26 @@ function installOverviewFetch(
   return { metricsRequests: () => metricsRequests, requestedUrls: () => requestedUrls };
 }
 
+const usageSeries = {
+  bucket_seconds: 86_400,
+  points: [
+    {
+      starts_at: "2026-07-09T00:00:00.000Z",
+      sessions: 12,
+      active_visitors: 11,
+      pageviews: 27,
+      conversions: 3
+    },
+    {
+      starts_at: "2026-07-10T00:00:00.000Z",
+      sessions: 17,
+      active_visitors: 16,
+      pageviews: 31,
+      conversions: 4
+    }
+  ]
+};
+
 describe("web app - project analytics overview", () => {
   it("places one Analytics project tab after Improvements and opens the overview", async () => {
     const user = userEvent.setup();
@@ -224,6 +251,9 @@ describe("web app - project analytics overview", () => {
       within(overviewCard as HTMLElement).getByRole("button", { name: "Refresh" })
     ).toBeInTheDocument();
     expect(analyticsTab).toHaveAttribute("data-state", "active");
+    const filters = screen.getByRole("group", { name: "Primary project analytics filters" });
+    expect(filters).toHaveClass("justify-end");
+    expect(within(filters).getByText("Time window")).toHaveClass("sr-only");
   });
 
   it("shows aggregate usage and compact route, device, and opportunity previews", async () => {
@@ -231,13 +261,138 @@ describe("web app - project analytics overview", () => {
 
     render(<App initialEntries={["/projects/proj_123/analytics"]} />);
 
-    expect(await screen.findByText("1,280")).toBeInTheDocument();
+    const sessions = await screen.findByText("1,280");
+    expect(sessions.parentElement?.parentElement).toHaveClass("grid-cols-2", "lg:grid-cols-4");
+    const analyticsTabs = screen.getByRole("tablist", { name: "Analytics sections" });
+    expect(analyticsTabs.closest('[data-slot="tabs-scroll-area"]')).toHaveClass(
+      "overflow-x-auto",
+      "max-md:mx-[calc(-1*var(--workspace-inline-gutter,0px))]"
+    );
     expect(screen.getByText("4,860")).toBeInTheDocument();
     expect(screen.getByText("940")).toBeInTheDocument();
     expect(screen.getByText("146")).toBeInTheDocument();
     expect(screen.getByText("/checkout")).toBeInTheDocument();
     expect(screen.getByText("Mobile")).toBeInTheDocument();
+    for (const name of ["Traffic over time", "Top routes", "Devices"]) {
+      expect(screen.getByRole("region", { name })).toHaveClass("bg-background/60");
+    }
+    const devices = screen.getByRole("region", { name: "Devices" });
+    expect(within(devices).getByRole("columnheader", { name: "% of total" })).toBeInTheDocument();
+    expect(within(devices).getByText("56.3%")).toBeInTheDocument();
     expect(screen.getByText(/checkout completion drops after shipping/i)).toBeInTheDocument();
+  });
+
+  it("uses one summary series for every metric and exposes exact chart values", async () => {
+    const user = userEvent.setup();
+    const state = installOverviewFetch();
+    render(<App initialEntries={["/projects/proj_123/analytics"]} />);
+    expect(
+      await screen.findByRole("img", { name: "Sessions over time (UTC)" })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Traffic metric" }));
+    await user.click(await screen.findByRole("option", { name: "Conversions" }));
+    expect(screen.getByRole("img", { name: "Conversions over time (UTC)" })).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Use left and right arrows to inspect chart values"));
+    await user.keyboard("{ArrowLeft}");
+    const values = within(
+      screen.getByLabelText("Use left and right arrows to inspect chart values")
+    ).getByRole("status");
+    expect(values).toHaveTextContent("Conversions 3");
+    expect(values).toHaveTextContent("2026");
+    expect(state.requestedUrls().filter((url) => url.includes("include_series=true"))).toHaveLength(
+      1
+    );
+  });
+
+  it("places hover values next to the selected date and flips inside the right edge", () => {
+    const context = {
+      scale: vi.fn(),
+      measureText: () => ({ width: 7 }),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      fillText: vi.fn(),
+      setLineDash: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn()
+    };
+    const canvas = HTMLCanvasElement.prototype;
+    vi.spyOn(canvas, "clientWidth", "get").mockReturnValue(400);
+    vi.spyOn(canvas, "clientHeight", "get").mockReturnValue(160);
+    vi.spyOn(canvas, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    try {
+      const { rerender } = render(
+        <ThemeProvider forcedTheme="dark">
+          <CountLineChart
+            label="Daily sessions"
+            dates={["Nov 18", "Nov 19", "Nov 20"]}
+            series={[{ label: "Sessions", values: [12, 17, 10] }]}
+            presentation="detail"
+            interactive
+          />
+        </ThemeProvider>
+      );
+      expect(context.arc).toHaveBeenCalledTimes(3);
+      expect(context.lineTo).not.toHaveBeenCalledWith(19, 136);
+      expect(context.fillText).not.toHaveBeenCalledWith(
+        "0",
+        expect.any(Number),
+        expect.any(Number)
+      );
+      const chart = screen.getByLabelText("Use left and right arrows to inspect chart values");
+      expect(chart.querySelector("[aria-hidden='true']")).toBeNull();
+      fireEvent(chart, new MouseEvent("pointermove", { bubbles: true, clientX: 22 }));
+      expect(within(chart).getByRole("status")).toHaveTextContent("Nov 18");
+      expect(within(chart).getByRole("status")).toHaveStyle({ left: "27px" });
+      expect(chart.querySelector('[aria-hidden="true"]')).toHaveStyle({ left: "19px" });
+      expect(chart.querySelector(".ring-foreground")).toHaveStyle({ left: "19px" });
+
+      fireEvent(chart, new MouseEvent("pointermove", { bubbles: true, clientX: 380 }));
+      expect(within(chart).getByRole("status")).toHaveTextContent("Nov 20");
+      expect(within(chart).getByRole("status")).toHaveStyle({ right: "30px" });
+      expect(chart.querySelector('[aria-hidden="true"]')).toHaveStyle({ left: "378px" });
+
+      fireEvent.pointerLeave(chart);
+      expect(within(chart).queryByRole("status")).toBeNull();
+
+      context.arc.mockClear();
+      rerender(
+        <ThemeProvider forcedTheme="dark">
+          <CountLineChart
+            label="Daily sessions"
+            dates={Array.from({ length: 30 }, (_, index) => `Nov ${index + 1}`)}
+            series={[{ label: "Sessions", values: Array.from({ length: 30 }, () => 5) }]}
+            presentation="detail"
+            interactive
+          />
+        </ThemeProvider>
+      );
+      expect(context.arc).toHaveBeenCalledTimes(30);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("uses the lightweight seven-day series only when project analytics is enabled", async () => {
+    const state = installOverviewFetch();
+    render(<App initialEntries={["/projects/proj_123"]} />);
+    expect(
+      await screen.findByRole("img", { name: "Sessions over time (UTC)" })
+    ).toBeInTheDocument();
+    const incidents = screen.getByRole("heading", { name: "Incidents · Last 7 days" });
+    const sessions = screen.getByRole("heading", { name: "Sessions · Last 7 days" });
+    const chartRow = sessions.closest('[data-slot="card"]')?.parentElement;
+    expect(chartRow).toContainElement(incidents);
+    expect(chartRow).toHaveClass("gap-4", "md:gap-6", "lg:grid-cols-2");
+    expect(screen.getByRole("link", { name: "View incidents" })).toHaveAttribute(
+      "href",
+      "/projects/proj_123/incidents"
+    );
+    expect(
+      state.requestedUrls().filter((url) => url.includes("/v1/analytics/series?"))
+    ).toHaveLength(1);
+    expect(state.requestedUrls().some((url) => url.includes("/v1/analytics/summary?"))).toBe(false);
   });
 
   it("applies bounded time, service, and environment filters to aggregate reads", async () => {
@@ -300,6 +455,18 @@ describe("web app - project analytics overview", () => {
     render(<App initialEntries={["/projects/proj_123/analytics"]} />);
 
     await screen.findByText("1,280");
+    const toolbar = screen
+      .getByRole("tablist", { name: "Analytics sections" })
+      .closest('[data-slot="tabs-toolbar"]') as HTMLElement;
+    const filters = within(toolbar).getByRole("group", {
+      name: "Primary project analytics filters"
+    });
+    expect(filters).toHaveClass("max-md:pt-2", "max-sm:w-full", "max-sm:[&>button]:grow");
+    expect(filters.parentElement).toHaveClass("max-sm:w-full");
+    expect(
+      within(filters).getByLabelText("Time window").closest('[data-slot="field"]')
+    ).toHaveClass("max-sm:flex-[2_1_9rem]");
+    expect(within(toolbar).getByRole("button", { name: "More filters" })).toBeInTheDocument();
     await chooseSelectOption(user, "Time window", "Last 7 days");
 
     await waitFor(() => {
@@ -311,20 +478,43 @@ describe("web app - project analytics overview", () => {
     expect(screen.queryByText("More analytics filters")).not.toBeInTheDocument();
   });
 
-  it("shows a setup action when product analytics capture is disabled", async () => {
+  it("opens analytics settings and scrolls the document to the expanded card when capture is disabled", async () => {
+    const user = userEvent.setup();
     const state = installOverviewFetch({ enabled: false });
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const scrollY = vi.spyOn(window, "scrollY", "get").mockReturnValue(120);
+    const getBounds = HTMLElement.prototype.getBoundingClientRect;
+    const cardBounds = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.id === "analytics-settings" && this.getAttribute("data-state") === "open") {
+          this.style.scrollMarginTop = "16px";
+          return new DOMRect(0, 640, 800, 920);
+        }
+        return getBounds.call(this);
+      });
 
-    render(<App initialEntries={["/projects/proj_123/analytics"]} />);
+    try {
+      render(<App initialEntries={["/projects/proj_123/analytics"]} />);
 
-    expect(
-      await screen.findByRole("heading", { name: /analytics capture is off/i })
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /open analytics settings/i })).toHaveAttribute(
-      "href",
-      "/projects/proj_123/settings"
-    );
-    expect(screen.queryByText("1,280")).toBeNull();
-    expect(state.metricsRequests()).toBe(0);
+      expect(
+        await screen.findByRole("heading", { name: /analytics capture is off/i })
+      ).toBeInTheDocument();
+      const action = screen.getByRole("link", { name: /open analytics settings/i });
+      expect(action).toHaveAttribute("href", "/projects/proj_123/settings#analytics-settings");
+      expect(screen.queryByText("1,280")).toBeNull();
+      expect(state.metricsRequests()).toBe(0);
+
+      await user.click(action);
+      const trigger = await screen.findByRole("button", { name: "Product analytics" });
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 744 }));
+      expect(trigger).toHaveFocus();
+    } finally {
+      cardBounds.mockRestore();
+      scrollY.mockRestore();
+      scrollTo.mockRestore();
+    }
   });
 
   it("shows project guidance when analytics is unavailable", async () => {

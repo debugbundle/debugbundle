@@ -1,3 +1,4 @@
+import { PendingContent } from "../components/system/pending-content.js";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -39,7 +40,9 @@ export function WorkspaceAnalyticsPage(): JSX.Element {
       <Tabs
         value={activeView}
         onValueChange={(value) => {
-          void navigate(value === "bundles" ? "/analytics/workspace/bundles" : "/analytics/workspace");
+          void navigate(
+            value === "bundles" ? "/analytics/workspace/bundles" : "/analytics/workspace"
+          );
         }}
       >
         <TabsList variant="line" aria-label="Workspace analytics views">
@@ -50,16 +53,19 @@ export function WorkspaceAnalyticsPage(): JSX.Element {
 
       {projectsUnavailable ? (
         <Notice title="Project filter unavailable" tone="warning">
-          Analytics inventory data is still available, but project names could not be loaded for
-          the filter control.
+          Analytics inventory data is still available, but project names could not be loaded for the
+          filter control.
         </Notice>
       ) : null}
 
       {projects === null ? (
-        <div className="flex flex-col gap-3" aria-label="Loading workspace analytics">
+        <PendingContent
+          className="flex min-h-96 flex-col gap-3"
+          label="Loading workspace analytics"
+        >
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-64 w-full" />
-        </div>
+        </PendingContent>
       ) : activeView === "bundles" ? (
         <WorkspaceAnalyticsBundles projects={projects} />
       ) : (

@@ -25,6 +25,21 @@ describe("self-host deployment baseline", () => {
     expect(makefile).toContain("$(INTEGRATION_COMPOSE) up -d --wait postgres redis localstack;");
   });
 
+  it("requires explicit activation of changes that need compatible rollback writers", () => {
+    const compose = readFileSync(selfhostComposePath, "utf8");
+    const example = readFileSync(selfhostEnvExamplePath, "utf8");
+    for (const flag of [
+      "ALERT_ENVIRONMENT_WRITES_ENABLED",
+      "AVAILABILITY_SEVERITY_WRITES_ENABLED",
+      "OBJECT_NAMESPACE_CLEANUP_ENABLED"
+    ]) {
+      const settings = compose.split("\n").filter((line) => line.trimStart().startsWith(`${flag}:`));
+      expect(settings).toHaveLength(flag === "OBJECT_NAMESPACE_CLEANUP_ENABLED" ? 2 : 1);
+      expect(settings.every((line) => line.includes(`\${${flag}:-false}`))).toBe(true);
+      expect(example).toContain(`${flag}=false`);
+    }
+  });
+
   it("defines the full self-host service topology and bootstrap behavior", () => {
     const compose = readFileSync(selfhostComposePath, "utf8");
 

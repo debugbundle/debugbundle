@@ -1,7 +1,8 @@
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
 import { MetadataSeparator } from "../components/system/metadata-separator.js";
 import { PendingButton } from "../components/system/pending-button.js";
 import { usePendingAction } from "../lib/use-pending-action.js";
-import { KeySquareIcon, PlusIcon } from "lucide-react";
+import { KeySquareIcon, PlusIcon, ReplaceIcon } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import {
@@ -15,17 +16,6 @@ import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { PageHeader } from "../components/system/page-header.js";
 import { PlaintextTokenReveal } from "../components/system/plaintext-token-reveal.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger
-} from "../components/ui/alert-dialog.js";
 import { Button } from "../components/ui/button.js";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card.js";
 import { Dialog, DialogTrigger } from "../components/ui/dialog.js";
@@ -359,7 +349,7 @@ export function MemberTokensPage(): JSX.Element {
                     <TableHead>Created</TableHead>
                     <TableHead>Access / expiry</TableHead>
                     <TableHead>Last used</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableActionsHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -387,45 +377,33 @@ export function MemberTokensPage(): JSX.Element {
                       <TableCell>
                         {token.last_used_at === null ? "Never" : formatDate(token.last_used_at)}
                       </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          {token.scope === undefined ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={!canCreate}
-                              onClick={() => openCreation(token.label)}
-                            >
-                              Create replacement
-                            </Button>
-                          ) : null}
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button type="button" variant="ghost" size="sm">
-                                Revoke
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Revoke access token</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  This will immediately invalidate the token for CLI and MCP
-                                  authentication.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction
-                                  onClick={() => void handleRevoke(token.token_id)}
-                                >
-                                  Revoke token
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
-                        </div>
-                      </TableCell>
+                      <TableRowActions
+                        label={`Actions for token ${token.label}`}
+                        actions={[
+                          ...(token.scope === undefined
+                            ? [
+                                {
+                                  label: "Create replacement",
+                                  icon: ReplaceIcon,
+                                  disabled: !canCreate,
+                                  onSelect: () => openCreation(token.label)
+                                }
+                              ]
+                            : []),
+                          {
+                            label: "Revoke",
+                            icon: KeySquareIcon,
+                            destructive: true,
+                            confirm: {
+                              title: "Revoke access token",
+                              description:
+                                "This will immediately invalidate the token for CLI and MCP authentication.",
+                              label: "Revoke token"
+                            },
+                            onSelect: () => void handleRevoke(token.token_id)
+                          }
+                        ]}
+                      />
                     </TableRow>
                   ))}
                 </TableBody>

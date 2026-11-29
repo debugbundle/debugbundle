@@ -15,6 +15,7 @@ import { REFERRAL_TABLES } from "./referral-schema.js";
 import { ORGANIZATION_MANAGEMENT_TABLES } from "./organization-management-schema.js";
 import type { Queryable } from "./types.js";
 import { PROJECT_SCOPED_RULE_TABLES } from "./project-rule-scope-schema.js";
+import { PROJECT_OBJECT_PREFIXES } from "./helpers.js";
 
 /** Every table needs an explicit disposition before consolidation can use it. */
 export const PROJECT_MERGE_TABLE_DISPOSITIONS = {
@@ -36,6 +37,10 @@ export const PROJECT_MERGE_TABLE_DISPOSITIONS = {
     "public_status_page_checks"
   ],
   retained_origin: [
+    // A project lease or cleanup receipt refers to the immutable storage namespace.
+    // For avatar rows, the same field refers to the user instead.
+    "object_namespace_leases",
+    "object_namespace_deletions",
     // Review project/week identity and accepted origins remain frozen at cutover.
     "improvement_reviews",
     "report_availability_days",
@@ -44,11 +49,14 @@ export const PROJECT_MERGE_TABLE_DISPOSITIONS = {
     "services",
     "incidents",
     "incident_events",
+    "incident_trend_changes",
     "deployments",
+    "request_route_evidence",
     "bundle_generations",
     "improvement_opportunities",
     "improvement_opportunity_events",
     "processed_events",
+    "raw_ingestion_admissions",
     "browser_recovery_events",
     "evidence_context_events",
     "evidence_ingestion_receipts",
@@ -56,6 +64,7 @@ export const PROJECT_MERGE_TABLE_DISPOSITIONS = {
     "webhook_deliveries",
     "alert_rules",
     "alert_deliveries",
+    "alert_delivery_usage",
     "alert_delivery_members",
     "alert_email_digests",
     "alert_email_digest_items",
@@ -95,6 +104,8 @@ export const PROJECT_MERGE_TABLE_DISPOSITIONS = {
     "analytics_visitor_first_seen"
   ],
   unchanged_account: [
+    "availability_maintenance_windows",
+    "availability_maintenance_operator_delegations",
     "improvement_review_settings",
     "improvement_review_usage",
     "improvement_review_attempts",
@@ -139,6 +150,9 @@ export const PROJECT_MERGE_TABLE_DISPOSITIONS = {
     "oauth_provider_artifacts",
     "oauth_refresh_tokens",
     "org_usage_counters",
+    "probe_activation_usage",
+    "webhook_delivery_usage",
+    "bundle_request_usage",
     "organization_members",
     "organizations",
     "processed_billing_events",
@@ -175,15 +189,7 @@ const originTables = new Set<string>([
 
 // Immutable object keys retain their original project namespace. Canonical
 // deletion/retention must enumerate all origins before touching these prefixes.
-export const PROJECT_MERGE_OBJECT_PREFIXES = [
-  "raw-events",
-  "bundles",
-  "improvement-bundles",
-  "reproductions",
-  "analytics-events",
-  "analytics-journeys",
-  "analytics-bundles"
-] as const;
+export const PROJECT_MERGE_OBJECT_PREFIXES = PROJECT_OBJECT_PREFIXES;
 
 export async function inspectProjectMergeInventory(db: Queryable): Promise<ProjectMergeInventory> {
   const columns = await db.query<{ table_name: string; project_columns: string[] }>(

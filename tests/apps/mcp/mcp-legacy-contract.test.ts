@@ -42,13 +42,26 @@ function addOptionalProjectInputs(name: string, schema: unknown): void {
   // fixture continues to protect every old field, required list and annotation.
   const scope = { const: "current_project", type: "string" };
   const uuid = { format: "uuid", type: "string" };
+  const environments = {
+    items: { maxLength: 120, minLength: 1, type: "string" },
+    maxItems: 25,
+    type: "array"
+  };
+  const incidentSeverity = { enum: ["medium", "high", "critical"], type: "string" };
   const additions: Record<string, Record<string, unknown>> = {
     update_github_dispatch_rule: { projectScope: scope },
     update_webhook: { projectScope: scope },
-    update_alert: { projectScope: scope },
+    create_alert: { environments },
+    update_alert: { projectScope: scope, environments },
+    create_health_check: { incidentSeverity },
+    update_health_check: { incidentSeverity },
     // FR-ALT-03 / AC-ALT-SCOPE: opt-in read metadata leaves every old call and
     // default response unchanged. Keep the frozen fixture itself intact.
     list_alerts: {
+      includeEnvironments: {
+        type: "boolean",
+        description: "Include independent alert environment filters."
+      },
       includeScope: {
         type: "boolean",
         description:

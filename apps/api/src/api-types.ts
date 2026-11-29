@@ -1,3 +1,6 @@
+import type { AvailabilityMaintenanceDependencies } from "./availability-maintenance-dependencies.js";
+import type { RequestRouteSuggestion } from "../../../packages/shared-types/src/request-route-suggestions.js";
+import type { createAlertCoverageReader } from "../../../packages/storage/src/alert-coverage.js";
 import type { ReportAllowanceStore } from "../../../packages/storage/src/report-allowance-store.js";
 import type { createImprovementReviewSettingsStore } from "../../../packages/storage/src/improvement-review-settings.js";
 import type { createImprovementReviewStore } from "../../../packages/storage/src/improvement-review-store.js";
@@ -58,6 +61,7 @@ import type { ApiManagementDependencies } from "./api-management-types.js";
 import type { OpenAiHostedReadDependencies } from "./openai-mcp-operations.js";
 
 export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagementDependencies {
+  availabilityMaintenance?: AvailabilityMaintenanceDependencies;
   projectMerges?: import("../../../packages/storage/src/project-merge-store.js").ProjectMergeStore;
   serviceDefinitions?: import("../../../packages/storage/src/service-definition-store.js").ServiceDefinitionStore;
   notificationPreferences?: Pick<
@@ -69,7 +73,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
   publicStatusTrustProxy?: boolean;
   alertGroupInspection?: AlertGroupInspectionStore;
   ingestionPersistence: Pick<IngestionPersistenceService, "persistAndEnqueue"> &
-    Partial<Pick<IngestionPersistenceService, "claimEvidenceReceipt">> &
+    Partial<Pick<IngestionPersistenceService, "claimEvidenceReceipt" | "rawAdmission">> &
     Partial<AnalyticsIngestionPersistenceService>;
   ingestionMetadata: Pick<IngestionMetadataService, "resolveProjectByTokenHash"> & {
     resolveCredentialServiceScopes?: (
@@ -160,6 +164,11 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
     send(message: EmailMessage): Promise<void>;
   };
   incidentRetrieval: {
+    readTrends?(
+      input: Parameters<
+        typeof import("../../../packages/storage/src/incident-trends.js").readIncidentTrends
+      >[1]
+    ): Promise<import("../../../packages/shared-types/src/incident-trends.js").IncidentTrends>;
     listIncidentsForOrganization(input: {
       organization_id: string;
       user_id?: string;
@@ -261,6 +270,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
       opportunity_id: string;
     }): Promise<boolean>;
   };
+  readAlertCoverage?: ReturnType<typeof createAlertCoverageReader>;
   alertManagement?:
     | {
         listAlertsForOrganization(input: {
@@ -273,6 +283,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
           alert_id: string;
           project_id: string;
           created_by_user_id: string;
+          environments?: string[];
           service_id: string | null;
           channel: AlertChannel;
           condition_type: AlertConditionType;
@@ -288,6 +299,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
           organization_id: string;
           project_id: string;
           created_by_user_id: string;
+          environments?: string[];
           service_id?: string;
           channel: AlertChannel;
           condition_type: AlertConditionType;
@@ -300,6 +312,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
           alert_id: string;
           project_id: string;
           created_by_user_id: string;
+          environments?: string[];
           service_id: string | null;
           channel: AlertChannel;
           condition_type: AlertConditionType;
@@ -318,6 +331,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
           project_id?: string;
           actor_user_id?: string;
           actor_role?: "owner" | "admin" | "member" | "viewer";
+          environments?: string[];
           service_id?: string | null;
           channel?: AlertChannel;
           condition_type?: AlertConditionType;
@@ -330,6 +344,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
           alert_id: string;
           project_id: string;
           created_by_user_id: string;
+          environments?: string[];
           service_id: string | null;
           channel: AlertChannel;
           condition_type: AlertConditionType;
@@ -394,6 +409,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
   };
   webhookTesting?:
     | {
+        enforcesMonthlyAllowance?: boolean;
         triggerTestDelivery(input: {
           organization_id: string;
           project_id?: string;
@@ -401,7 +417,10 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
           event_type: WebhookEventType;
           actor_user_id?: string;
           actor_role?: "owner" | "admin" | "member" | "viewer";
-        }): Promise<{ delivery_id: string; event_type: WebhookEventType } | null>;
+        }): Promise<
+          | import("../../../packages/storage/src/webhook-types.js").CreateWebhookTestDeliveryResult
+          | null
+        >;
       }
     | undefined;
   webhookManagement?:
@@ -462,6 +481,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
           environment: string;
           expires_at: string;
           trigger_expires_at: string;
+          enforce_monthly_allowance?: true;
         }): Promise<{
           organization_plan: string;
           activation: {
@@ -474,6 +494,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
           };
           trigger_token: string;
           concurrent_limit_exceeded?: boolean;
+          monthly_allowance?: import("../../../packages/storage/src/project-probe-errors.js").ProbeMonthlyAllowance;
           runtime_project_id?: string;
           runtime_scope_origin_ids?: string[];
           runtime_service?: string;
@@ -499,6 +520,10 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
           organization_id: string;
           project_id: string;
         }): Promise<CapturePolicyRecord | null>;
+        listRequestRouteEvidence?(input: {
+          organization_id: string;
+          project_id: string;
+        }): Promise<Array<Omit<RequestRouteSuggestion, "already_promoted" | "policy_scope">>>;
         upsertCapturePolicyForProject(input: {
           organization_id: string;
           project_id: string;
@@ -507,6 +532,9 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
       }
     | undefined;
   captureRuleV2WritesEnabled?: boolean;
+  atomicMonthlyProbeAdmission?: boolean;
+  alertEnvironmentWritesEnabled?: boolean;
+  availabilitySeverityWritesEnabled?: boolean;
   captureRuleManagement?:
     | {
         listCaptureRulesForProject(input: {

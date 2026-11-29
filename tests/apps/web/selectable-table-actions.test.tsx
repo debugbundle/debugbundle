@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { MemoryRouter } from "../../../node_modules/.pnpm/node_modules/react-router-dom/dist/index.js";
@@ -53,6 +53,25 @@ function SelectionTable({
     </>
   );
 }
+
+it("sizes the project incident table to its content and keeps full timestamps in the scroll area", () => {
+  const lastSeen = "2026-11-29T00:01:00.000Z";
+  render(
+    <MemoryRouter>
+      <SelectionTable rows={[createIncident({ last_seen_at: lastSeen })]} />
+    </MemoryRouter>
+  );
+
+  const table = screen.getByRole("table");
+  expect(table.parentElement).toHaveClass("overflow-x-auto");
+  expect(table.className).not.toMatch(/\btable-fixed\b/);
+  const timestamp = within(table).getByText(
+    new Date(lastSeen).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+  );
+  expect(timestamp).toHaveAttribute("datetime", lastSeen);
+  expect(timestamp.closest("td")).toHaveClass("text-right", "pr-3", "whitespace-nowrap");
+});
+
 it("reveals bulk actions on first selection and uses shared checkbox mixed/all/clear keyboard states", async () => {
   const user = userEvent.setup();
   rowClick.mockClear();

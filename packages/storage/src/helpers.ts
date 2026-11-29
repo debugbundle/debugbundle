@@ -56,7 +56,7 @@ export function buildImprovementBundleRegenerationLeaseKey(opportunityId: string
   return `leases:improvement-bundle-regeneration:${opportunityId}`;
 }
 
-const PROJECT_OBJECT_PREFIXES = [
+export const PROJECT_OBJECT_PREFIXES = [
   "raw-events",
   "bundles",
   "improvement-bundles",
@@ -101,7 +101,7 @@ export function buildBillableIncidentEventsPredicateSql(input: {
 }): string {
   return `
     CASE
-      WHEN ${input.planSql} IN ('solo', 'team') THEN ${input.eventClassSql} <> 'operational_signal'
+      WHEN ${input.planSql} IN ('solo', 'team', 'business') THEN ${input.eventClassSql} <> 'operational_signal'
       ELSE ${input.eventClassSql} = 'incident_signal'
     END
   `;

@@ -6,6 +6,7 @@ vi.mock("../../../packages/node-http/src/index.js", () => ({ nodeFetch: nodeFetc
 
 import {
   assertAlertOutboundTarget,
+  OutboundDnsLookupError,
   fetchGuardedOutbound,
   resolveAlertOutboundAddress
 } from "../../../packages/storage/src/alert-outbound-guard.js";
@@ -27,6 +28,16 @@ describe("alert outbound target guard", () => {
   it("accepts an external standard-port destination", () => {
     expect(assertAlertOutboundTarget("https://hooks.slack.com/services/T/B/X").hostname)
       .toBe("hooks.slack.com");
+  });
+
+  it("distinguishes resolver failures from a blocked answer while refusing both", async () => {
+    const host = "alerts.example.com";
+    await expect(resolveAlertOutboundAddress(host, vi.fn().mockRejectedValue(new Error("lookup failed"))))
+      .rejects.toBeInstanceOf(OutboundDnsLookupError);
+    await expect(resolveAlertOutboundAddress(host, vi.fn().mockResolvedValue([])))
+      .rejects.toBeInstanceOf(OutboundDnsLookupError);
+    const privateAddress = vi.fn().mockResolvedValue([{ address: "10.0.0.1", family: 4 }]);
+    await expect(resolveAlertOutboundAddress(host, privateAddress)).rejects.not.toBeInstanceOf(OutboundDnsLookupError);
   });
 
   it("rejects a mixed DNS answer instead of connecting to its public address", async () => {

@@ -111,7 +111,7 @@ describe("billing store – event_class filter", () => {
         return { rows: [{ exists: params[0] === "public.webhook_deliveries" }] };
       }
 
-      if (sql.includes("FROM webhook_deliveries")) {
+      if (sql.includes("FROM webhook_delivery_usage")) {
         return { rows: [{ count: 12 }] };
       }
 

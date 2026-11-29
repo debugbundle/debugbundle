@@ -9,6 +9,7 @@ import type {
 } from "../../../packages/shared-types/src/index.js";
 import {
   getCapturePolicyWithAuthCommand as defaultGetCapturePolicyCommand,
+  listRequestRouteSuggestionsWithAuthCommand,
   setCapturePolicyWithAuthCommand as defaultSetCapturePolicyCommand
 } from "./capture-policy-commands.js";
 import {
@@ -116,7 +117,7 @@ export async function handleCapturePolicyCommand(
 
   const action = requirePositional(parsedArgv, 1, "action");
 
-  if (action === "get") {
+  if (action === "get" || action === "404-suggestions") {
     expectNoUnknownOptions(parsedArgv, ["auth-file", "json", "project"]);
     ensureNoExtraPositionals(parsedArgv, 2);
 
@@ -125,7 +126,10 @@ export async function handleCapturePolicyCommand(
       throw new CliInputError("Missing required option --project.");
     }
 
-    return await (dependencies.getCapturePolicyCommand ?? defaultGetCapturePolicyCommand)(
+    const run = action === "get"
+      ? dependencies.getCapturePolicyCommand ?? defaultGetCapturePolicyCommand
+      : listRequestRouteSuggestionsWithAuthCommand;
+    return await run(
       appendCommonAuthOptions(parsedArgv, { projectId })
     );
   }

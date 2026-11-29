@@ -1,4 +1,6 @@
+import { incidentTrendsCommand } from "./incident-trends-command.js";
 import { handleOfferCommand, type offersWithAuthCommand } from "./offer-commands.js";
+import { handleAvailabilityMaintenanceCommand } from "./availability-maintenance-commands.js";
 import {
   handleImprovementReviewCommand,
   type improvementReviewsWithAuthCommand
@@ -576,6 +578,8 @@ export async function runCli(
       );
     }
 
+    if (command === "incidents" && parsedArgv.positionals[1] === "trends")
+      return await incidentTrendsCommand(parsedArgv);
     if (command === "incidents") {
       expectNoUnknownOptions(parsedArgv, [
         "auth-file",
@@ -912,6 +916,8 @@ export async function runCli(
     }
 
     if (command === "health") {
+      if (parsedArgv.positionals[1] === "maintenance")
+        return await handleAvailabilityMaintenanceCommand(parsedArgv);
       return await handleHealthCommand(parsedArgv, dependencies);
     }
 

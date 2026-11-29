@@ -2,7 +2,6 @@ import type { MouseEvent } from "react";
 import type { IncidentRecord } from "../../lib/api.js";
 import { formatIncidentMatchedFields } from "../../lib/incident-copy.js";
 import {
-  formatDate,
   formatServiceName,
   severityVariantMap,
   statusVariantMap,
@@ -17,6 +16,7 @@ import {
   tableSelectionCellClassName
 } from "./selectable-table-actions.js";
 import { SortableTableHead, type SortState } from "./sortable-table-head.js";
+import { TableTimestampCell, tableTimestampHeadClassName } from "./table-timestamp-cell.js";
 
 export function IncidentTable({
   incidents,
@@ -36,7 +36,7 @@ export function IncidentTable({
   onIncidentRowClick: (event: MouseEvent<HTMLTableRowElement>, incident: IncidentRecord) => void;
 }): JSX.Element {
   return (
-    <Table className="min-w-[900px] md:min-w-0 md:table-fixed">
+    <Table>
       <TableHeader>
         <TableRow>
           <TableHead className={tableSelectionCellClassName} aria-label="Select incidents">
@@ -96,7 +96,7 @@ export function IncidentTable({
             field="last_seen_at"
             sort={sort}
             onSortChange={onSortChange}
-            className="text-right whitespace-nowrap"
+            className={tableTimestampHeadClassName}
             align="right"
           />
         </TableRow>
@@ -130,10 +130,10 @@ export function IncidentTable({
                 {formatIncidentMatchedFields(incident.matched_fields)}
               </p>
             </TableCell>
-            <TableCell className="text-sm text-muted-foreground whitespace-normal break-words align-middle">
+            <TableCell className="whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">
               {formatServiceName(incident.service_name)}
             </TableCell>
-            <TableCell className="text-sm text-muted-foreground whitespace-normal break-words align-middle">
+            <TableCell className="whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">
               {incident.environment}
             </TableCell>
             <TableCell>
@@ -143,9 +143,7 @@ export function IncidentTable({
               <Badge variant={statusVariantMap[incident.status]}>{incident.status}</Badge>
             </TableCell>
             <TableCell className="whitespace-nowrap">{incident.occurrence_count}</TableCell>
-            <TableCell className="text-right text-sm text-muted-foreground whitespace-nowrap">
-              {formatDate(incident.last_seen_at)}
-            </TableCell>
+            <TableTimestampCell value={incident.last_seen_at} />
           </TableRow>
         ))}
       </TableBody>

@@ -1,3 +1,4 @@
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
 import { MetadataSeparator } from "../components/system/metadata-separator.js";
 import { PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
@@ -15,7 +16,6 @@ import { OrganizationPendingInvites } from "../components/system/organization-pe
 import { OrganizationOwnershipCard } from "../components/system/organization-ownership-card.js";
 import { PageHeader } from "../components/system/page-header.js";
 import { PendingButton } from "../components/system/pending-button.js";
-import { TableActionButton } from "../components/system/table-action-button.js";
 import { UserAvatar } from "../components/system/user-avatar.js";
 import { Button } from "../components/ui/button.js";
 import { Badge } from "../components/ui/badge.js";
@@ -202,7 +202,7 @@ export function OrganizationPeoplePage(): JSX.Element {
                   <TableHead>Person</TableHead>
                   <TableHead>Access sources</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableActionsHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -256,39 +256,37 @@ export function OrganizationPeoplePage(): JSX.Element {
                             : "Active"}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex flex-wrap items-center justify-end gap-1">
-                        {canEdit(person) ? (
-                          <>
-                            <TableActionButton
-                              label="Edit access"
-                              icon={PencilIcon}
-                              aria-label={`Edit ${person.email}`}
-                              disabled={pending || loadError}
-                              onClick={() => setEditor(person)}
-                            />
-                            <TableActionButton
-                              label="Remove access"
-                              icon={Trash2Icon}
-                              aria-label={`Remove ${person.email}`}
-                              disabled={pending || loadError}
-                              onClick={() => {
-                                setError(null);
-                                setRemoval(person);
-                              }}
-                            />
-                          </>
-                        ) : (
-                          <span>
-                            {person.role === "owner"
-                              ? "Owner"
-                              : person.grants_paused_at !== null
-                                ? "Owner review required"
-                                : "Owner manages Admins"}
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
+                    {canEdit(person) ? (
+                      <TableRowActions
+                        label={`Actions for ${person.email}`}
+                        actions={[
+                          {
+                            label: "Edit access",
+                            icon: PencilIcon,
+                            disabled: pending || loadError,
+                            onSelect: () => setEditor(person)
+                          },
+                          {
+                            label: "Remove access",
+                            icon: Trash2Icon,
+                            destructive: true,
+                            disabled: pending || loadError,
+                            onSelect: () => {
+                              setError(null);
+                              setRemoval(person);
+                            }
+                          }
+                        ]}
+                      />
+                    ) : (
+                      <TableCell className="text-right">
+                        {person.role === "owner"
+                          ? "Owner"
+                          : person.grants_paused_at !== null
+                            ? "Owner review required"
+                            : "Owner manages Admins"}
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>

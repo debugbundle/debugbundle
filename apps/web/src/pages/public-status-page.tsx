@@ -43,7 +43,7 @@ function PublicStatusPageContent(): JSX.Element {
       controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 15_000);
       try {
-        const response = await fetch(`${API_BASE}/v1/public/status/${publicId}`, {
+        const response = await fetch(`${API_BASE}/v1/public/status/${publicId}?include_maintenance=true`, {
           credentials: "omit",
           cache: "no-store",
           signal: controller.signal

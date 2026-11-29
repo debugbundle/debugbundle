@@ -1,3 +1,4 @@
+import type { AvailabilityIncidentSeverity } from "../../shared-types/src/availability-severity.js";
 import type { TierName } from "../../shared-types/src/index.js";
 import type {
   AvailabilityCheckDefinition,
@@ -10,6 +11,8 @@ export type AvailabilityCheckHealthStatus = "unknown" | "passing" | "failing" | 
 export type AvailabilityIncidentStatus = "open" | "resolved" | "regressed";
 
 export interface AvailabilityCheckRecord extends AvailabilityCheckDefinition {
+  maintenance_active?: true;
+  maintenance_verification_pending?: true;
   check_id: string;
   project_id: string;
   name: string;
@@ -17,6 +20,7 @@ export interface AvailabilityCheckRecord extends AvailabilityCheckDefinition {
   failure_threshold: number;
   recovery_threshold: number;
   environment: string;
+  incident_severity?: AvailabilityIncidentSeverity;
   service_name: string | null;
   enabled: boolean;
   status: AvailabilityCheckHealthStatus;
@@ -51,6 +55,7 @@ export interface AvailabilityCheckResultRecord {
   redirect_count: number;
   checked_url_host: string;
   final_url: string;
+  maintenance_window_id?: string;
 }
 
 export interface AvailabilityCheckDailyRollupRecord {
@@ -62,6 +67,7 @@ export interface AvailabilityCheckDailyRollupRecord {
   successful_checks: number;
   failed_checks: number;
   degraded_checks: number;
+  maintenance_checks?: number;
   avg_duration_ms: number | null;
   first_checked_at: string | null;
   last_checked_at: string | null;
@@ -78,6 +84,7 @@ export interface ClaimedAvailabilityCheck extends AvailabilityCheckDefinition {
   name: string;
   interval_seconds: number;
   environment: string;
+  incident_severity?: AvailabilityIncidentSeverity;
   service_name: string | null;
   due_at: string;
   claimed_at: string;
@@ -95,6 +102,7 @@ export interface RecordedAvailabilityCheckExecution {
     result_id: string;
     started_at: string;
     completed_at: string;
+    maintenance_window_id?: string;
   };
   next_status: Exclude<AvailabilityCheckHealthStatus, "paused">;
   emit_failure_event: boolean;
@@ -128,6 +136,7 @@ export interface AvailabilityCheckStore {
     failure_threshold: number;
     recovery_threshold: number;
     environment?: string | null;
+    incident_severity?: AvailabilityIncidentSeverity;
     service_name?: string | null;
     enabled: boolean;
     now: string;
@@ -147,6 +156,7 @@ export interface AvailabilityCheckStore {
     failure_threshold?: number;
     recovery_threshold?: number;
     environment?: string | null;
+    incident_severity?: AvailabilityIncidentSeverity;
     service_name?: string | null;
     enabled?: boolean;
     now: string;

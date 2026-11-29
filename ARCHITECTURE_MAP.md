@@ -1,3 +1,9 @@
+Core 1.33.0 and site 1.13.2 release qualification is tracked in
+[the release ledger](spec/release-1.33.0.md). CLI/MCP/OpenClaw 1.31.0 and
+shared-types 3.10.0 ship the new management and evidence contracts. New
+maintenance, environment/severity writes, durable cleanup and atomic allowance
+activation remain disabled until separately authorised and rollback-qualified.
+
 Core 1.32.1 dogfooding adoption pins `@debugbundle/sdk-node` 3.3.0 at the root for
 API/worker adapters and `@debugbundle/sdk-browser` 3.3.0 in `apps/web` and the
 companion `site` 1.13.1 checkout. The profile includes the existing public site service.
@@ -51,6 +57,14 @@ navigation without vertical scrollbars. Site 1.11.3 clips homepage artwork at
 the page shell and loads the existing canvas engine through a near-viewport
 dynamic import. Banner copy remains in PublicOfferNoticeControl. Contracts
 and distribution decisions are recorded in `spec/release-1.30.1.md`.
+
+The signed-in project layout owns the wrapping tab action slot. Project
+Analytics composes the same toolbar with its filter controls. Shared tables
+own horizontal overflow, and `table-row-actions.tsx` owns row menus and
+simple confirmations. Webhook endpoint and delivery cards paginate the bounded
+list responses in the browser and fetch histories only for visible endpoints.
+The signed-in shell supplies the phone content gutter. The shared
+`TabsScrollArea` uses it to scroll across the full viewport width on phones.
 
 Core 1.30.0 table selection: `selectable-table-actions.tsx` owns reusable shadcn row
 and conditional header checkboxes plus selection-only bulk actions. The People
@@ -558,6 +572,40 @@ durable continuation; million-visit load testing is deferred by the owner.
 
 # ARCHITECTURE MAP — DebugBundle
 
+Project and user deletion triggers in `object-deletion-schema.ts` create cleanup
+receipts beyond the lifetime of their metadata. Runtime object writes use
+`object-namespace-writer.ts`. The worker drains the due outbox with
+`object-namespace-cleanup.ts`, using the paged S3 adapter. Report artifact
+cleanup retains its own authority and lifecycle.
+
+Availability severity uses `shared-types/availability-severity.ts` for the allowed
+values and environment-derived default and `storage/availability-severity-schema.ts`
+for its additive column. The management store saves the value, the execution store
+reads it with the current result, and the existing grouping path persists severity
+on each new or regressed availability outage.
+
+`availability-maintenance-store.ts` owns the bounded, audited operator
+interval. The result trigger sits at the availability transaction boundary.
+`scoped-operator-store.ts` validates short-lived, capability-specific operator
+proofs. `availability-history.tsx` renders the original daily cards for the selected
+check, while `public-status-projection.ts` stays aggregate-only.
+
+`project-invite-resend.ts` rotates only eligible project invitation hashes
+in the organization/project/invitation lock order. The route dispatches through
+the existing project invitation mailer after commit.
+
+`request-route-evidence-store.ts` indexes bounded projections of already
+accepted request events and joins them to ordered deployments on exact physical
+scope. The retention worker removes expired observations. Capture policy owns
+the read-only projection and rule matching.
+
+Ordinary alert environment filters persist in `alert_rules.environments`.
+`storage/alert-environment-matching.ts` shares one predicate across rule
+matching, direct admission/dispatch and both email digest readers.
+`alert-environment-schema.ts` owns the additive column and readiness check.
+The existing alert clients negotiate opt-in reads independently of origin scope.
+The web editor composes `ProjectScopeMultiSelect`.
+
 Alert-scope correction (core 1.22.0, deployed): storage `alert-scope-projection.ts` resolves bounded
 accepted origin/service metadata in the requested view. `shared-types/alert-scope.ts`
 validates the descriptor; the existing alert API, typed client, CLI and ordinary
@@ -626,12 +674,27 @@ types, shared helpers, canonical reads and original-namespace bundle metadata;
 `metadata-probes.ts` retains its public facade; `metadata-probe-read.ts` owns
 credential-bounded SDK directives and manager inventory, while
 `metadata-probe-write.ts` owns fenced admission/current membership and preserved
-SDK signing identity. `project-probe-schema.ts` owns activation snapshots, lineage,
-immutable scope and combined limits. `metadata-probe-signing.ts` selects exact
+SDK signing identity. `probe-activation-usage-schema.ts` owns account receipts,
+the forward backfill and the compatibility trigger. `project-probe-schema.ts`
+owns activation snapshots, lineage, immutable scope and combined limits.
+`metadata-probe-signing.ts` selects exact
 deployed token/name context; auth primitives isolate broader snapshot keys.
 `project-rule-scope-schema.ts` and `project-automation-service-schema.ts` own saved
 rule snapshots and filter-name contexts. Webhook/GitHub management, worker delivery
 and record/type modules keep their original public facades.
+`lifecycle-webhook-intents.ts` shares fan-out allowance handling across
+incident and improvement publications. `webhook-delivery-admission.ts` owns
+transactional allowance checks and durable intent identity, including synthetic
+test admissions. It reads the same entitlement window as Billing through
+`billing-usage-context.ts`.
+`bundle-request-admission.ts` meters the durable generation insert for
+incident and improvement workers. Its account receipt outlives the retained
+owner while the bundle cap continues to read retained ownership.
+`alert-delivery-admission.ts` reads the shared account meter used by direct
+and grouped alerts and Smart Report email admission. Raw ingestion stores
+holds in `raw-ingestion-admission.ts` and settles them with the durable worker
+job. The worker reconciles expired holds from protected object readback.
+Analytics ingestion and flow admission share the analytics usage counters.
 `project-weekly-report-schema.ts` and `project-weekly-report-convergence.ts` retain
 equivalent schedule identities and accepted delivery scopes. Weekly claim history
 is fenced, and the worker keeps original IDs when retrying accepted origin work.
@@ -905,9 +968,9 @@ The private site's `content/docs/mcp/codex.mdx`, `content/docs/mcp/claude-code.m
 ### `packages/log-parser`
 
 - **Owns:** Shared CLI log parser registry, canonical `debugbundle-ndjson` handling, and first-party parsers for existing server log formats
-- **Exports:** `CANONICAL_LOG_FORMAT`, `ACCEPTED_LOG_FORMATS`, `formatAcceptedLogFormats()`, `parseAcceptedLogFormat()`, `parseLogFile()`, `buildProjectId()`
+- **Exports:** `CANONICAL_LOG_FORMAT`, `ACCEPTED_LOG_FORMATS`, `formatAcceptedLogFormats()`, `parseAcceptedLogFormat()`, `parseLogFile()`, `LogRecordDecoder`, `buildProjectId()`
 - **Depends on:** `shared-types`
-- **Invariant:** Parsers are package-owned and registry-driven; command modules do not embed parser-specific regex logic. `debugbundle-ndjson` remains the canonical structured interchange format for zero-install capture across unsupported languages.
+- **Invariant:** Parsers and record framing are package-owned and registry-driven. CLI streaming owns bounded file reads, file identity and mandatory sanitization before writing or sending. `debugbundle-ndjson` remains the canonical structured interchange format.
 
 ### `packages/sdk-node` _(lives in `debugbundle-js` repo)_
 
@@ -1161,7 +1224,7 @@ Public Reports labels retain existing `smart-reports` routes and capability name
   - `dogfooding.ts` — env-gated API SDK bootstrap and manual backend trigger registration
   - `audit-logging.ts` — fail-open audit log recording with actor-type resolution (browser session vs member token) and request IP hashing
   - `routes/account.ts` — owner-scoped browser-session account export, cached-avatar retrieval and Gravatar import with hosted per-user rate limiting, and destructive account deletion with exact confirmation phrase, email OTP verification, collaborator-membership teardown, external sole-owner/project-owner guards, and audit logging
-  - `routes/admin-analytics.ts` — internal browser-session-only aggregate product analytics summary route for the hosted `/analytics` page, gated by verified email auth plus `ADMIN_ANALYTICS_ACCESS_EMAILS` and returning `404` on all denial paths
+  - `routes/admin-analytics.ts` — internal browser-session-only aggregate product analytics summary route for the hosted `/internal/analytics` page, gated by verified email auth plus `ADMIN_ANALYTICS_ACCESS_EMAILS` and returning `404` on all denial paths
   - `routes/health.ts` — health/ready/live probes
   - `routes/auth.ts` — signup/login/logout/session, invite acceptance under the shared hosted auth rate limit, GitHub start/callback browser-auth flows, GitHub device bootstrap, GitHub access-token exchange, session auth-method disclosure, and best-effort GitHub avatar caching after browser OAuth completion
   - `openai-authorization-interaction.ts` / `openai-consent-access.ts` / `openai-oauth-http.ts` / `openai-plugin-runtime.ts` / `openai-reviewer-access.ts` — official OpenAI OAuth/OIDC discovery/authorize/token/revoke/UserInfo/JWKS composition, RFC 9207 response issuer, CIMD/client authentication, API-origin interaction parsing, verified-session consent, synthetic reviewer backend, feature gating, and expiry monitoring
@@ -1220,6 +1283,8 @@ Public Reports labels retain existing `smart-reports` routes and capability name
 - **Imports:** `bundle-engine`, `repro-engine`, `event-normalizer`, `shared-types`, `redaction`, `email`
 - **Key constraint:** All jobs must be idempotent; worker-owned severity inference must distinguish high-confidence failures from low-confidence opaque browser-native captures before alert filters run; lifecycle webhooks gate new intents against `monthly_webhook_deliveries` before queue insertion, alert evaluation achieves this by persisting one internal `alert_deliveries` row per alert/incident/dedupe key before immediate non-email delivery plus an `alert_email_digests` / `alert_email_digest_items` queue for fixed 10-second email batching. Failed direct sends keep their group and retry through the bounded durable evaluation job, without charging a second monthly delivery intent; other eligible destinations are still evaluated. Optional per-rule alert `cooldown_seconds` suppression checks recent `(alert_id, notification_key)` history without changing incident grouping, operational owner notifications are persisted in `operational_email_deliveries` before email transport attempts so webhook auto-disable, allowance, retention, and no-card trial lifecycle notices can retry independently, trial reminder/expiry scheduling uses `trial_lifecycle_events` as the cross-poll idempotency ledger after durable email queueing or expiry succeeds and re-checks billing state before downgrading expired trials, lower-tier downgrades preserve paid-feature setup while terminalizing in-flight paid-feature deliveries and depending on current-tier checks to pause Slack/GitHub/probes/hosted improvements/collaboration until re-upgrade, resolving reusable Slack destinations only after the claim row is written, weekly reporting now relies on persisted `bundle_generations` history plus `weekly_report_deliveries` claim rows before email or Slack transport is attempted, request/log hosted improvement bundles share the same retained-bundle-cap pruning path as failure bundles across one combined incident/improvement inventory while below-threshold candidates stay internal and incident-derived improvement opportunities only link to related failure bundles, GitHub dispatch achieves idempotency via `github_dispatch_deliveries` claim rows with cooldown enforcement before `repository_dispatch` API calls and non-retryable `skipped` rows for DebugBundle-side hourly suppressions, and worker-triggered lifecycle transitions may record deletion-safe account analytics counters without retaining payload data or deleted account joins
 - **Availability lane:** Hosted health checks run in a bounded in-process lane separate from the serialized Redis job priority chain. Storage claim eligibility applies plan-derived per-project, monitored-project, and organization-active-check caps; legacy intervals below a current plan floor are clamped at read/claim/record boundaries rather than migrated. The lane batch-claims due checks, executes them concurrently under `AVAILABILITY_CHECK_CONCURRENCY`, uses `AVAILABILITY_CHECK_CLAIM_BATCH_SIZE` and `AVAILABILITY_CHECK_LOOP_INTERVAL_MS` for cost-friendly tuning, records lag/backlog metrics, and emits rate-limited worker dogfood warnings when due-check lag indicates saturation. Monitor-internal results retain diagnostics without changing customer health, incident thresholds, or daily uptime; the worker logs an aggregate and rate-limits its own dogfood incident.
+  - `packages/storage/src/availability-network-verification.ts` verifies ambiguous network failures before the worker records a scheduled check. Verification is local to the worker and concurrent checks share one pair of fresh, guarded HTTPS connections.
+  - The worker releases its availability slot while waiting for shared verification and reacquires a slot before recording the result. Pending observations are bounded by the claimed batch.
 - **Alert email retry:** `alert_email_digests` retains one durable digest identity when its provider fails. The existing `deliver-alert-email-digest` worker job retries with bounded backoff; scheduler claims older than ten minutes can be reclaimed if enqueue was interrupted. Provider exception text is not persisted.
 - **Analytics lane:** `aggregate-analytics-events` validates short-lived raw analytics objects, ledgers each event/unique subject before idempotent hourly/daily rollup writes, and maintains bounded completed journey artifacts. Deterministic evaluators cover funnel dropoff, route loops/fixed friction markers, route exit regression, deploy conversion regression, and incident reach; the six-hour leased scheduler scans only enabled projects with recent daily activity in cursor-bounded batches. Bundle requests can be standalone or opportunity-linked, retry failed deterministic generations, and are processed by a bounded worker using aggregate metrics plus ranked redacted journeys. Hourly/daily/raw/sample/bundle retention windows remain independent. The analytics lane, transport buffer, quota ledger, and failure handling stay separate from incident grouping and debug capture.
 - **Analytics generation scope:** Generation workers accept legacy top-level service/environment scope plus the public API's nested safe filters; an explicit normalized route narrows route and journey-pattern evidence at the aggregate query boundary, and feature-usage artifacts include bounded aggregate action metrics.
@@ -1285,6 +1350,23 @@ Public Reports labels retain existing `smart-reports` routes and capability name
 
 ### `apps/web`
 
+- **Signed-in navigation:** `app.tsx` maintains a stable shell and header for
+  protected views. `pending-content.tsx` and `use-delayed-visibility.ts` provide
+  delayed busy feedback to route and inventory panels. `project-url.ts` encodes
+  the UUID in a descriptive browser path and `project-layout.tsx` resolves it
+  through the existing authorised project inventory before replacing stale links.
+  `browser-internal-access.ts` projects existing operator eligibility into the
+  opted-in session response. `internal-access.tsx` consumes those visibility hints
+  and supports direct links during mixed-version rollout. `internal-page.tsx`
+  renders linkable panels and the shared email gate.
+  `request-route-suggestions-card.tsx` places read-only evidence in Project
+  Improvements and links authorised editors to Capture policy. Expanding the panel fetches
+  one bounded result. Its table pages locally and expands individual routes from that result.
+- **Overview charts:** `section-cards.tsx`, `count-line-chart.tsx` and the existing
+  health strip are shared by the overview surfaces. Project Overview reads scoped
+  incident history and a compact first-party analytics series. Analytics Overview
+  opts into the same bounded rollup query with its summary.
+  `packages/storage/src/analytics-overview-series.ts` owns that query.
 - **Dashboard reads:** `lib/api-client.ts` scopes the opt-in management GET cache
   and rate-limit backoff to the active session and workspace. API adapters own
   cache lifetimes and save invalidation. The dashboard setup provider skips
@@ -1889,3 +1971,6 @@ is recorded in [the dated release record](spec/release-20261114.md). The public
 Rust registry gate belongs to `scripts/check-rust-release.mjs`; SDK publication
 remains owned by the standalone Rust repository's qualified tag workflow. CLI
 1.25.1 is a documentation-only follow-up; unchanged MCP 1.25.0 bytes are verified.
+
+
+Workspace incident history uses the additive incident-trends migration and a transaction-bound lifecycle trigger. The storage reader applies the incident list's project and origin authority, then returns both comparisons, seven daily buckets and the eligible month’s daily buckets in one read. The web dashboard shares its existing session-scoped read cache. The incident table retains independent pagination and accepts a project filter.

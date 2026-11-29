@@ -668,6 +668,7 @@ it("shows actual shared monthly allowance and warns when configured demand excee
   expect(within(allowance).getByText("33 of 40 reports remaining")).toBeTruthy();
   expect(within(allowance).getByText(/90 scheduled before the reset/)).toBeTruthy();
   expect(within(allowance).getByText(/Runs beyond the allowance will be skipped/)).toBeTruthy();
+  expect(within(allowance).queryByText("How the allowance works")).not.toBeInTheDocument();
 });
 it("keeps report definitions visible when the separate allowance forecast is unavailable", async () => {
   setup();

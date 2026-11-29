@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { fetchGuardedOutbound } from "./alert-outbound-guard.js";
+import { fetchGuardedOutbound, OutboundDnsLookupError } from "./alert-outbound-guard.js";
 
 export type AvailabilityCheckMethod = "GET" | "HEAD";
 
@@ -244,10 +244,13 @@ function redactUrlForEvidence(url: URL): string {
   return redacted.toString();
 }
 
-function classifyNetworkError(
+export function classifyNetworkError(
   error: unknown
 ): Pick<AvailabilityCheckExecutionResult, "status" | "error_kind" | "error_message"> {
   if (error instanceof AvailabilityCheckValidationError) {
+    if (error.code === "dns_lookup_failed") {
+      return { status: "dns_error", error_kind: "dns_error", error_message: "DNS lookup failed." };
+    }
     return {
       status: "security_blocked",
       error_kind: error.code,
@@ -267,6 +270,9 @@ function classifyNetworkError(
   const causes: string[] = [];
   let current: unknown = error;
   for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
+    if (current instanceof OutboundDnsLookupError) {
+      return { status: "dns_error", error_kind: "dns_error", error_message: "DNS lookup failed." };
+    }
     causes.push(current.message);
     if ("code" in current && typeof current.code === "string") {
       causes.push(current.code);
@@ -345,13 +351,14 @@ export async function executeAvailabilityCheck(
 ): Promise<AvailabilityCheckExecutionResult> {
   const startedAt = Date.now();
   let currentUrl = new URL(input.url);
-  await assertSafeUrlTarget(currentUrl);
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), input.timeout_ms);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   let redirectCount = 0;
 
   try {
+    await assertSafeUrlTarget(currentUrl);
+    timeout = setTimeout(() => controller.abort(), input.timeout_ms);
     for (;;) {
       const response = await fetchGuardedOutbound(currentUrl.toString(), {
         method: input.method,
@@ -421,6 +428,14 @@ export async function executeAvailabilityCheck(
       };
     }
   } catch (error) {
+    // Keep the rejection contract for invalid definitions. A DNS outage on a
+    // previously accepted target is an execution result for the worker to verify.
+    if (
+      timeout === undefined &&
+      !(error instanceof AvailabilityCheckValidationError && error.code === "dns_lookup_failed")
+    ) {
+      throw error;
+    }
     const classified = classifyNetworkError(error);
     return {
       ...classified,

@@ -15,6 +15,49 @@ import {
 } from "../../helpers/worker-bundle-delivery.js";
 
 describe("worker bundle persistence", () => {
+  it("keeps the triggering outage severity in a delayed bundle after the incident regresses", async () => {
+    const job = {
+      project_id: "proj_123",
+      incident_id: "inc_123",
+      event_id: "evt_123",
+      occurred_at: "2026-03-12T00:00:00.000Z",
+      occurrence_count: 1,
+      trigger: "occurrence_threshold",
+      availability_episode_severity: "critical"
+    };
+    const putObject = vi.fn().mockResolvedValue(undefined);
+    await processNextBuildBundleJob({
+      queue: { dequeue: vi.fn().mockResolvedValue(job), enqueue: vi.fn() },
+      incidentStore: {
+        getBundleBuildContext: vi.fn().mockResolvedValue({
+          incident_id: job.incident_id,
+          project_id: job.project_id,
+          service_id: null,
+          service_name: "checkout",
+          service_framework: null,
+          service_runtime: null,
+          environment: "production",
+          fingerprint: "availability:checkout",
+          title: "Checkout unavailable",
+          severity: "medium",
+          first_seen_at: job.occurred_at,
+          last_seen_at: "2026-03-12T00:10:00.000Z",
+          occurrence_count: 2,
+          source_event_types: ["request_event"]
+        }),
+        reserveBundleGeneration: vi.fn().mockResolvedValue(createReservedBundleGeneration())
+      },
+      objectStore: { putObject }
+    });
+    const { body } = putObject.mock.calls[0]![0] as { body: Buffer };
+    const stored = BundleV1Schema.parse(JSON.parse(gunzipSync(body).toString("utf8")));
+    expect([
+      stored.signal.severity,
+      stored.summary.severity,
+      stored.impact.business_criticality
+    ]).toEqual(["critical", "critical", "critical"]);
+  });
+
   it("preserves a completed recovery bundle when an older context job arrives later", async () => {
     const events = rustSdkEvents();
     const primary = events[0]!;

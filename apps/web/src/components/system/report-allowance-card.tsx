@@ -34,37 +34,28 @@ export function ReportAllowanceCard({
           )}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {value ? (
-          <>
-            {!value.scope_complete ? (
-              <p className="text-sm text-muted-foreground">
-                This forecast covers schedules you can read. Other schedules and manual reports can
-                also use the shared pool.
-              </p>
-            ) : null}
-            <details className="text-sm text-muted-foreground">
-              <summary className="cursor-pointer focus-visible:outline-ring">
-                How the allowance works
-              </summary>
-              <p className="mt-2">
-                Scheduled and manual reports share this pool. Annual billing uses monthly
-                allowances. This window runs from {reportTimeLabel(value.window.starts_at)} to{" "}
-                {reportTimeLabel(value.window.ends_at)}. Scheduled demand is a forecast; manual
-                reports and schedule changes can alter it.
-              </p>
-            </details>
-            {value.schedule_exceeds_remaining ? (
-              <Notice>
-                Scheduled demand exceeds the remaining allowance. Runs beyond the allowance will be
-                skipped.
-              </Notice>
-            ) : null}
-          </>
-        ) : (
-          <p>The shared allowance could not be loaded. Refresh to try again.</p>
-        )}
-      </CardContent>
+      {(!value || !value.scope_complete || value.schedule_exceeds_remaining) && (
+        <CardContent className="flex flex-col gap-3">
+          {value ? (
+            <>
+              {!value.scope_complete ? (
+                <p className="text-sm text-muted-foreground">
+                  This forecast covers schedules you can read. Other schedules and manual reports
+                  can also use the shared pool.
+                </p>
+              ) : null}
+              {value.schedule_exceeds_remaining ? (
+                <Notice>
+                  Scheduled demand exceeds the remaining allowance. Runs beyond the allowance will
+                  be skipped.
+                </Notice>
+              ) : null}
+            </>
+          ) : (
+            <p>The shared allowance could not be loaded. Refresh to try again.</p>
+          )}
+        </CardContent>
+      )}
     </Card>
   );
 }

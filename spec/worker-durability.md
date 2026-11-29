@@ -8,6 +8,8 @@ The existing worker process consumes a Postgres job journal using the existing s
 
 Normalization commits its `processed_events` marker, grouping job and eligible optional-improvement job in one database transaction. Grouping commits incident creation/counting, event references, retention metadata, analytics correlation and all required follow-up jobs in one transaction. A transaction-scoped advisory lock serializes one project/service/environment/fingerprint. Domain transactions on that connection use savepoints, preventing an inner retention or analytics operation from committing the outer handoff. Redis frequency counters remain event-ID-deduplicated and reconstructible; scoped snapshot writes share the transaction connection.
 
+Availability workers include the recorded `availability_episode_severity` in `build-bundle` jobs. A delayed build or retry uses that value for the triggering episode after it verifies ownership of the source event. Jobs queued without the field use the persisted incident severity.
+
 Analytics rollups acquire their correlation locks in a separate statement before writing route/session evidence. A lock buried inside a matching-row CTE can be optimized away when no match is visible, or retain a snapshot from before a competing commit; the explicit lock makes the subsequent reads observe the completed incident transaction.
 
 A job is claimed before the transaction acquires its connection, so a one-connection pool can process a transactional stage. SQL statements have a local 30-second limit and idle transactions a 60-second limit. An event read failure rolls the stage back. Raw-event object deletion happens through an explicit post-commit job, restricted to the owning project's raw-event prefix.

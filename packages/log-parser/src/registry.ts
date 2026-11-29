@@ -3,6 +3,7 @@ import type { EventEnvelope } from "../../shared-types/src/index.js";
 import { parseApacheError } from "./parsers/apache-error.js";
 import { parseDebugbundleNdjson } from "./parsers/debugbundle-ndjson.js";
 import { parsePhpError } from "./parsers/php-error.js";
+import { parseGoSlog, parsePino } from "./parsers/structured-json.js";
 import { ACCEPTED_LOG_FORMATS, type AcceptedLogFormat, type LogParserInput, type RegisteredLogParser } from "./types.js";
 
 const BUILTIN_LOG_PARSERS: ReadonlyArray<RegisteredLogParser> = [
@@ -17,7 +18,9 @@ const BUILTIN_LOG_PARSERS: ReadonlyArray<RegisteredLogParser> = [
   {
     format: "apache-error",
     parse: (content, input) => parseApacheError(content, input)
-  }
+  },
+  { format: "pino-json", parse: parsePino },
+  { format: "go-slog-json", parse: parseGoSlog }
 ];
 
 export function formatAcceptedLogFormats(): string {

@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 
 import { createApiServer } from "../../apps/api/src/server.ts";
 import { mockedObject, type MockedMethods } from "./vitest.ts";
@@ -25,6 +25,7 @@ export function createProbeRouteServer(
     capturePolicyManagement?: CapturePolicyManagementDependency;
     analyticsSettingsManagement?: ApiServerDependencies["analyticsSettingsManagement"];
     billingManagement?: Partial<BillingManagementDependency>;
+    atomicMonthlyProbeAdmission?: boolean;
     probeManagement?: ProbeManagementDependency;
     projectManagement?: Partial<ProjectManagementDependency>;
     operationalEmailDelivery?: ApiServerDependencies["operationalEmailDelivery"];
@@ -50,6 +51,7 @@ export function createProbeRouteServer(
         });
 
   return createApiServer({
+    atomicMonthlyProbeAdmission: overrides.atomicMonthlyProbeAdmission === true,
     ingestionPersistence: {
       persistAndEnqueue: vi.fn()
     },
@@ -138,5 +140,21 @@ export function createProbeRouteServer(
     capturePolicyManagement: overrides.capturePolicyManagement,
     analyticsSettingsManagement: overrides.analyticsSettingsManagement,
     billingManagement
+  });
+}
+
+export function useTestProbeTriggerSecret(): void {
+  const originalProbeTriggerSecret = process.env["DEBUGBUNDLE_PROBE_TRIGGER_SECRET"];
+  beforeEach(() => {
+    process.env["DEBUGBUNDLE_PROBE_TRIGGER_SECRET"] = "test-probe-secret";
+  });
+
+  afterEach(() => {
+    if (originalProbeTriggerSecret === undefined) {
+      delete process.env["DEBUGBUNDLE_PROBE_TRIGGER_SECRET"];
+      return;
+    }
+
+    process.env["DEBUGBUNDLE_PROBE_TRIGGER_SECRET"] = originalProbeTriggerSecret;
   });
 }

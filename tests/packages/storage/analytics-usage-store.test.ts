@@ -79,7 +79,9 @@ describe("analytics usage store", () => {
 
     expect(query).toHaveBeenCalledOnce();
     expect(query.mock.calls[0]?.[0]).toContain("ON CONFLICT (organization_id, period_starts_at)");
-    expect(query.mock.calls[0]?.[0]).toContain("WHERE analytics_usage_counters.analytics_events");
+    expect(query.mock.calls[0]?.[0]).toContain(
+      "analytics_usage_counters.analytics_events + EXCLUDED.analytics_events <= $7"
+    );
     expect(query.mock.calls[0]?.[1]).toEqual([ORGANIZATION_ID, FROM, 3, 1, 1, 0, 20, 10, 5, 5]);
   });
 
@@ -259,7 +261,10 @@ describe("analytics usage store", () => {
       allowed: true,
       claimed_keys: ["event:event-1", "session:session-1"]
     });
-    await expect(store.claimAnalyticsUsageForOrganization(input)).resolves.toEqual({
+    const reducedLimits = { ...input.limits, monthly_analytics_sessions: 0 };
+    await expect(
+      store.claimAnalyticsUsageForOrganization({ ...input, limits: reducedLimits })
+    ).resolves.toEqual({
       allowed: true,
       usage: {
         monthly_analytics_events: 1,
@@ -274,6 +279,29 @@ describe("analytics usage store", () => {
     expect(
       query.mock.calls.filter(([sql]) => String(sql).includes("UPDATE analytics_usage_counters"))
     ).toHaveLength(1);
+    await expect(
+      store.claimAnalyticsUsageForOrganization({
+        ...input,
+        limits: reducedLimits,
+        analytics_sessions: 0,
+        claims: [{ claim_key: "event:event-2", metric: "analytics_events" }]
+      })
+    ).resolves.toMatchObject({
+      allowed: true,
+      usage: { monthly_analytics_events: 2, monthly_analytics_sessions: 1 },
+      claimed_keys: ["event:event-2"]
+    });
+    await expect(
+      store.claimAnalyticsUsageForOrganization({
+        ...input,
+        limits: reducedLimits,
+        claims: [
+          { claim_key: "event:event-3", metric: "analytics_events" },
+          { claim_key: "session:session-3", metric: "analytics_sessions" }
+        ]
+      })
+    ).resolves.toMatchObject({ allowed: false, metric: "monthly_analytics_sessions" });
+    expect(usage.analytics_events).toBe(2);
   });
 
   it("releases idempotency claims and their exact counters atomically", async (): Promise<void> => {
@@ -292,7 +320,7 @@ describe("analytics usage store", () => {
 
     expect(query).toHaveBeenCalledOnce();
     expect(String(query.mock.calls[0]?.[0])).toContain("DELETE FROM analytics_usage_claims");
-    expect(String(query.mock.calls[0]?.[0])).toContain("RETURNING metric");
+    expect(String(query.mock.calls[0]?.[0])).toContain("RETURNING claims.metric");
     expect(String(query.mock.calls[0]?.[0])).toContain("FROM deltas");
     expect(query.mock.calls[0]?.[1]).toEqual([
       ORGANIZATION_ID,

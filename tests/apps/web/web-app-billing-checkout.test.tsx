@@ -73,7 +73,6 @@ describe("billing checkout", () => {
     render(<App initialEntries={["/billing"]} />);
 
     expect(await screen.findByRole("heading", { name: /billing/i, level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /billing/i })).toBeInTheDocument();
     expect((await screen.findAllByText(/current plan/i)).length).toBeGreaterThan(0);
     expect(screen.getByText(/active projects/i)).toBeInTheDocument();
     expect(screen.getByText(/total allowance units/i)).toBeInTheDocument();

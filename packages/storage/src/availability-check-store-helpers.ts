@@ -1,3 +1,4 @@
+import { AvailabilityIncidentSeveritySchema } from "../../shared-types/src/availability-severity.js";
 import { ruleActorAllowedSql } from "./project-rule-access.js";
 import { getTierCapabilities, type TierName } from "../../shared-types/src/index.js";
 import type { Queryable } from "./migrations.js";
@@ -151,6 +152,8 @@ export function mapAvailabilityCheckRow(row: Record<string, unknown>): Availabil
     row["linked_incident_status"] === "regressed"
       ? (row["linked_incident_status"] as AvailabilityIncidentStatus)
       : null;
+  const maintenanceActive = display.status !== "paused" && row["maintenance_active"] === true;
+  const maintenancePending = display.status !== "paused" && row["maintenance_verification_pending"] === true;
 
   return {
     check_id: String(row["check_id"]),
@@ -168,9 +171,13 @@ export function mapAvailabilityCheckRow(row: Record<string, unknown>): Availabil
     failure_threshold: Number(row["failure_threshold"]),
     recovery_threshold: Number(row["recovery_threshold"]),
     environment: String(row["environment"]),
+      ...(row["incident_severity"] === undefined ? {} : { incident_severity: AvailabilityIncidentSeveritySchema.parse(row["incident_severity"]) }),
     service_name: typeof row["service_name"] === "string" ? row["service_name"] : null,
     enabled: Boolean(row["enabled"]),
-    status: display.status,
+    status: (maintenanceActive || maintenancePending) && display.status === "passing"
+      ? "unknown" : display.status,
+    ...(maintenanceActive ? { maintenance_active: true as const } : {}),
+    ...(maintenancePending ? { maintenance_verification_pending: true as const } : {}),
     paused_reason: display.paused_reason,
     organization_plan: organizationPlan,
     consecutive_failures: Number(row["consecutive_failures"]),

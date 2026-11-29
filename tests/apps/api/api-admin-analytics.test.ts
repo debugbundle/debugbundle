@@ -157,11 +157,13 @@ function createMalformedBreakdown() {
   };
 }
 
-function createServer(overrides: {
-  adminAnalytics?: Partial<NonNullable<ApiServerDependencies["adminAnalytics"]>>;
-  auditLogging?: ApiServerDependencies["auditLogging"];
-  webAuth?: NonNullable<ApiServerDependencies["webAuth"]>;
-} = {}): ReturnType<typeof createApiServer> {
+function createServer(
+  overrides: {
+    adminAnalytics?: Partial<NonNullable<ApiServerDependencies["adminAnalytics"]>>;
+    auditLogging?: ApiServerDependencies["auditLogging"];
+    webAuth?: NonNullable<ApiServerDependencies["webAuth"]>;
+  } = {}
+): ReturnType<typeof createApiServer> {
   const adminAnalytics =
     overrides.adminAnalytics === undefined
       ? undefined
@@ -245,6 +247,25 @@ describe("api admin analytics routes", () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(response.json()).toEqual({ status: "email_auth_required" });
+
+    const session = await app.inject({
+      method: "GET",
+      url: "/v1/auth/session",
+      headers: {
+        cookie: "dbundle_session=session-secret",
+        accept: "application/json; profile=debugbundle-internal"
+      }
+    });
+    expect(session.statusCode).toBe(200);
+    expect(session.json().session.internal_access).toEqual({
+      analytics: "email_auth_required"
+    });
+    const legacy = await app.inject({
+      method: "GET",
+      url: "/v1/auth/session",
+      headers: { cookie: "dbundle_session=session-secret" }
+    });
+    expect(legacy.json().session).not.toHaveProperty("internal_access");
   });
 
   it("returns ready access status for allowlisted email-authenticated sessions", async (): Promise<void> => {

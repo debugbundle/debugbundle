@@ -1,3 +1,4 @@
+import { AlertCoverageQuerySchema, AlertCoverageSchema } from "../../../packages/shared-types/src/alert-coverage.js";
 import {
   z,
   AlertsQuerySchema,
@@ -43,6 +44,22 @@ import {
 
 export function notificationsOperations(): OperationSpec[] {
   return [
+    {
+      method: "get",
+      path: "/v1/projects/{id}/alert-coverage",
+      operationId: "getAlertCoverage",
+      summary: "Preview notification coverage for new and recurring incidents",
+      tags: ["Alerts"],
+      security: anyMemberAuth,
+      params: ProjectParamsSchema,
+      query: AlertCoverageQuerySchema,
+      responses: {
+        "200": { description: "Read-only coverage by channel and lifecycle event.", schema: component("AlertCoverageResponse", z.strictObject({ coverage: AlertCoverageSchema })) },
+        "400": { description: "Invalid coverage context.", schema: apiError },
+        "401": { description: "Authentication is invalid.", schema: apiError },
+        "404": { description: "Project or coverage is unavailable.", schema: apiError }
+      }
+    },
     {
       method: "get",
       path: "/v1/slack/app/install-url",
@@ -162,7 +179,7 @@ export function notificationsOperations(): OperationSpec[] {
       security: anyMemberAuth,
       query: AlertsQuerySchema,
       responses: {
-        "200": { description: "Alert rules.", schema: alertsResponse },
+        "200": { description: "Alert rules. Include environment filters with include_environments=true.", schema: alertsResponse },
         "400": { description: "Invalid query parameters.", schema: apiError },
         "401": { description: "Authentication is invalid.", schema: apiError },
         "404": { description: "Project was not found.", schema: apiError }
@@ -179,6 +196,7 @@ export function notificationsOperations(): OperationSpec[] {
       requestBody: component("CreateAlertBody", CreateAlertBodySchema),
       responses: {
         "201": { description: "Alert rule created.", schema: alertResponse },
+        "503": { description: "Environment filter writes are paused.", schema: apiError },
         "400": { description: "Invalid request body.", schema: apiError },
         "401": { description: "Authentication is invalid.", schema: apiError },
         "404": { description: "Project was not found.", schema: apiError }
@@ -196,6 +214,7 @@ export function notificationsOperations(): OperationSpec[] {
       requestBody: component("UpdateAlertBody", UpdateAlertBodySchema),
       responses: {
         "200": { description: "Updated alert rule.", schema: alertResponse },
+        "503": { description: "Environment filter writes are paused.", schema: apiError },
         "400": { description: "Invalid alert id or request body.", schema: apiError },
         "401": { description: "Authentication is invalid.", schema: apiError },
         "404": { description: "Alert was not found.", schema: apiError }

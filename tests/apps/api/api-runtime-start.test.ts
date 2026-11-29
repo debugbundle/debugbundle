@@ -165,9 +165,8 @@ describe("api runtime start", () => {
       API_PORT: "3010"
     });
 
-    // The current runtime validates additive access, financial, reporting and
-    // capture-rule structures alongside the installed ledger and project scopes.
-    expect(queryMock).toHaveBeenCalledTimes(30);
+    // Startup validates each installed guard alongside the ordered ledger.
+    expect(queryMock).toHaveBeenCalledTimes(42);
     for (const guard of [
       "referral_creator_email_deliveries",
       "referral_creator_email_state",
@@ -176,7 +175,19 @@ describe("api runtime start", () => {
       "report_runs_factual_no_ai",
       "capture_rule_threshold_events_bucket_idx",
       "project_analytics_review_privacy_guard",
-      "improvement_reviews_context_size_check"
+      "improvement_reviews_context_size_check",
+      "alert_rules_environments_check",
+      "incident_severity",
+      "object_namespace_leases",
+      "probe_activation_usage",
+      "webhook_delivery_usage",
+      "bundle_request_usage",
+      "alert_delivery_usage",
+      "raw_ingestion_admissions",
+      "analytics_usage_claims_ingestion_due_idx",
+      "availability_results_classify_maintenance",
+      "last_resent_at",
+      "request_route_evidence_expiry_idx"
     ])
       expect(queryMock).toHaveBeenCalledWith(expect.stringContaining(guard), []);
     expect(queryMock).toHaveBeenCalledWith(

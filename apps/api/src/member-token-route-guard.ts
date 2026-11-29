@@ -14,6 +14,7 @@ const DATA_READ_ROUTES = new Set([
   "/v1/projects",
   "/v1/services",
   "/v1/incidents",
+  "/v1/incidents/trends",
   "/v1/incidents/:id",
   "/v1/incidents/:id/context",
   "/v1/incidents/:id/bundle",

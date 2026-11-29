@@ -1,3 +1,4 @@
+import { PendingContent } from "../components/system/pending-content.js";
 import { MetadataSeparator } from "../components/system/metadata-separator.js";
 import { FileTextIcon, HistoryIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { hasReportEntitlement } from "../../../../packages/shared-types/src/tier-capabilities.js";
@@ -73,7 +74,6 @@ export function ReportsPage(): JSX.Element {
     current = useReportContext(key);
   useEffect(() => {
     let active = true;
-    setData(null);
     setLoadingMore(false);
     setError(null);
     if (!session) return;
@@ -185,7 +185,11 @@ export function ReportsPage(): JSX.Element {
           onRetry={() => setRevision((value) => value + 1)}
         />
       ) : null}
-      {!visible && !error && hasReportAccess ? <Skeleton className="h-48 w-full" /> : null}
+      {!visible && !error && hasReportAccess ? (
+        <PendingContent className="min-h-48">
+          <Skeleton className="h-48 w-full" />
+        </PendingContent>
+      ) : null}
       {visible ? (
         <>
           <ReportAllowanceCard

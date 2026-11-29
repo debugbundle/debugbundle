@@ -22,8 +22,8 @@ export interface PublicStatusPageStore {
   getSettings(scope: Scope): Promise<StoredSettings>;
   saveSettings(scope: Scope, input: PublicStatusSettings): Promise<StoredSettings>;
   listOptions(scope: Scope, query?: PublicStatusOptionsQuery): Promise<PublicStatusOptions>;
-  getPublicPage(publicId: string): Promise<PublicStatusPage | null>;
-  preview(scope: Scope): Promise<PublicStatusPage | null>;
+  getPublicPage(publicId: string, includeMaintenance?: boolean): Promise<PublicStatusPage | null>;
+  preview(scope: Scope, includeMaintenance?: boolean): Promise<PublicStatusPage | null>;
 }
 type PageRow = { id: string; public_id: string; title: string; enabled: boolean } & Record<
   string,
@@ -147,6 +147,7 @@ async function source(
     SELECT page.title,p.id::text AS project_id,p.name AS project_name,eligible.*,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('day',r.day::text,'state',r.state,'total_checks',r.total_checks,
       'successful_checks',r.successful_checks,'failed_checks',r.failed_checks,'degraded_checks',r.degraded_checks,
+      'maintenance_checks',r.maintenance_checks,
       'downtime_seconds',r.downtime_seconds,'incident_ids',r.incident_ids,'last_checked_at',r.last_checked_at)
       ORDER BY r.day) FROM availability_check_daily_rollups r WHERE r.check_id=eligible.check_id::uuid
       AND r.project_id=p.id AND r.day >= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date - 29
@@ -250,18 +251,19 @@ export function createPublicStatusPageStore(db: Queryable): PublicStatusPageStor
         next_cursor: rows.rows.length > 50 ? rows.rows[49]!.project_id : null
       };
     },
-    async getPublicPage(public_id: string) {
-      return readPublicStatus(db, { public_id });
+    async getPublicPage(public_id: string, includeMaintenance = false) {
+      return readPublicStatus(db, { public_id }, includeMaintenance);
     },
-    async preview(scope: Scope) {
+    async preview(scope: Scope, includeMaintenance = false) {
       await ownedAnchor(db, scope);
-      return readPublicStatus(db, { scope });
+      return readPublicStatus(db, { scope }, includeMaintenance);
     }
   };
 }
 async function readPublicStatus(
   db: Queryable,
-  input: { public_id?: string; scope?: Scope }
+  input: { public_id?: string; scope?: Scope },
+  includeMaintenance: boolean
 ): Promise<PublicStatusPage | null> {
   const rows = await source(db, input);
   if (!rows[0]) return null;
@@ -284,5 +286,5 @@ async function readPublicStatus(
     });
     projects.set(p.project_id, p);
   }
-  return projectPublicStatus(String(rows[0]["title"]), [...projects.values()], new Date());
+  return projectPublicStatus(String(rows[0]["title"]), [...projects.values()], new Date(), includeMaintenance);
 }

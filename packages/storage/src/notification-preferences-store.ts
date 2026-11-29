@@ -27,6 +27,8 @@ export interface NotificationDeliveryInput {
   channel: NotificationChannel;
   recipient?: string;
   incident_id?: string;
+  /** A read-only preview has a known source but no persisted incident. */
+  availability_preview?: boolean;
   occurred_at?: string;
   now?: Date;
 }
@@ -193,7 +195,7 @@ export function createNotificationPreferencesStore(db: Queryable): NotificationP
           project: await read(scope),
           channel: input.channel,
           now,
-          health: row!.health,
+          health: row!.health || input.availability_preview === true,
           ...(input.occurred_at === undefined ? {} : { occurredAt: input.occurred_at })
         });
       }

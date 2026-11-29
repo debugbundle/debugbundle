@@ -31,7 +31,7 @@ export function TableListFooter({
   return (
     <CardFooter
       className={cn(
-        "flex-col items-end gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-4",
+        "mt-auto flex-col items-end gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-4",
         className
       )}
     >

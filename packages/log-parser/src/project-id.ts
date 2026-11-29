@@ -67,7 +67,7 @@ export function buildBackendExceptionEvent(
       "debugbundle-log-ingest-event-v1",
       input.format,
       input.filePath,
-      String(eventIndex),
+      String((input.recordOffset ?? 0) + eventIndex),
       parsedEvent.occurredAt,
       parsedEvent.exceptionName,
       parsedEvent.message,

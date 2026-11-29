@@ -1,3 +1,4 @@
+import { AvailabilityIncidentSeveritySchema } from "../../../packages/shared-types/src/availability-severity.js";
 import { z } from "zod";
 
 import { SESSION_COOKIE_NAME } from "../../../packages/auth/src/index.js";
@@ -62,6 +63,8 @@ import {
   AccountDeleteRequestOtpBodySchema,
   AcceptInviteBodySchema,
   AvailabilityCheckCreateBodySchema,
+  AvailabilityCheckHistoryQuerySchema,
+  AvailabilityCheckListQuerySchema,
   AvailabilityCheckTestBodySchema,
   AvailabilityCheckUpdateBodySchema,
   AlertsQuerySchema,
@@ -173,6 +176,8 @@ export {
   AccountDeleteRequestOtpBodySchema,
   AcceptInviteBodySchema,
   AvailabilityCheckCreateBodySchema,
+  AvailabilityCheckHistoryQuerySchema,
+  AvailabilityCheckListQuerySchema,
   AvailabilityCheckTestBodySchema,
   AvailabilityCheckUpdateBodySchema,
   AlertsQuerySchema,
@@ -297,6 +302,14 @@ export const AcceptInviteResponseSchema = z
   .strict();
 export const WebSessionSchema = z
   .object({
+    internal_access: z
+      .object({
+        analytics: z.enum(["ready", "email_auth_required"]).optional(),
+        programmes: z.enum(["ready", "email_auth_required"]).optional(),
+        maintenance: z.enum(["ready", "email_auth_required"]).optional()
+      })
+      .strict()
+      .optional(),
     session_id: z.string(),
     user_id: z.string(),
     email: z.string().email(),
@@ -611,7 +624,8 @@ export const AvailabilityCheckLimitsSchema = z
     max_monitored_projects_per_organization: z.number().int().nonnegative(),
     max_active_checks_per_organization: z.number().int().nonnegative(),
     min_interval_seconds: z.number().int().positive(),
-    recommended_failure_threshold: z.number().int().min(1).max(10)
+    recommended_failure_threshold: z.number().int().min(1).max(10),
+    incident_severity_configurable: z.boolean().optional()
   })
   .strict();
 export const AvailabilityCheckRecordSchema = z
@@ -627,6 +641,9 @@ export const AvailabilityCheckRecordSchema = z
     interval_seconds: z.number().int().min(30),
     failure_threshold: z.number().int().min(1).max(10),
     recovery_threshold: z.number().int().min(1).max(10),
+    incident_severity: AvailabilityIncidentSeveritySchema.optional(),
+    maintenance_active: z.literal(true).optional(),
+    maintenance_verification_pending: z.literal(true).optional(),
     environment: z.string(),
     service_name: z.string().nullable(),
     enabled: z.boolean(),
@@ -662,7 +679,8 @@ export const AvailabilityCheckResultRecordSchema = z
     error_message: z.string().nullable(),
     redirect_count: z.number().int().nonnegative(),
     checked_url_host: z.string(),
-    final_url: z.string().url()
+    final_url: z.string().url(),
+    maintenance_window_id: z.uuid().optional()
   })
   .strict();
 export const AvailabilityCheckDailyRollupRecordSchema = z
@@ -675,6 +693,7 @@ export const AvailabilityCheckDailyRollupRecordSchema = z
     successful_checks: z.number().int().nonnegative(),
     failed_checks: z.number().int().nonnegative(),
     degraded_checks: z.number().int().nonnegative(),
+    maintenance_checks: z.number().int().nonnegative().optional(),
     avg_duration_ms: z.number().int().nullable(),
     first_checked_at: z.string().datetime().nullable(),
     last_checked_at: z.string().datetime().nullable(),

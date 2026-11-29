@@ -1,3 +1,8 @@
+import { readIncidentTrends } from "../../../packages/storage/src/incident-trends.js";
+import { createPostgresRawIngestionAdmissionStore } from "../../../packages/storage/src/raw-ingestion-admission.js";
+import { createAnalyticsFlowAdmission } from "../../../packages/storage/src/analytics-flow-admission.js";
+import { createAvailabilityMaintenanceDependencies } from "./availability-maintenance-dependencies.js";
+import { createAlertCoverageReader } from "../../../packages/storage/src/alert-coverage.js";
 import { createDefaultOffers } from "./default-offers.js";
 import { businessSalesReady } from "../../../packages/billing/src/business-sales-policy.js";
 import { createImprovementReviewSettingsStore } from "../../../packages/storage/src/improvement-review-settings.js";
@@ -13,6 +18,7 @@ import { createEvidenceIngestionReceiptStore } from "../../../packages/storage/s
 import { parsePublicStatusBaseUrl } from "../../../packages/shared-types/src/public-status.js";
 import { createPublicStatusPageStore } from "../../../packages/storage/src/public-status-store.js";
 import { createPostgresAnalyticsFlowStore } from "../../../packages/storage/src/analytics-flow-store.js";
+import { listRequestRouteEvidence } from "../../../packages/storage/src/request-route-evidence-store.js";
 import {
   countImprovementsForOrganization,
   countIncidentsForOrganization
@@ -25,6 +31,7 @@ import {
 } from "../../../packages/auth/src/index.js";
 import {
   getDefaultPreset,
+  isSelfHostMode,
   type CapturePolicyUpdate,
   type ImprovementSettingsUpdate
 } from "../../../packages/shared-types/src/index.js";
@@ -113,7 +120,11 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
   const ingestionPersistence = createIngestionPersistenceService({
     objectStore: input.objectStore,
     queue: input.queue,
-    evidenceReceipts: createEvidenceIngestionReceiptStore(input.db)
+    evidenceReceipts: createEvidenceIngestionReceiptStore(input.db),
+    ...(input.atomicMonthlyRawIngestionAdmission
+      ? { rawAdmission: createPostgresRawIngestionAdmissionStore(input.db) }
+      : {}),
+    ...(input.atomicAnalyticsMonthlyAdmission ? { analyticsAdmissionDb: input.db } : {})
   });
 
   const accountStore = createPostgresAccountStore(input.db, {
@@ -141,6 +152,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
   const githubStore = createPostgresGitHubStore(input.db);
   const githubMarketplaceStore = createPostgresGitHubMarketplaceStore(input.db);
   const slackDestinationStore = createPostgresSlackDestinationStore(input.db);
+  const notificationPreferences = createNotificationPreferencesStore(input.db);
   const weeklyReportChannelStore = createPostgresWeeklyReportChannelStore(input.db);
   const billingLinks = createEnvBillingLinkProvider();
   const githubAppClient = input.githubAppClient;
@@ -165,7 +177,9 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
     ...(input.githubOAuth === undefined ? {} : { githubOAuth: input.githubOAuth })
   });
   const operationalEmailDelivery = createPostgresOperationalEmailDeliveryStore(input.db);
-  const webhookDelivery = createPostgresWebhookDeliveryStore(input.db);
+  const webhookDelivery = input.atomicMonthlyWebhookAdmission
+    ? createPostgresWebhookDeliveryStore(input.db, { enforceMonthlyAllowance: true })
+    : createPostgresWebhookDeliveryStore(input.db);
   const incidentLifecycle = createIncidentLifecycleService({
     incidentStore: metadataStore,
     improvementStore: improvementOpportunityStore,
@@ -177,6 +191,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
     operationalEmailDeliveryStore: operationalEmailDelivery
   });
   const webhookTesting = {
+    enforcesMonthlyAllowance: webhookDelivery.enforcesMonthlyAllowance ?? false,
     triggerTestDelivery: async (request: {
       organization_id: string;
       project_id?: string;
@@ -317,7 +332,8 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
     ...(referrals === undefined ? {} : { referrals }),
     ...(payoutPreferences === undefined ? {} : { payoutPreferences }),
     ...(offers === undefined ? {} : { offers }),
-    notificationPreferences: createNotificationPreferencesStore(input.db),
+    notificationPreferences,
+    readAlertCoverage: createAlertCoverageReader(input.db, notificationPreferences, slackDestinationStore),
     organizationManagement: createPostgresOrganizationManagementStore(input.db),
     reportGenerationEnabled: input.smartReportConfig?.enabled === true,
     improvementReviewsEnabled: input.smartImprovementReviewsEnabled === true,
@@ -355,6 +371,9 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
         `${(input.appBaseUrl ?? "https://app.debugbundle.com").replace(/\/+$/, "")}/status`
     ).toString(),
     analyticsFlows: createPostgresAnalyticsFlowStore(input.db),
+    ...(input.atomicAnalyticsMonthlyAdmission && !isSelfHostMode()
+      ? { analyticsFlowAdmission: createAnalyticsFlowAdmission(input.db) }
+      : {}),
     ingestionPersistence,
     ingestionMetadata: {
       ...ingestionMetadata,
@@ -421,7 +440,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       updateProjectForUser: (input) => metadataStore.updateProjectForUser!(input),
       deleteProjectForUser: async (deleteInput) => {
         const result = await metadataStore.deleteProjectForUser!(deleteInput);
-        if (result !== null) {
+        if (result !== null && input.objectNamespaceCleanupEnabled !== true) {
           await Promise.all(
             (result.storage_origin_ids ?? [deleteInput.project_id]).map((origin) =>
               deleteProjectObjects(input.objectStore, origin).catch(() => undefined)
@@ -438,7 +457,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       updateProjectForOrganization: (input) => metadataStore.updateProjectForOrganization(input),
       deleteProjectForOrganization: async (deleteInput) => {
         const result = await metadataStore.deleteProjectForOrganization(deleteInput);
-        if (result !== null) {
+        if (result !== null && input.objectNamespaceCleanupEnabled !== true) {
           await Promise.all(
             (result.storage_origin_ids ?? [deleteInput.project_id]).map((origin) =>
               deleteProjectObjects(input.objectStore, origin).catch(() => undefined)
@@ -477,6 +496,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       }) => {
         const result = await accountStore.deleteAccountForOrganization(deleteInput);
         if (
+          input.objectNamespaceCleanupEnabled !== true &&
           result !== null &&
           result !== "other_owned_organizations_exist" &&
           result !== "other_owned_projects_exist"
@@ -501,7 +521,11 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       saveUserAvatar: (request) => accountStore.saveUserAvatar(request)
     },
     billingManagement,
-    ...createDefaultAnalyticsDependencies({ db: input.db, queue: input.queue }),
+    ...createDefaultAnalyticsDependencies({
+      db: input.db,
+      queue: input.queue,
+      atomicMonthlyAllowance: input.atomicAnalyticsMonthlyAdmission === true
+    }),
     ...(billingAdminEmails === null
       ? {}
       : {
@@ -517,6 +541,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       listPendingInvitesForProject: (input) => metadataStore.listPendingInvitesForProject!(input),
       createInviteForProject: (input) => metadataStore.createInviteForProject!(input),
       cancelInviteForProject: (input) => metadataStore.cancelInviteForProject!(input),
+      resendInviteForProject: (input) => metadataStore.resendInviteForProject!(input),
       updateProjectMemberRole: (input) => metadataStore.updateProjectMemberRole!(input),
       removeProjectMember: (input) => metadataStore.removeProjectMember!(input),
       leaveProjectMembership: (input) => metadataStore.leaveProjectMembership!(input)
@@ -544,6 +569,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
         metadataStore.deactivateProbeActivationForProjectInOrganization(input)
     },
     capturePolicyManagement: {
+      listRequestRouteEvidence: (scope) => listRequestRouteEvidence(input.db, scope),
       getCapturePolicyForProject: (input: { organization_id: string; project_id: string }) => {
         void input.organization_id;
         return capturePolicyStore.getCapturePolicyByProjectId(input.project_id);
@@ -623,6 +649,9 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
         });
       }
     },
+    availabilitySeverityWritesEnabled: input.availabilitySeverityWritesEnabled ?? false,
+    atomicMonthlyProbeAdmission: input.atomicMonthlyProbeAdmission ?? false,
+    alertEnvironmentWritesEnabled: input.alertEnvironmentWritesEnabled ?? false,
     captureRuleV2WritesEnabled: input.captureRuleV2WritesEnabled ?? true,
     captureRuleManagement: createCaptureRuleManagement(rootDb, {
       ...(accountAnalyticsStore ? { accountAnalyticsStore } : {})
@@ -660,6 +689,9 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
         return improvementSettingsStore.updateImprovementSettings(update);
       }
     },
+    ...(input.availabilityMaintenanceOperatorEmails?.length && !isSelfHostMode()
+      ? { availabilityMaintenance: createAvailabilityMaintenanceDependencies(input.db, input.availabilityMaintenanceOperatorEmails) }
+      : {}),
     availabilityCheckManagement: {
       ...availabilityCheckStore,
       createCheckForProjectInOrganization: async (request) => {
@@ -715,6 +747,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
     },
     incidentRetrieval: {
       listIncidentsForOrganization: (input) => metadataStore.listIncidentsForOrganization(input),
+      readTrends: (request) => readIncidentTrends(input.db, request),
       countIncidentsForOrganization: (request) => countIncidentsForOrganization(input.db, request),
       getIncidentForOrganization: (input) => metadataStore.getIncidentForOrganization(input),
       resolveIncidentForOrganization: (input) =>

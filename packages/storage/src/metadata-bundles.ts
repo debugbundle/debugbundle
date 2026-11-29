@@ -1,3 +1,4 @@
+import { reserveMeteredBundleRequest, type BundleRequestAllowance, type ReservedBundleGenerationRow } from "./bundle-request-admission.js";
 import { randomUUID } from "node:crypto";
 import { createEvidenceContextReader } from "./evidence-context-reader.js";
 import { pruneRetainedBundleOwnersForProject } from "./retained-bundle-pruning.js";
@@ -164,115 +165,114 @@ export function createMetadataBundles(
       source_event_id: string;
       source_occurred_at: string;
       trigger: BuildBundleJob["trigger"];
+      monthly_allowance?: BundleRequestAllowance;
     }> {
-      const result = await db.query<
-        {
-          project_id: string;
-          generation_number: number;
-          created_at: string;
-          updated_at: string;
-          source_event_id: string;
-          source_occurred_at: string;
-          trigger: BuildBundleJob["trigger"];
-        } & Record<string, unknown>
-      >(
-        `
-          WITH reserved AS (
-            UPDATE incidents
-            SET
-              bundle_generation_number = CASE
-                WHEN bundle_source_event_id = $2::uuid THEN bundle_generation_number
-                WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
-                  THEN bundle_generation_number
-                ELSE GREATEST(bundle_generation_number, 0) + 1
-              END,
-              bundle_created_at = CASE
-                WHEN bundle_source_event_id = $2::uuid AND bundle_created_at IS NOT NULL THEN bundle_created_at
-                WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
-                  THEN bundle_created_at
-                ELSE now()
-              END,
-              bundle_updated_at = CASE
-                WHEN bundle_source_event_id = $2::uuid AND bundle_updated_at IS NOT NULL THEN bundle_updated_at
-                WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
-                  THEN bundle_updated_at
-                ELSE now()
-              END,
-              bundle_source_event_id = CASE
-                WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
-                  THEN bundle_source_event_id
-                ELSE $2::uuid
-              END,
-              bundle_source_occurred_at = CASE
-                WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
-                  THEN bundle_source_occurred_at
-                ELSE $3::timestamptz
-              END,
-              bundle_trigger = CASE
-                WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
-                  THEN bundle_trigger
-                ELSE $4
-              END,
-              bundle_failure_reason = NULL,
-              updated_at = now()
-            WHERE id = $1
-            RETURNING
-              project_id::text AS project_id,
-              id::text AS incident_id,
-              bundle_generation_number AS generation_number,
-              bundle_created_at::text AS created_at,
-              bundle_updated_at::text AS updated_at,
-              bundle_source_event_id::text AS source_event_id,
-              bundle_source_occurred_at::text AS source_occurred_at,
-              bundle_trigger AS trigger
-          ),
-          persisted AS (
-            INSERT INTO bundle_generations (
-              id,
-              project_id,
-              incident_id,
-              bundle_type,
-              generation_number,
-              source_event_id,
-              source_occurred_at,
-              trigger,
-              created_at,
-              updated_at
+      type ReservationRow = ReservedBundleGenerationRow<BuildBundleJob["trigger"]>;
+      const persist = async (tx: Queryable, candidateId: string): Promise<ReservationRow | undefined> => {
+        const result = await tx.query<ReservationRow>(
+          `
+            WITH reserved AS (
+              UPDATE incidents
+              SET
+                bundle_generation_number = CASE
+                  WHEN bundle_source_event_id = $2::uuid THEN bundle_generation_number
+                  WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
+                    THEN bundle_generation_number
+                  ELSE GREATEST(bundle_generation_number, 0) + 1
+                END,
+                bundle_created_at = CASE
+                  WHEN bundle_source_event_id = $2::uuid AND bundle_created_at IS NOT NULL THEN bundle_created_at
+                  WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
+                    THEN bundle_created_at
+                  ELSE now()
+                END,
+                bundle_updated_at = CASE
+                  WHEN bundle_source_event_id = $2::uuid AND bundle_updated_at IS NOT NULL THEN bundle_updated_at
+                  WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
+                    THEN bundle_updated_at
+                  ELSE now()
+                END,
+                bundle_source_event_id = CASE
+                  WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
+                    THEN bundle_source_event_id
+                  ELSE $2::uuid
+                END,
+                bundle_source_occurred_at = CASE
+                  WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
+                    THEN bundle_source_occurred_at
+                  ELSE $3::timestamptz
+                END,
+                bundle_trigger = CASE
+                  WHEN bundle_source_occurred_at IS NOT NULL AND bundle_source_occurred_at > $3::timestamptz
+                    THEN bundle_trigger
+                  ELSE $4
+                END,
+                bundle_failure_reason = NULL,
+                updated_at = now()
+              WHERE id = $1
+              RETURNING
+                project_id::text AS project_id,
+                id::text AS incident_id,
+                bundle_generation_number AS generation_number,
+                bundle_created_at::text AS created_at,
+                bundle_updated_at::text AS updated_at,
+                bundle_source_event_id::text AS source_event_id,
+                bundle_source_occurred_at::text AS source_occurred_at,
+                bundle_trigger AS trigger
+            ),
+            persisted AS (
+              INSERT INTO bundle_generations (
+                id,
+                project_id,
+                incident_id,
+                bundle_type,
+                generation_number,
+                source_event_id,
+                source_occurred_at,
+                trigger,
+                created_at,
+                updated_at
+              )
+              SELECT
+                $5::uuid,
+                reserved.project_id::uuid,
+                reserved.incident_id::uuid,
+                'failure',
+                reserved.generation_number,
+                reserved.source_event_id::uuid,
+                reserved.source_occurred_at::timestamptz,
+                reserved.trigger,
+                reserved.created_at::timestamptz,
+                reserved.updated_at::timestamptz
+              FROM reserved
+              ON CONFLICT (incident_id, source_event_id)
+              WHERE incident_id IS NOT NULL
+              DO UPDATE SET
+                generation_number = EXCLUDED.generation_number,
+                trigger = EXCLUDED.trigger,
+                updated_at = EXCLUDED.updated_at
+              RETURNING id::text AS generation_id
             )
             SELECT
-              $5::uuid,
-              reserved.project_id::uuid,
-              reserved.incident_id::uuid,
-              'failure',
+              (SELECT generation_id FROM persisted) AS generation_id,
+              reserved.project_id,
               reserved.generation_number,
-              reserved.source_event_id::uuid,
-              reserved.source_occurred_at::timestamptz,
-              reserved.trigger,
-              reserved.created_at::timestamptz,
-              reserved.updated_at::timestamptz
+              reserved.created_at,
+              reserved.updated_at,
+              reserved.source_event_id,
+              reserved.source_occurred_at,
+              reserved.trigger
             FROM reserved
-            ON CONFLICT (incident_id, source_event_id)
-            WHERE incident_id IS NOT NULL
-            DO UPDATE SET
-              generation_number = EXCLUDED.generation_number,
-              trigger = EXCLUDED.trigger,
-              updated_at = EXCLUDED.updated_at
-            RETURNING 1
-          )
-          SELECT
-            reserved.project_id,
-            reserved.generation_number,
-            reserved.created_at,
-            reserved.updated_at,
-            reserved.source_event_id,
-            reserved.source_occurred_at,
-            reserved.trigger
-          FROM reserved
-        `,
-        [input.incident_id, input.event_id, input.occurred_at, input.trigger, randomUUID()]
-      );
+          `,
+          [input.incident_id, input.event_id, input.occurred_at, input.trigger, candidateId]
+        );
 
-      const row = result.rows[0];
+        return result.rows[0];
+      };
+      const { row, allowance } = input.enforce_monthly_allowance
+        ? await reserveMeteredBundleRequest(db, { table: "incidents", id: input.incident_id }, persist)
+        : { row: await persist(db, randomUUID()), allowance: undefined };
+
       if (row === undefined) {
         throw new Error("bundle_generation_reserve_failed");
       }
@@ -283,7 +283,8 @@ export function createMetadataBundles(
         updated_at: row.updated_at,
         source_event_id: row.source_event_id,
         source_occurred_at: row.source_occurred_at,
-        trigger: row.trigger
+        trigger: row.trigger,
+        ...(allowance === undefined ? {} : { monthly_allowance: allowance })
       };
     },
 

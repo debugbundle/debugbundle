@@ -37,7 +37,7 @@ function setup(page = statusPageFixture()) {
         ],
         next_cursor: null
       });
-    if (path.endsWith("/preview")) return jsonResponse(200, page);
+    if (path.endsWith("/preview?include_maintenance=true")) return jsonResponse(200, page);
     return jsonResponse(200, {
       settings: statusSettings,
       public_id: statusPublicId,
@@ -410,7 +410,7 @@ it("ignores a preview that completes after the settings modal was closed", async
   let finish: ((response: Response) => void) | undefined;
   const fetchMock = setup();
   fetchMock.mockImplementation(async (url: RequestInfo | URL) =>
-    requestUrl(url).endsWith("/preview")
+    requestUrl(url).endsWith("/preview?include_maintenance=true")
       ? new Promise<Response>((resolve) => {
           finish = resolve;
         })

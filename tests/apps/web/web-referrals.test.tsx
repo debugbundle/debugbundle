@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
@@ -749,7 +750,7 @@ it.each(["legacy", "programme"])(
       })
     );
     render(<App initialEntries={["/settings/referrals/payouts"]} />);
-    await user.click(await screen.findByRole("button", { name: "Claim balance" }));
+    await selectRowAction(user, /^Actions for /, "Claim balance");
     await user.click(screen.getByRole("button", { name: "Claim balance" }));
     await screen.findByRole("alert");
     await user.click(screen.getByRole("button", { name: "Claim balance" }));

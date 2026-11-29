@@ -38,7 +38,7 @@ export interface AnalyticsJourneySampleCaptureDependencies {
   analyticsUsageStore?:
     | Pick<
         AnalyticsUsageStore,
-        "claimAnalyticsUsageForOrganization" | "releaseAnalyticsUsageForOrganization"
+        "claimAnalyticsUsageForOrganization" | "claimCurrentAnalyticsUsage" | "releaseAnalyticsUsageForOrganization"
       >
     | undefined;
   billingStore?: Pick<BillingStore, "getBillingSummaryForOrganization"> | undefined;
@@ -102,7 +102,7 @@ export async function maybeCaptureAnalyticsJourneySample(input: {
         sampleRecord
       );
     const quotaClaim =
-      reservation === "created"
+      reservation !== "exists"
         ? await claimRetainedJourneySampleQuota({
             project_id: input.project_id,
             sample_id: sampleId,
@@ -117,35 +117,46 @@ export async function maybeCaptureAnalyticsJourneySample(input: {
       return { captured: false, reason: "journey_sample_quota_exceeded" };
     }
 
+    const body = gzipSync(Buffer.from(JSON.stringify(artifact), "utf8"));
     try {
       await input.dependencies.objectStore.putObject({
         key: objectKey,
-        body: gzipSync(Buffer.from(JSON.stringify(artifact), "utf8")),
+        body,
         contentType: "application/json",
-        contentEncoding: "gzip"
+        contentEncoding: "gzip",
+        timeoutMs: 20_000
       });
-
-      await input.dependencies.analyticsJourneySampleStore.recordAnalyticsJourneySample(
-        sampleRecord
-      );
     } catch (error) {
-      if (reservation === "created") {
-        await releaseRetainedJourneySampleQuotaBestEffort({
-          dependencies: input.dependencies,
-          release: quotaClaim.release
+      if (reservation === "exists") throw error;
+      let written: Buffer;
+      try {
+        written = await input.dependencies.objectStore.getObject({
+          key: objectKey,
+          maxBytes: body.byteLength + 4096,
+          timeoutMs: 5000
         });
-        await input.dependencies.analyticsJourneySampleStore
-          .deleteAnalyticsJourneySampleForProject({
-            project_id: input.project_id,
-            sample_id: sampleId
-          })
-          .catch(() => undefined);
-        await input.dependencies.objectStore
-          .deleteObject?.({ key: objectKey })
-          .catch(() => undefined);
+      } catch (readError) {
+        if (isObjectNotFoundError(readError)) {
+          await releaseRetainedJourneySampleQuotaBestEffort({
+            dependencies: input.dependencies,
+            release: quotaClaim.release
+          });
+          await input.dependencies.analyticsJourneySampleStore
+            .deleteAnalyticsJourneySampleForProject({
+              project_id: input.project_id,
+              sample_id: sampleId
+            })
+            .catch(() => undefined);
+          await input.dependencies.objectStore
+            .deleteObject?.({ key: objectKey })
+            .catch(() => undefined);
+        }
+        throw error;
       }
-      throw error;
+      // A lost write acknowledgement can still leave the exact durable sample.
+      if (!written.equals(body)) throw error;
     }
+    await input.dependencies.analyticsJourneySampleStore.recordAnalyticsJourneySample(sampleRecord);
 
     return { captured: true };
   } finally {
@@ -206,7 +217,6 @@ async function claimRetainedJourneySampleQuota(input: {
   if (
     isSelfHostMode() ||
     input.dependencies.analyticsUsageStore === undefined ||
-    input.dependencies.billingStore === undefined ||
     input.dependencies.resolveOrganizationIdForProject === undefined
   ) {
     return { allowed: true };
@@ -217,6 +227,26 @@ async function claimRetainedJourneySampleQuota(input: {
     return { allowed: true };
   }
 
+  const claimKey = `journey:${input.sample_id}`;
+  const current = await input.dependencies.analyticsUsageStore.claimCurrentAnalyticsUsage?.({
+    organization_id: organizationId,
+    claims: [{ claim_key: claimKey, metric: "analytics_journey_samples" }]
+  });
+  if (current !== undefined) {
+    return current.claim.allowed ? {
+      allowed: true,
+      release: {
+        organization_id: organizationId,
+        period_starts_at: current.window.starts_at,
+        analytics_events: 0,
+        analytics_sessions: 0,
+        analytics_journey_samples: 1,
+        analytics_bundle_generations: 0,
+        claim_keys: [claimKey]
+      }
+    } : { allowed: false };
+  }
+  if (input.dependencies.billingStore === undefined) return { allowed: true };
   const billingSummary = await input.dependencies.billingStore.getBillingSummaryForOrganization({
     organization_id: organizationId,
     now: new Date().toISOString()
@@ -237,7 +267,7 @@ async function claimRetainedJourneySampleQuota(input: {
   const caps = getTierCapabilities(billingSummary.plan);
   const claim = await input.dependencies.analyticsUsageStore.claimAnalyticsUsageForOrganization({
     ...release,
-    claims: [{ claim_key: `journey:${input.sample_id}`, metric: "analytics_journey_samples" }],
+    claims: [{ claim_key: claimKey, metric: "analytics_journey_samples" }],
     limits: {
       monthly_analytics_events: caps.monthly_analytics_events * capacityUnits,
       monthly_analytics_sessions: caps.monthly_analytics_sessions * capacityUnits,
@@ -252,7 +282,9 @@ async function claimRetainedJourneySampleQuota(input: {
         allowed: true,
         release: {
           ...release,
-          ...(claim.claimed_keys === undefined ? {} : { claim_keys: claim.claimed_keys })
+          ...(claim.claimed_keys === undefined
+            ? {}
+            : { claim_keys: [claimKey] })
         }
       }
     : { allowed: false };

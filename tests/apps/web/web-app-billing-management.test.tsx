@@ -184,7 +184,7 @@ describe("billing management", () => {
       screen.getByText(/open or regressed incidents across all projects/i)
     ).toBeInTheDocument();
     expect(screen.getByText(/opened or regressed today across all projects/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 check failing across all projects/i)).toBeInTheDocument();
+    expect(screen.getByText("1 check failing")).toBeInTheDocument();
     expect(
       screen.getByText(/current regressed incidents across all projects/i)
     ).toBeInTheDocument();

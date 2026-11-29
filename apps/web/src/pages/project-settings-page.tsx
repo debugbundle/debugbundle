@@ -2,7 +2,7 @@ import { PendingButton } from "../components/system/pending-button.js";
 import { NotificationSettings } from "../components/system/notification-settings.js";
 import { PencilIcon, Settings2Icon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate, useOutletContext } from "react-router-dom";
+import { useNavigate, useOutletContext, useLocation } from "react-router-dom";
 import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { ProjectColorTagPicker } from "../components/system/project-color-tag-picker.js";
 import { ProjectCapturePolicyCard } from "../components/system/project-capture-policy-card.js";
@@ -72,6 +72,7 @@ export function ProjectSettingsPage(): JSX.Element {
     ? environmentDefault
     : CUSTOM_PROJECT_ENVIRONMENT_VALUE;
 
+  const location = useLocation();
   const effectiveRole = getProjectEffectiveRole(project);
   const canManageProject = effectiveRole === "owner" || effectiveRole === "admin";
   const canDeleteProject = effectiveRole === "owner";
@@ -161,6 +162,7 @@ export function ProjectSettingsPage(): JSX.Element {
         <div className="space-y-4">
           <ProjectCapturePolicyCard
             projectId={project.project_id}
+            initialOpen={location.hash === "#capture-policy"}
             organizationPlan={project.organization_plan}
             canEdit={canManageProject}
           />

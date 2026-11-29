@@ -108,6 +108,9 @@ export interface NormalizeWorkerDependencies {
     eventClass: EventClass
   ) => Promise<void>;
   recordBrowserRecoveryContext?: (projectId: string, event: EventEnvelope) => Promise<void>;
+  recordRequestRouteEvidence?: (
+    input: Parameters<typeof import("../../../packages/storage/src/request-route-evidence-store.js").recordRequestRouteEvidence>[1]
+  ) => Promise<void>;
   deferImprovement?: (
     input: Omit<
       Parameters<typeof import("./improvement-bundles.js").maybeGenerateHostedImprovementBundle>[0],
@@ -126,6 +129,7 @@ export interface IncidentLifecycleWebhookPublisher {
     event_type: WebhookEventType;
     incident_id: string;
     project_id: string;
+    operation_source_id?: string;
     occurred_at: string;
     service_name: string;
     environment: string;
@@ -191,6 +195,7 @@ export interface GroupIncidentWorkerDependencies {
 
 export interface BuildBundleWorkerDependencies {
   projectJobAuthorization?: ProjectJobAuthorization;
+  atomicMonthlyBundleAdmission?: boolean;
   queue: WorkerQueue;
   logger?: Pick<RuntimeLogger, "error">;
   env?: Record<string, string | undefined>;
@@ -495,6 +500,7 @@ export class AlertDeliveryError extends Error {
 }
 
 export interface EvaluateAlertsWorkerDependencies extends WorkerAccountAnalyticsDependencies {
+  atomicMonthlyAlertAdmission?: boolean;
   notificationPreferences?: Pick<
     import("../../../packages/storage/src/notification-preferences-store.js").NotificationPreferencesStore,
     "decide"

@@ -139,6 +139,13 @@ export function createDevMockFixtures() {
     { length: 23 },
     (_, i): MockRecord => ({
       ...dated(base.incidents),
+      ...(i < 14 ? {} : {
+        project_id: projects[i < 21 ? 1 : 2]!["project_id"],
+        project_name: projects[i < 21 ? 1 : 2]!["name"],
+        project_color_tag: projects[i < 21 ? 1 : 2]!["color_tag"],
+        service_name: i < 21 ? "tasktime-api" : "patients-api",
+        service_id: null
+      }),
       incident_id: i === 0 ? "inc_long" : i === 1 ? "inc_normal" : `inc_${i}`,
       title:
         i === 0
@@ -311,17 +318,32 @@ export function createDevMockFixtures() {
     installation: dated(base.installation),
     repo: dated(base.repo),
     repositories: [structuredClone(base.repositories)],
-    capturePolicy: {
-      preset: "balanced",
-      capture_logs: "warning",
-      capture_request_events: "failures_only",
-      capture_breadcrumbs: "exception_only",
-      capture_probe_events: "buffer_only",
-      immediate_client_error_statuses: []
-    } as MockRecord,
     improvementSettings: {
       automated_improvement_bundles_enabled: true,
       improvement_bundle_sensitivity: "balanced"
     } as MockRecord
+  };
+}
+
+/** Today's preview batch follows the viewing minute in every time zone.
+ * Only move timestamps owned by the fixture so simulated lifecycle edits survive. */
+export function createDemoIncidentClock(incidents: MockRecord[]): () => void {
+  let anchor = String(incidents[0]?.["first_seen_at"]);
+  return () => {
+    const now = new Date();
+    const next = new Date(Math.floor(now.getTime() / 60000) * 60000).toISOString();
+    if (next.slice(0, 16) === anchor.slice(0, 16)) return;
+    for (const incident of incidents) {
+      for (const field of [
+        "first_seen_at",
+        "last_seen_at",
+        "resolved_at",
+        "created_at",
+        "updated_at"
+      ]) {
+        if (incident[field] === anchor) incident[field] = next;
+      }
+    }
+    anchor = next;
   };
 }

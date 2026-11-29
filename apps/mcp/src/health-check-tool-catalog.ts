@@ -1,3 +1,4 @@
+import { AvailabilityIncidentSeveritySchema } from "../../../packages/shared-types/src/availability-severity.js";
 import { z } from "zod";
 
 export const HEALTH_CHECK_MCP_TOOL_CATALOG = [
@@ -39,6 +40,7 @@ export const HEALTH_CHECK_MCP_TOOL_CATALOG = [
       failureThreshold: z.number().optional(),
       recoveryThreshold: z.number().optional(),
       environment: z.string().optional(),
+      incidentSeverity: AvailabilityIncidentSeveritySchema.optional(),
       serviceName: z.string().nullable().optional(),
       enabled: z.boolean().optional()
     })
@@ -61,6 +63,7 @@ export const HEALTH_CHECK_MCP_TOOL_CATALOG = [
       failureThreshold: z.number().optional(),
       recoveryThreshold: z.number().optional(),
       environment: z.string().optional(),
+      incidentSeverity: AvailabilityIncidentSeveritySchema.optional(),
       serviceName: z.string().nullable().optional(),
       enabled: z.boolean().optional()
     })

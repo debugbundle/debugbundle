@@ -31,6 +31,12 @@ export const MEMBER_MCP_TOOL_CATALOG = [
     inputSchema: projectScopeSchema.extend({ inviteId: z.string() })
   },
   {
+    name: "resend_project_member_invite",
+    group: "members",
+    description: "Resend a pending unexpired project invite, replacing its current link.",
+    inputSchema: projectScopeSchema.extend({ inviteId: z.string() })
+  },
+  {
     name: "update_project_member_role",
     group: "members",
     description: "Update the role of a project collaborator.",
