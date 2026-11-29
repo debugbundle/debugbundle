@@ -110,6 +110,14 @@ Local isolated rollback qualification accepts `MIXED_API_SUBNET` when Docker
 default pools are exhausted. Docker validates overlap, and the ownership-labelled
 network is removed by the existing bounded cleanup.
 
+The initial full storage run passed 206 cases and exposed one stale exact
+bootstrap-history expectation: the declared incident-trends forward migration
+was missing from the expected list. The assertion now explicitly includes that
+migration, retaining readiness and checksum checks. The frozen ordinary MCP
+contract also caught a changed existing summary description and an undeclared
+optional extension. The existing description is preserved and the documented
+`includeSeries` boolean is admitted explicitly without changing old fields.
+
 ## Receipts
 
 Release is in progress. This section must be replaced with terminal workflow,

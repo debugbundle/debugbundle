@@ -55,6 +55,7 @@ function addOptionalProjectInputs(name: string, schema: unknown): void {
     update_alert: { projectScope: scope, environments },
     create_health_check: { incidentSeverity },
     update_health_check: { incidentSeverity },
+    get_usage_summary: { includeSeries: { type: "boolean" } },
     // FR-ALT-03 / AC-ALT-SCOPE: opt-in read metadata leaves every old call and
     // default response unchanged. Keep the frozen fixture itself intact.
     list_alerts: {
