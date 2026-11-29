@@ -5,7 +5,11 @@ import { ProjectSetupSummaryGrid } from "../components/system/project-setup-summ
 import type { ProjectContext } from "../components/system/project-layout.js";
 import { CountLineChart } from "../components/system/count-line-chart.js";
 import { AnalyticsUsageChart } from "../components/system/analytics-usage-chart.js";
-import { OverviewStatCard, StatCardGrid } from "../components/system/section-cards.js";
+import {
+  incidentCardDescriptions,
+  OverviewStatCard,
+  StatCardGrid
+} from "../components/system/section-cards.js";
 import { StatusHistoryStrip } from "../components/system/health-status-view.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import { Skeleton } from "../components/ui/skeleton.js";
@@ -119,7 +123,7 @@ async function loadProjectHealth(project: ProjectRecord): Promise<{
     settled.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []))
   );
   return {
-    today: summarizeHealthStatusToday(checks, rollups, "project"),
+    today: summarizeHealthStatusToday(checks, rollups),
     history: buildHealthStatusProjects(
       [{ project, checks, rollupsByCheckId: rollups }],
       buildHealthStatusDayRange(new Date(), HEALTH_STATUS_HISTORY_DAYS)
@@ -200,7 +204,7 @@ function ProjectOverviewInsights({
           icon={SirenIcon}
           to={projectPath + "/incidents"}
           value={incidentData?.active ?? getActiveIncidentCount(project.metrics)}
-          description="Open or regressed incidents in this project"
+          description={incidentCardDescriptions.active}
           delta={week?.active_delta}
         />
         <OverviewStatCard
@@ -208,7 +212,7 @@ function ProjectOverviewInsights({
           icon={BellRingIcon}
           to={projectPath + "/incidents?status=all&attention=today"}
           value={attention}
-          description="Opened or regressed today in this project"
+          description={incidentCardDescriptions.today}
           delta={week?.attention == null ? null : attention - week.attention}
           period={weekday}
           today
@@ -227,9 +231,7 @@ function ProjectOverviewInsights({
                 : currentHealth?.today.value
           }
           description={
-            health === "error"
-              ? "Health status could not be loaded"
-              : currentHealth?.today.description
+            health === "error" ? "Couldn’t load checks" : currentHealth?.today.description
           }
         />
         <OverviewStatCard
@@ -237,7 +239,7 @@ function ProjectOverviewInsights({
           icon={RotateCcwIcon}
           to={projectPath + "/incidents?status=regressed"}
           value={incidentData?.regressed ?? project.metrics.regressed_incidents}
-          description="Current regressed incidents in this project"
+          description={incidentCardDescriptions.regressed}
           delta={week?.regressed_delta}
         />
       </StatCardGrid>

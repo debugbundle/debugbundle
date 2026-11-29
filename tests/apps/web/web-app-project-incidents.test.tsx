@@ -526,8 +526,9 @@ describe("web app — project incidents", () => {
     expect((await screen.findAllByText(/^0$/)).length).toBe(3);
     expect(await screen.findByText(/^not set$/i)).toBeInTheDocument();
     expect(await screen.findByText(/no health checks configured/i)).toBeInTheDocument();
-    expect(screen.getByText(/opened or regressed today in this project/i)).toBeInTheDocument();
-    expect(screen.getByText(/current regressed incidents in this project/i)).toBeInTheDocument();
+    expect(screen.getByText("Open or regressed")).toBeInTheDocument();
+    expect(screen.getByText("New or regressed today")).toBeInTheDocument();
+    expect(screen.getByText("Back after resolution")).toBeInTheDocument();
   });
 
   it("shows empty state for project incidents tab with no incidents", async () => {

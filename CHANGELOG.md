@@ -6,6 +6,14 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.33.1] - 2026-11-29
+
+### Fixed
+
+- Keep table action menus visible and clickable at the right edge while their column is horizontally clipped.
+- Restore Health table cell sizing, padding and full selected-row backgrounds.
+- Shorten Dashboard and Project Overview card captions while comparison history accumulates.
+
 ## [1.33.0] - 2026-11-29
 
 ### Added

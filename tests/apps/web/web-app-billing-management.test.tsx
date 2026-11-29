@@ -180,14 +180,10 @@ describe("billing management", () => {
       expect(cardWithValueExists("Regressed incidents", /^3$/)).toBe(true);
     });
 
-    expect(
-      screen.getByText(/open or regressed incidents across all projects/i)
-    ).toBeInTheDocument();
-    expect(screen.getByText(/opened or regressed today across all projects/i)).toBeInTheDocument();
+    expect(screen.getByText("Open or regressed")).toBeInTheDocument();
+    expect(screen.getByText("New or regressed today")).toBeInTheDocument();
     expect(screen.getByText("1 check failing")).toBeInTheDocument();
-    expect(
-      screen.getByText(/current regressed incidents across all projects/i)
-    ).toBeInTheDocument();
+    expect(screen.getByText("Back after resolution")).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([input]) => requestUrl(input).endsWith("/v1/billing"))).toBe(
       false
     );

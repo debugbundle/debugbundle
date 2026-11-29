@@ -602,104 +602,102 @@ export function ProjectHealthPage(): JSX.Element {
                   : {})}
               />
             ) : (
-              <div className="overflow-x-auto">
-                <Table className="min-w-[820px] table-fixed">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-44">Name</TableHead>
-                      <TableHead className="w-32">Status</TableHead>
-                      <TableHead>Target</TableHead>
-                      <TableHead className="w-24">Interval</TableHead>
-                      <TableHead className="w-32">Last check</TableHead>
-                      <TableActionsHead />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(checks ?? []).map((check) => {
-                      const isSelected = check.check_id === selectedCheckId;
-                      return (
-                        <TableRow
-                          key={check.check_id}
-                          data-state={isSelected ? "selected" : undefined}
-                          className="cursor-pointer"
-                          onClick={() => setSelectedCheckId(check.check_id)}
-                        >
-                          <TableCell className="w-44 max-w-44 whitespace-normal">
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="block max-w-full truncate font-medium text-foreground">
-                                  {check.name}
-                                </span>
-                                {!check.enabled ? <Badge variant="outline">Disabled</Badge> : null}
-                                {hasVisibleLinkedIncident(check) ? (
-                                  <Badge variant="warning">
-                                    <Link to={`/incidents/${check.linked_incident_id}`}>
-                                      Open incident
-                                    </Link>
-                                  </Badge>
-                                ) : null}
-                              </div>
-                              <p className="truncate text-xs text-muted-foreground">
-                                {check.environment}
-                                {check.service_name === null ? "" : ` • ${check.service_name}`}
-                              </p>
+              <Table className="min-w-[820px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-44">Name</TableHead>
+                    <TableHead className="w-32">Status</TableHead>
+                    <TableHead>Target</TableHead>
+                    <TableHead className="w-24">Interval</TableHead>
+                    <TableHead className="w-32">Last check</TableHead>
+                    <TableActionsHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(checks ?? []).map((check) => {
+                    const isSelected = check.check_id === selectedCheckId;
+                    return (
+                      <TableRow
+                        key={check.check_id}
+                        data-state={isSelected ? "selected" : undefined}
+                        className="cursor-pointer"
+                        onClick={() => setSelectedCheckId(check.check_id)}
+                      >
+                        <TableCell className="w-44 max-w-44 whitespace-normal">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="block max-w-full truncate font-medium text-foreground">
+                                {check.name}
+                              </span>
+                              {!check.enabled ? <Badge variant="outline">Disabled</Badge> : null}
+                              {hasVisibleLinkedIncident(check) ? (
+                                <Badge variant="warning">
+                                  <Link to={`/incidents/${check.linked_incident_id}`}>
+                                    Open incident
+                                  </Link>
+                                </Badge>
+                              ) : null}
                             </div>
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant={availabilityStatusVariant(check.status)}>
-                              {formatAvailabilityStatus(check.status)}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="whitespace-normal">
-                            <div className="space-y-1">
-                              <p className="break-all font-mono text-xs text-foreground">
-                                {check.method} {check.url}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                Healthy when {check.expected_status_min}-{check.expected_status_max}
-                              </p>
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">
-                            {check.interval_seconds}s
-                          </TableCell>
-                          <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
-                            {check.last_checked_at === null
-                              ? "Never"
-                              : formatDateTime(check.last_checked_at)}
-                          </TableCell>
-                          <TableRowActions
-                            label={`Actions for ${check.name}`}
-                            actions={
-                              canManageChecks
-                                ? [
-                                    {
-                                      label: "Edit",
-                                      icon: PencilIcon,
-                                      onSelect: () => openEditDialog(check)
+                            <p className="truncate text-xs text-muted-foreground">
+                              {check.environment}
+                              {check.service_name === null ? "" : ` • ${check.service_name}`}
+                            </p>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={availabilityStatusVariant(check.status)}>
+                            {formatAvailabilityStatus(check.status)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="whitespace-normal">
+                          <div className="space-y-1">
+                            <p className="break-all font-mono text-xs text-foreground">
+                              {check.method} {check.url}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              Healthy when {check.expected_status_min}-{check.expected_status_max}
+                            </p>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">
+                          {check.interval_seconds}s
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
+                          {check.last_checked_at === null
+                            ? "Never"
+                            : formatDateTime(check.last_checked_at)}
+                        </TableCell>
+                        <TableRowActions
+                          label={`Actions for ${check.name}`}
+                          actions={
+                            canManageChecks
+                              ? [
+                                  {
+                                    label: "Edit",
+                                    icon: PencilIcon,
+                                    onSelect: () => openEditDialog(check)
+                                  },
+                                  {
+                                    label: "Delete",
+                                    icon: Trash2Icon,
+                                    destructive: true,
+                                    disabled: deletingCheckId === check.check_id,
+                                    confirm: {
+                                      title: "Delete health check?",
+                                      description: `Delete ${check.name} and stop future polling. Existing incidents and saved 30-day history remain until normal retention cleanup removes them.`,
+                                      label: "Delete check"
                                     },
-                                    {
-                                      label: "Delete",
-                                      icon: Trash2Icon,
-                                      destructive: true,
-                                      disabled: deletingCheckId === check.check_id,
-                                      confirm: {
-                                        title: "Delete health check?",
-                                        description: `Delete ${check.name} and stop future polling. Existing incidents and saved 30-day history remain until normal retention cleanup removes them.`,
-                                        label: "Delete check"
-                                      },
-                                      onSelect: () => void handleDeleteCheck(check.check_id)
-                                    }
-                                  ]
-                                : []
-                            }
-                          />
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
+                                    onSelect: () => void handleDeleteCheck(check.check_id)
+                                  }
+                                ]
+                              : []
+                          }
+                        />
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
             )}
           </CardContent>
         </Card>

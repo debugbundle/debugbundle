@@ -29,6 +29,12 @@ import { isSharedProjectAccessSuspended } from "../../lib/project-access.js";
 
 const HEALTH_STATUS_HISTORY_DAYS = 30;
 
+export const incidentCardDescriptions = {
+  active: "Open or regressed",
+  today: "New or regressed today",
+  regressed: "Back after resolution"
+} as const;
+
 interface DashboardMetrics {
   activeIncidents: number;
   regressedIncidents: number;
@@ -248,7 +254,7 @@ export function SectionCards({
       value: trends?.active ?? metrics?.activeIncidents,
       icon: SirenIcon,
       to: "/incidents",
-      description: "Open or regressed incidents across all projects",
+      description: incidentCardDescriptions.active,
       delta: comparison?.active_delta
     },
     {
@@ -256,7 +262,7 @@ export function SectionCards({
       value: attentionToday,
       icon: BellRingIcon,
       to: null,
-      description: "Opened or regressed today across all projects",
+      description: incidentCardDescriptions.today,
       delta:
         comparison?.attention != null && attentionToday !== undefined
           ? attentionToday - comparison.attention
@@ -275,7 +281,7 @@ export function SectionCards({
       value: trends?.regressed ?? metrics?.regressedIncidents,
       icon: RotateCcwIcon,
       to: "/incidents?status=regressed",
-      description: "Current regressed incidents across all projects",
+      description: incidentCardDescriptions.regressed,
       delta: comparison?.regressed_delta
     }
   ];

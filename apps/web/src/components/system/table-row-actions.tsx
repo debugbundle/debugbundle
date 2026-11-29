@@ -1,5 +1,5 @@
 import { EllipsisIcon, type LucideIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertDialog,
@@ -32,7 +32,35 @@ export interface TableRowAction {
 }
 
 export function TableActionsHead(): JSX.Element {
-  return <TableHead className="w-px pr-3 text-right">Actions</TableHead>;
+  const head = useRef<HTMLTableCellElement>(null);
+  useLayoutEffect(() => {
+    const table = head.current?.closest("table");
+    const viewport = table?.closest<HTMLElement>('[data-slot="table-container"]');
+    if (!table || !viewport) return;
+
+    // Actions is the trailing column. Measure once per table, including when
+    // async results widen it or a sidebar resize changes the available space.
+    const update = (): void => {
+      const remaining = viewport.scrollWidth - viewport.clientWidth - viewport.scrollLeft;
+      table.toggleAttribute("data-actions-pinned", remaining > 1);
+    };
+    update();
+    viewport.addEventListener("scroll", update, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
+    observer?.observe(viewport);
+    observer?.observe(table);
+    return () => {
+      viewport.removeEventListener("scroll", update);
+      observer?.disconnect();
+      table.removeAttribute("data-actions-pinned");
+    };
+  }, []);
+
+  return (
+    <TableHead ref={head} className="w-px pr-3 text-right">
+      Actions
+    </TableHead>
+  );
 }
 
 export function TableRowActions({
@@ -48,6 +76,7 @@ export function TableRowActions({
   return (
     <TableCell
       className="w-px pr-3 text-right"
+      data-row-menu={actions.length > 0 ? "" : undefined}
       data-row-interactive="true"
       onClick={(event) => {
         if (actions.length > 0) event.stopPropagation();

@@ -298,7 +298,7 @@ describe("project overview management", () => {
     expect(await screen.findByText(/^2 rules$/i)).toBeInTheDocument();
     expect(screen.getByText(/^2 endpoints$/i)).toBeInTheDocument();
     expect(screen.getByText(/^1 active$/i)).toBeInTheDocument();
-    const passing = await screen.findByText("1 check passing in this project");
+    const passing = await screen.findByText("1 check passing");
     expect(passing.querySelector("[aria-hidden]")).toHaveClass("bg-success");
     expect(screen.getByText(/^1 check$/i)).toBeInTheDocument();
     expect(screen.getByText(/^connected$/i)).toBeInTheDocument();
