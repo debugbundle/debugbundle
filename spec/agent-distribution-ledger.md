@@ -1,5 +1,34 @@
 # Agent distribution ledger
 
+## Monitoring and evidence release — 29 November 2026
+
+CLI/MCP 1.31.0 publish from `b2ed14d5`; core public marketplace source
+`afe5f215` has the identical qualified tree. Codex 1.9.2, Claude Code 1.25.2
+and Gemini 1.8.2 adopt exact public MCP 1.31.0 and executable notification
+coverage guidance. Fresh public installs pass 241-tool discovery, local evidence,
+saved-login/credential boundaries, update/reinstall commands and removal.
+Native clients are Codex 0.153.1, Claude Code 2.1.277 and Gemini CLI 0.61.0.
+Gemini's public Git smoke runs Node 24; candidate compatibility passes 22/24/26.
+Its public update command is a same-version check; source fixtures cover the
+version-change path.
+
+Standalone Gemini `acf591ac8497dcae3eeec1fc358529c3efea9ac2`, tag and Release ZIP
+match all five core files. Downloaded ZIP SHA-256 is
+`cde8445722e6439ca3cdb08d35cb85bdb95f8db050c83f255894170d6cff44c8`.
+Official Registry and both ClawHub distributions resolve 1.31.0, with clean final
+ClawScan reviews and unblocked skill moderation. Three skill heuristic warnings
+are retained and adjudicated benign by the platform review, with its medium
+confidence and partial local-reference limitation preserved. Discovery is 6/7
+against the minimum five; incident response remains rank 17. Normal public
+OpenClaw 2026.11.11 installation passes exact entry-byte and native scope checks.
+Smithery and VirusTotal remain retired.
+
+Managed repository guidance/profile validation passes. The installed read-only
+Work plugin skill 1.0.1 and operator CLI 1.30.0 retain their existing artifacts.
+OpenAI candidate 1.1.0 only refreshes local source/live-image evidence; the
+frozen 23-tool base, report supplement and registered connection remain unchanged.
+No portal action is selected. [Complete release receipts](release-1.33.0.md)
+
 ## GitHub status client patch — 1.30.1
 
 CLI and ordinary MCP 1.30.1 are live on npm. Official MCP Registry, ClawHub
@@ -167,9 +196,9 @@ This is the maintained inventory for first-party developer agent packages that b
 
 | Host        | Package version | MCP pin  | Maintained source                                                           | Public channel                                                                                                  | Release and update route                                                                                                                                                   |
 | ----------- | --------------- | -------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | `1.9.2`         | `1.31.0` | [`plugins/debugbundle-codex/`](../plugins/debugbundle-codex/)               | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Published plugin/catalog; fresh public marketplace install, upgrade, local/auth and removal checks pass.                                                                   |
+| Codex       | `1.9.2`         | `1.31.0` | [`plugins/debugbundle-codex/`](../plugins/debugbundle-codex/)               | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Public plugin/catalog; fresh marketplace install, discovery, local/auth, update/reinstall and removal checks pass.                                                                   |
 | Claude Code | `1.25.2`        | `1.31.0` | [`apps/mcp/claude-code/debugbundle/`](../apps/mcp/claude-code/debugbundle/) | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Published plugin/catalog; public native installation, scoped requests and removal checks pass.                                                                             |
-| Gemini CLI  | `1.8.2`         | `1.31.0` | [`plugins/debugbundle-gemini/`](../plugins/debugbundle-gemini/)             | standalone Git repository [`debugbundle/debugbundle-gemini`](https://github.com/debugbundle/debugbundle-gemini) | Public main/tag/Release ZIP match all five core files; public verification and native Node 22/24/26 install/update checks pass. Gallery indexing remains a separate claim. |
+| Gemini CLI  | `1.8.2`         | `1.31.0` | [`plugins/debugbundle-gemini/`](../plugins/debugbundle-gemini/)             | standalone Git repository [`debugbundle/debugbundle-gemini`](https://github.com/debugbundle/debugbundle-gemini) | Public main/tag/ZIP match five core files; public Git install/update passes Node 24; candidate compatibility passes 22/24/26. Gallery indexing is separate. |
 
 ## Earlier release evidence
 

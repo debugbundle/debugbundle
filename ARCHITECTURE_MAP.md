@@ -1,16 +1,19 @@
-Core 1.33.0 and site 1.13.2 release qualification is tracked in
-[the release ledger](spec/release-1.33.0.md). CLI/MCP/OpenClaw 1.31.0 and
-shared-types 3.10.0 ship the new management and evidence contracts. New
-maintenance, environment/severity writes, durable cleanup and atomic allowance
-activation remain disabled until separately authorised and rollback-qualified.
+Core 1.33.0 and site 1.13.2 are published and live from immutable core
+`afe5f215` and site `aac0028d`. [The release ledger](spec/release-1.33.0.md)
+records exact sources, publications, qualification and independent production
+verification. CLI/MCP/OpenClaw 1.31.0 and shared-types 3.10.0 are public; capture
+SDK versions remain retained. All 110 migration checksums match, worker
+processing and readiness pass, and the original 1.32.1 rollback pair remains.
+New maintenance, environment/severity writes, durable cleanup and all six atomic
+allowance controls stay disabled until separately authorised and qualified.
 
-Core 1.32.1 dogfooding adoption pins `@debugbundle/sdk-node` 3.3.0 at the root for
-API/worker adapters and `@debugbundle/sdk-browser` 3.3.0 in `apps/web` and the
-companion `site` 1.13.1 checkout. The profile includes the existing public site service.
+SDK adoption established in core 1.32.1 continues to pin
+`@debugbundle/sdk-node` 3.3.0 at the root for API/worker adapters and `@debugbundle/sdk-browser` 3.3.0 in `apps/web` and the
+companion `site` 1.13.2 checkout. The profile includes the existing public site service.
 `make debugbundle-guidance-refresh` and `make debugbundle-guidance-check` use
 source CLI templates in Docker; `rules/local-tooling.md` documents the pinned
-host operator CLI installer. The API, worker, dashboard and site adoption is live;
-see [the release receipt](spec/release-1.32.1.md) for immutable source/image and
+host operator CLI installer. The API, worker, dashboard and site adoption remains live;
+see [the current release receipt](spec/release-1.33.0.md) for immutable source/image and
 runtime verification, and [the adoption record](spec/debugbundle-sdk-adoption-20261126.md)
 for qualification and the separate production noise-rule receipt.
 

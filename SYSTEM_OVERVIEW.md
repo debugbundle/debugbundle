@@ -1,8 +1,11 @@
-Core 1.33.0 and site 1.13.2 release qualification is tracked in
-[the release ledger](spec/release-1.33.0.md). CLI/MCP/OpenClaw 1.31.0 and
-shared-types 3.10.0 ship the new management and evidence contracts. New
-maintenance, environment/severity writes, durable cleanup and atomic allowance
-activation remain disabled until separately authorised and rollback-qualified.
+Core 1.33.0 and site 1.13.2 are published and live from immutable core
+`afe5f215` and site `aac0028d`. [The release ledger](spec/release-1.33.0.md)
+records exact sources, publications, qualification and independent production
+verification. CLI/MCP/OpenClaw 1.31.0 and shared-types 3.10.0 are public; capture
+SDK versions remain retained. All 110 migration checksums match, worker
+processing and readiness pass, and the original 1.32.1 rollback pair remains.
+New maintenance, environment/severity writes, durable cleanup and all six atomic
+allowance controls stay disabled until separately authorised and qualified.
 
 The signed-in app keeps one shell through page and tab changes. Shared pending
 panels show their skeleton only after 300 ms. Project links add a readable
@@ -22,8 +25,8 @@ Table commands open from a rightmost menu inside the standard scrollable table.
 Webhook tables paginate bounded reads with the shared footer. Test events are
 selected for a specific endpoint before sending a signed synthetic delivery.
 
-Core 1.32.1 and site 1.13.1 are live with Node and Browser 3.3.0 for DebugBundle's
-API, worker, dashboard and companion site. Exact-source CI, canonical releases,
+The preceding core 1.32.1 and site 1.13.1 release established Node and Browser
+3.3.0 for DebugBundle's API, worker, dashboard and companion site. Exact-source CI, canonical releases,
 hosted promotion and independent runtime/public-asset checks passed. See
 [the release receipt](spec/release-1.32.1.md) and
 [the adoption record](spec/debugbundle-sdk-adoption-20261126.md) for the separate

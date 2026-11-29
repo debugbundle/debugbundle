@@ -1,4 +1,29 @@
-# Non Priorities 1–11 local candidate
+# Core 1.33.0 and site 1.13.2 released — 29 November 2026
+
+Core `afe5f215` and site `aac0028d` are published and live. The owner accepted the
+current dashboard and Project Improvements 404 table. Canonical core/site,
+CLI/MCP 1.31.0 and shared-types 3.10.0 workflows pass; eligible agent channels
+are public with exact artifacts and native installation checks. Rust tooling
+`8b548d47` passes all eight jobs while crate 1.1.1 and other capture SDK versions
+remain retained. [Complete version and release ledger](spec/release-1.33.0.md)
+
+Independent production readback verifies both 1.33.0 services, exact source and
+image digests, all 110 migration checksums, healthy active worker processing,
+API/MCP readiness, preserved settings and the original 1.32.1 rollback images.
+The dashboard marker, changed guides, 11 generated references, current assets,
+all 24 old assets and GET/HEAD 404s pass. All ten new opt-ins remain disabled.
+
+Authenticated CLI verification confirms 1 open, 99 resolved and 0 regressed
+incidents with unchanged lifecycle records, three passing monitors, healthy
+doctor and no local active incidents. No consumer, provider canary, production
+synthetic event, customer mutation or separate activation was selected. The
+installed operator CLI and read-only Work plugin retain their versions. Final
+receipt commits retain the qualified package tags and deployed revisions.
+
+The records below describe earlier qualification and releases; statements about
+then-local candidates or then-live versions are historical evidence.
+
+# Historical local qualification before 1.33.0
 
 The [single-phase execution plan](spec/local/proposals/non-priorities-1-11-implementation-plan-2026-11-27.md)
 tracks the local changes against `a97162ee5cdd`. Item 6 retains its existing release
