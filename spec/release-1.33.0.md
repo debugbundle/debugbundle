@@ -127,6 +127,16 @@ that missing trend storage still prevents listening despite a complete ledger.
 All 46 focused runtime/schema tests pass. Production startup code is unchanged;
 the corrected full candidate must still complete coverage, PDF and build gates.
 
+The isolated CI database registry also omitted new monitoring, admission and
+trend regression suites. It now collects those database-only cases. Namespace
+deletion uses the same assertions with both a real S3 store and a database-only
+transport fixture; the latter makes its durable state transitions part of CI
+coverage without an external provider. The expanded PostgreSQL-only run passes
+150 cases in 23 suites. The two original real-S3 cases pass independently after
+serialising local Docker checks. Avatar ownership and independently authorised
+object families have focused namespace-writer tests. Coverage thresholds and
+production storage code are unchanged.
+
 ## Receipts
 
 Release is in progress. This section must be replaced with terminal workflow,

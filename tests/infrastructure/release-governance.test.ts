@@ -92,6 +92,22 @@ describe("release governance baseline", () => {
     expect(registry).toContain("tests/integration/analytics-filter-options.integration.test.ts");
   });
 
+  it("collects monitoring and admission database regressions in isolated coverage", () => {
+    const registry = readFileSync(join(repoRoot, "scripts/project-service-test-files.mjs"), "utf8");
+    for (const name of [
+      "alert-admission-and-coverage",
+      "availability-checks",
+      "availability-maintenance",
+      "incident-trends",
+      "object-namespace-deletion-state",
+      "project-invite-resend",
+      "raw-ingestion-admission",
+      "request-route-evidence",
+      "storage-usage-migrations"
+    ])
+      expect(registry).toContain(`tests/integration/${name}.integration.test.ts`);
+  });
+
   it("ships the required public repository files and templates", () => {
     for (const fileName of requiredRootFiles) {
       expect(existsSync(join(repoRoot, fileName))).toBe(true);

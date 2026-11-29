@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { bootstrapStorageSchema } from "../../packages/storage/src/migrations.js";
+import { migrateStorageSchema } from "../../packages/storage/src/schema-migrations.js";
 import {
   createIntegrationPool,
   createQueryable,
@@ -17,6 +19,11 @@ import {
 
 runIntegration("workspace incident trends", () => {
   const pool = createIntegrationPool();
+  beforeAll(async () => {
+    const db = createQueryable(pool);
+    await bootstrapStorageSchema(db);
+    await migrateStorageSchema(db);
+  });
   afterAll(() => pool.end());
   it("reads only allowed origins, distinguishes missing history, deduplicates regressions and tracks deletions", async () => {
     const client = await pool.connect();
