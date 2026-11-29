@@ -410,6 +410,25 @@ runIntegration("public customer flows", () => {
       store.start({ ...scope, context: secret(), step_key: "open", origin: source, now: later })
     ).rejects.toThrow("not_found");
     expect((await store.report({ ...scope, ...window })).flow.archived_at).toBe(later);
+    const unexpiredProject = randomUUID();
+    await seedOwnedProject({
+      pool,
+      projectId: unexpiredProject,
+      organizationId: randomUUID(),
+      organizationName: "Unexpired flow",
+      organizationSlug: `unexpired-${unexpiredProject}`,
+      projectName: "Unexpired flow",
+      projectSlug: `unexpired-${unexpiredProject}`
+    });
+    const unexpiredFlow = await store.save({ project_id: unexpiredProject, definition, now });
+    await store.start({
+      project_id: unexpiredProject,
+      flow_key: "custom",
+      context: secret(),
+      origin: source,
+      step_key: "open",
+      now: "2026-09-04T00:00:00.000Z"
+    });
     const retention = createPostgresRetentionStore(createQueryable(pool));
     let drained = false;
     for (let i = 0; i < 30; i++) {
@@ -424,11 +443,32 @@ runIntegration("public customer flows", () => {
     }
     expect(drained).toBe(true);
     expect(
-      Number((await pool.query("SELECT COUNT(*) FROM analytics_flow_runs")).rows[0].count)
+      Number(
+        (
+          await pool.query(
+            `SELECT COUNT(*) FROM analytics_flow_runs WHERE flow_id IN
+           (SELECT id FROM analytics_flow_definitions WHERE project_id=ANY($1::uuid[]))`,
+            [[project, other]]
+          )
+        ).rows[0].count
+      )
     ).toBe(0);
     expect(
-      Number((await pool.query("SELECT COUNT(*) FROM analytics_flow_rollups")).rows[0].count)
+      (await pool.query("SELECT id FROM analytics_flow_runs WHERE flow_id=$1", [unexpiredFlow.id]))
+        .rows
+    ).toHaveLength(1);
+    expect(
+      Number(
+        (
+          await pool.query(
+            `SELECT COUNT(*) FROM analytics_flow_rollups WHERE flow_id IN
+           (SELECT id FROM analytics_flow_definitions WHERE project_id=ANY($1::uuid[]))`,
+            [[project, other]]
+          )
+        ).rows[0].count
+      )
     ).toBeGreaterThan(0);
+    await pool.query("DELETE FROM projects WHERE id=$1", [unexpiredProject]);
     // Retention expires aggregates too, while preserving their reusable definitions.
     for (let i = 0; i < 30; i++) {
       const result = await retention.pruneExpiredAnalyticsRollups({
@@ -438,7 +478,15 @@ runIntegration("public customer flows", () => {
       if (!result.reached_batch_limit) break;
     }
     expect(
-      Number((await pool.query("SELECT COUNT(*) FROM analytics_flow_rollups")).rows[0].count)
+      Number(
+        (
+          await pool.query(
+            `SELECT COUNT(*) FROM analytics_flow_rollups WHERE flow_id IN
+           (SELECT id FROM analytics_flow_definitions WHERE project_id=ANY($1::uuid[]))`,
+            [[project, other]]
+          )
+        ).rows[0].count
+      )
     ).toBe(0);
     const otherFlow = await store.get({ project_id: other, flow_key: "reading" });
     await store.start({

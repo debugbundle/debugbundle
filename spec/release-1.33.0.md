@@ -148,6 +148,13 @@ passes 36 UI/helper cases and six real-database flow cases. Health-summary and
 flow-admission statement/line/function coverage is 100%; overview functions
 reach 89.47%. No runtime source or coverage threshold changed.
 
+The broader database lane then exposed a historical test's global empty-table
+assumption: September retention correctly leaves a later flow run alive. A
+separate unexpired project reproduces the same failure locally. Assertions now
+scope expired runs and aggregate counts to the fixture's projects and explicitly
+require the unexpired row to survive. The six flow cases pass with that extra
+fixture; production retention logic and its expiry conditions are unchanged.
+
 ## Receipts
 
 Release is in progress. This section must be replaced with terminal workflow,
