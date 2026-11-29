@@ -1,6 +1,7 @@
 // Only these database-only rehearsals run in the unit qualification container.
 // General integration tests also require Redis/S3 and retain their separate lane.
 export const PROJECT_SERVICE_TEST_FILES = [
+  "tests/integration/analytics-public-flows.integration.test.ts",
   "tests/integration/alert-admission-and-coverage.integration.test.ts",
   "tests/integration/availability-checks.integration.test.ts",
   "tests/integration/availability-maintenance.integration.test.ts",

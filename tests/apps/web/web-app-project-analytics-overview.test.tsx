@@ -67,6 +67,7 @@ function installOverviewFetch(
     failMetricsOnce?: boolean;
     failRoutes?: boolean;
     available?: boolean;
+    summaryReady?: Promise<void>;
   } = {}
 ): { metricsRequests: () => number; requestedUrls: () => string[] } {
   let metricsRequests = 0;
@@ -104,7 +105,7 @@ function installOverviewFetch(
         if (input.failMetricsOnce && metricsRequests === 1) {
           return jsonResponse(503, { error: "unavailable" });
         }
-        return jsonResponse(200, {
+        const response = jsonResponse(200, {
           summary: {
             project_id: "proj_123",
             from: "2026-06-10T00:00:00.000Z",
@@ -130,6 +131,7 @@ function installOverviewFetch(
             auth_states: []
           }
         });
+        return input.summaryReady?.then(() => response) ?? response;
       }
 
       if (url.includes("/v1/analytics/routes?")) {
@@ -225,6 +227,27 @@ const usageSeries = {
 };
 
 describe("web app - project analytics overview", () => {
+  it("shows delayed metric placeholders while the first summary is pending and replaces them with usage", async () => {
+    let releaseSummary!: () => void;
+    const summaryReady = new Promise<void>((resolve) => {
+      releaseSummary = resolve;
+    });
+    installOverviewFetch({ summaryReady });
+    render(<App initialEntries={["/projects/proj_123/analytics"]} />);
+
+    try {
+      const loading = await screen.findByLabelText("Loading analytics overview");
+      expect(loading.closest('[aria-busy="true"]')).toBeInTheDocument();
+      expect(loading.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(4);
+      expect(screen.queryByText("1,280")).not.toBeInTheDocument();
+      releaseSummary();
+      expect(await screen.findByText("1,280")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Loading analytics overview")).not.toBeInTheDocument();
+    } finally {
+      releaseSummary();
+    }
+  });
+
   it("places one Analytics project tab after Improvements and opens the overview", async () => {
     const user = userEvent.setup();
     installOverviewFetch();

@@ -100,6 +100,36 @@ function buildRollup(
 }
 
 describe("health status helpers", () => {
+  it("distinguishes fully paused checks from checks still waiting for a result", () => {
+    expect(
+      summarizeHealthStatusToday(
+        [buildCheck({ status: "paused" }), buildCheck({ check_id: "chk_2", status: "paused" })],
+        new Map(),
+        "project"
+      )
+    ).toEqual({
+      state: "paused",
+      value: "Paused",
+      description: "2 checks paused in this project"
+    });
+    expect(
+      summarizeHealthStatusToday(
+        [buildCheck({ status: "unknown" }), buildCheck({ check_id: "chk_2", status: "paused" })],
+        new Map(),
+        "workspace"
+      )
+    ).toEqual({
+      state: "unknown",
+      value: "No data",
+      description: "2 checks waiting for first result across all projects"
+    });
+    expect(summarizeHealthStatusToday([buildCheck({ status: "unknown" })], new Map())).toEqual({
+      state: "unknown",
+      value: "No data",
+      description: "1 check waiting for first result"
+    });
+  });
+
   it("summarizes current health status for today cards", () => {
     expect(summarizeHealthStatusToday([], new Map(), "workspace")).toEqual({
       state: "not_set",

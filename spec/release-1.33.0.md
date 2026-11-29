@@ -137,6 +137,17 @@ serialising local Docker checks. Avatar ownership and independently authorised
 object families have focused namespace-writer tests. Coverage thresholds and
 production storage code are unchanged.
 
+The next complete run passed all 147 test groups and exposed three remaining
+changed-file coverage gaps. Health summaries now test fully paused versus
+waiting checks, and the analytics overview tests its delayed first-load
+placeholders and successful replacement. The public-flow rehearsal uses only
+PostgreSQL, so its unnecessary bucket setup is removed and it joins isolated
+CI coverage. Its quota case verifies rejection before mutation without recording
+a claim; existing rollback and idempotency cases are retained. The focused run
+passes 36 UI/helper cases and six real-database flow cases. Health-summary and
+flow-admission statement/line/function coverage is 100%; overview functions
+reach 89.47%. No runtime source or coverage threshold changed.
+
 ## Receipts
 
 Release is in progress. This section must be replaced with terminal workflow,

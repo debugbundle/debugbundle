@@ -3,12 +3,16 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createPostgresAnalyticsFlowStore } from "../../packages/storage/src/analytics-flow-store.js";
 import { createAnalyticsFlowAdmission } from "../../packages/storage/src/analytics-flow-admission.js";
-import { createPostgresAnalyticsUsageStore } from "../../packages/storage/src/analytics-usage-store.js";
 import {
-  bootstrapStorageAndCreateBucket,
+  AnalyticsMonthlyAllowanceError,
+  createPostgresAnalyticsUsageStore
+} from "../../packages/storage/src/analytics-usage-store.js";
+import { getTierCapabilities } from "../../packages/shared-types/src/tier-capabilities.js";
+import { bootstrapStorageSchema } from "../../packages/storage/src/migrations.js";
+import { migrateStorageSchema } from "../../packages/storage/src/schema-migrations.js";
+import {
   createIntegrationPool,
   createQueryable,
-  createS3AdminClient,
   runIntegration,
   seedOwnedProject
 } from "../helpers/integration-setup.js";
@@ -16,7 +20,6 @@ import {
 const secret = () => randomBytes(32).toString("base64url");
 runIntegration("public customer flows", () => {
   const pool = createIntegrationPool();
-  const s3 = createS3AdminClient();
   const store = createPostgresAnalyticsFlowStore(createQueryable(pool));
   const project = randomUUID();
   const other = randomUUID();
@@ -27,7 +30,9 @@ runIntegration("public customer flows", () => {
   const auth = "https://auth.customer.test";
   const app = "https://app.customer.test";
   beforeAll(async () => {
-    await bootstrapStorageAndCreateBucket(pool, s3);
+    const db = createQueryable(pool);
+    await bootstrapStorageSchema(db);
+    await migrateStorageSchema(db);
     await seedOwnedProject({
       pool,
       projectId: project,
@@ -66,7 +71,6 @@ runIntegration("public customer flows", () => {
   });
   afterAll(async () => {
     await pool.end();
-    s3.destroy();
   });
 
   it("commits public-flow usage with the accepted mutation and rolls back invalid work", async () => {
@@ -75,30 +79,85 @@ runIntegration("public customer flows", () => {
     const usage = createPostgresAnalyticsUsageStore(db);
     const context = secret();
     const actual = new Date();
-    const period = new Date(Date.UTC(actual.getUTCFullYear(), actual.getUTCMonth(), 1)).toISOString();
+    const period = new Date(
+      Date.UTC(actual.getUTCFullYear(), actual.getUTCMonth(), 1)
+    ).toISOString();
     const counts = { organization_id: organization, period_starts_at: period };
     const claims = [
       { claim_key: `event:flow:${context}`, metric: "analytics_events" as const },
       { claim_key: `session:flow:${context}`, metric: "analytics_sessions" as const }
     ];
     const start = {
-      project_id: project, flow_key: "onboarding", context,
-      step_key: "visit", origin: source, now: actual.toISOString()
+      project_id: project,
+      flow_key: "onboarding",
+      context,
+      step_key: "visit",
+      origin: source,
+      now: actual.toISOString()
     };
-    await expect(run(organization, claims, (flow) => flow.start({ ...start, origin: auth })))
-      .rejects.toThrow();
+    await expect(
+      run(organization, claims, (flow) => flow.start({ ...start, origin: auth }))
+    ).rejects.toThrow();
     expect(await usage.getAnalyticsUsageForOrganization(counts)).toMatchObject({
-      monthly_analytics_events: 0, monthly_analytics_sessions: 0
+      monthly_analytics_events: 0,
+      monthly_analytics_sessions: 0
     });
     await run(organization, claims, (flow) => flow.start(start));
     await run(organization, claims, (flow) => flow.start(start));
     expect(await usage.getAnalyticsUsageForOrganization(counts)).toMatchObject({
-      monthly_analytics_events: 1, monthly_analytics_sessions: 1
+      monthly_analytics_events: 1,
+      monthly_analytics_sessions: 1
     });
     await store.withdraw(start);
     await pool.query("DELETE FROM analytics_flow_runs WHERE context_hash=$1", [
       createHash("sha256").update(context).digest("hex")
     ]);
+  });
+
+  it("rejects exhausted analytics allowance before invoking a flow mutation", async () => {
+    const organizationId = randomUUID();
+    await seedOwnedProject({
+      pool,
+      projectId: randomUUID(),
+      organizationId,
+      organizationName: "Flow allowance",
+      organizationSlug: `flow-allowance-${organizationId}`,
+      projectName: "Flow allowance",
+      projectSlug: `flow-allowance-${organizationId}`
+    });
+    const now = new Date();
+    const period = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+    const limit = getTierCapabilities("free").monthly_analytics_events;
+    await pool.query(
+      "INSERT INTO analytics_usage_counters(organization_id,period_starts_at,analytics_events) VALUES($1,$2,$3)",
+      [organizationId, period, limit]
+    );
+    let invoked = false;
+    await expect(
+      createAnalyticsFlowAdmission(createQueryable(pool))(
+        organizationId,
+        [{ claim_key: `event:flow:${secret()}`, metric: "analytics_events" }],
+        async () => {
+          invoked = true;
+        }
+      )
+    ).rejects.toBeInstanceOf(AnalyticsMonthlyAllowanceError);
+    expect(invoked).toBe(false);
+    expect(
+      await createPostgresAnalyticsUsageStore(
+        createQueryable(pool)
+      ).getAnalyticsUsageForOrganization({
+        organization_id: organizationId,
+        period_starts_at: period
+      })
+    ).toMatchObject({ monthly_analytics_events: limit });
+    expect(
+      (
+        await pool.query("SELECT claim_key FROM analytics_usage_claims WHERE organization_id=$1", [
+          organizationId
+        ])
+      ).rows
+    ).toEqual([]);
   });
 
   it("measures site/auth/login/app with retries, unlinked coverage and project isolation", async () => {
