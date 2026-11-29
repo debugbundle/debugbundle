@@ -267,6 +267,14 @@ Choose the structure that best matches the information.
 
 Do not use cards by default when a list or table is clearer.
 
+### Table row menus
+
+Use `TableActionsHead` and `TableRowActions` for the trailing Actions column.
+When horizontal scrolling clips the column, keep each actionable row's menu
+button visible and clickable at the right edge throughout scrolling. The button
+overlays the content and remains keyboard accessible. Once the column is fully
+in view, show the buttons inline.
+
 ### Table selection
 
 Selectable tables reuse `TableSelectionCheckbox` and `TableSelectAllCheckbox`,

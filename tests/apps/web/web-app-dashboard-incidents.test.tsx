@@ -60,14 +60,8 @@ describe("dashboard incidents", () => {
 
     render(<App initialEntries={["/dashboard"]} />);
 
-    await screen.findByText(/open or regressed incidents across all projects/i);
-
-    const openIncidentsCard = screen
-      .getByText(/open or regressed incidents across all projects/i)
-      .closest("a");
-    expect(openIncidentsCard).not.toBeNull();
-
-    await user.click(openIncidentsCard as HTMLAnchorElement);
+    const openIncidentsCard = await screen.findByRole("link", { name: /^Active incidents\b/i });
+    await user.click(openIncidentsCard);
 
     expect(await screen.findByRole("heading", { name: /incident inventory/i })).toBeInTheDocument();
   });

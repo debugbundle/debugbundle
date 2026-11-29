@@ -4,6 +4,23 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Keep the pinned button clickable and let clicks around it reach the row. */
+table[data-actions-pinned] {
+  isolation: isolate;
+
+  & > tbody > tr > [data-row-menu] {
+    @apply pointer-events-none sticky right-0 z-10;
+
+    & > button {
+      @apply pointer-events-auto bg-card shadow-sm;
+
+      &:is(:hover, [aria-expanded="true"]) {
+        @apply bg-muted;
+      }
+    }
+  }
+}
+
 :root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);

@@ -1,3 +1,8 @@
+Core 1.33.1 is the owner-authorised patch candidate for pinned table menus,
+Health table sizing and compact metric captions. The release plan is
+[release 1.33.1](spec/release-1.33.1.md). Production verification follows the
+canonical core release and private hosted workflow.
+
 Core 1.33.0 and site 1.13.2 are published and live from immutable core
 `afe5f215` and site `aac0028d`. [The release ledger](spec/release-1.33.0.md)
 records exact sources, publications, qualification and independent production
