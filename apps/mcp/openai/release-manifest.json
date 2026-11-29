@@ -3,7 +3,7 @@
   "plugin_version": "1.1.0",
   "evidence_state": "local_connection_ready",
   "source": {
-    "commit": "9349d276de3eb8fa9123b88ef01961c3d3eac472",
+    "commit": "2fad192a486f59f7b67bc5433cab16fcc5936540",
     "tree_clean": true,
     "status_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   },
