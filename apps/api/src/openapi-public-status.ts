@@ -9,6 +9,7 @@ import {
 } from "../../../packages/shared-types/src/public-status.js";
 import { anyMemberAuth, component, type OperationSpec } from "./openapi-model.js";
 import { apiError } from "./openapi-components.js";
+const publicStatusHistoryQuery = z.object({ include_maintenance: z.literal("true").optional() });
 const noStore = {
   "Cache-Control": {
     description: "Publication changes are checked on every read.",
@@ -35,6 +36,7 @@ export function publicStatusOperations(): OperationSpec[] {
       summary: "Read a published, minimized status page without credentials",
       tags: ["Public status"],
       params: z.object({ publicId: PublicStatusIdSchema }).strict(),
+      query: publicStatusHistoryQuery,
       security: [],
       responses: {
         "200": {
@@ -62,7 +64,11 @@ export function publicStatusOperations(): OperationSpec[] {
         ...(action === "save"
           ? { requestBody: component("PublicStatusSettings", PublicStatusSettingsSchema) }
           : {}),
-        ...(action === "options" ? { query: PublicStatusOptionsQuerySchema } : {}),
+        ...(action === "options"
+          ? { query: PublicStatusOptionsQuerySchema }
+          : action === "preview"
+            ? { query: publicStatusHistoryQuery }
+            : {}),
         responses: {
           ...errors,
           "200": {

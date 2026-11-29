@@ -508,6 +508,10 @@ describe("web app — project incidents", () => {
         return jsonResponse(200, { projects: [project] });
       }
 
+      if (url.includes(`/v1/projects/${project.project_id}/availability-checks?`)) {
+        return jsonResponse(200, { checks: [] });
+      }
+
       if (url.includes("/v1/incidents") && url.includes(`project_id=${project.project_id}`)) {
         return jsonResponse(200, { incidents: [], next_cursor: null });
       }

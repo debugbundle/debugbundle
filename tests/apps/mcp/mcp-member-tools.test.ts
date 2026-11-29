@@ -27,6 +27,7 @@ describe("mcp member tools", () => {
       "list_project_member_invites",
       "invite_project_member",
       "cancel_project_member_invite",
+      "resend_project_member_invite",
       "update_project_member_role",
       "remove_project_member",
       "leave_project"
@@ -39,6 +40,7 @@ describe("mcp member tools", () => {
       listInvites: vi.fn().mockResolvedValue({ invites: [inviteFixture] }),
       inviteMember: vi.fn().mockResolvedValue({ invite: inviteFixture }),
       cancelInvite: vi.fn().mockResolvedValue({ invite: inviteFixture }),
+      resendInvite: vi.fn().mockResolvedValue({ invite: inviteFixture }),
       updateMemberRole: vi.fn().mockResolvedValue({ member: { ...memberFixture, role: "member" } }),
       removeMember: vi.fn().mockResolvedValue({ member: memberFixture }),
       leaveProject: vi.fn().mockResolvedValue({ member: { ...memberFixture, role: "member", membership_type: "collaborator" } })
@@ -103,6 +105,7 @@ describe("mcp member tools", () => {
       listInvites: vi.fn().mockRejectedValue(new MemberApiError(403, "forbidden")),
       inviteMember: vi.fn().mockRejectedValue(new MemberApiError(409, "member_already_exists")),
       cancelInvite: vi.fn().mockRejectedValue(new Error("boom")),
+      resendInvite: vi.fn(),
       updateMemberRole: vi.fn(),
       removeMember: vi.fn(),
       leaveProject: vi.fn()

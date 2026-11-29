@@ -1,3 +1,4 @@
+import type { AnalyticsUsageSeries } from "../../../../packages/shared-types/src/analytics.js";
 import { analyticsInventoryWindow } from "./analytics-filter-form.js";
 import {
   AnalyticsActionMetricsResponseSchema,
@@ -7,6 +8,7 @@ import {
 } from "../../../../packages/shared-types/src/index.js";
 import {
   API_BASE,
+  ApiRequestError,
   buildBrowserSessionHeaders,
   invalidateDashboardReads,
   readDashboardJson,
@@ -142,9 +144,36 @@ function buildProjectAnalyticsSearchParams(
 
 export async function getProjectAnalyticsSummary(
   projectId: string,
-  query: AnalyticsMetricsQuery
+  query: AnalyticsMetricsQuery,
+  options: { includeSeries?: boolean; refresh?: boolean } = {}
 ): Promise<ProjectAnalyticsUsageSummaryResponse> {
-  return getProjectAnalyticsMetric(projectId, "/v1/analytics/summary", query);
+  if (!options.includeSeries)
+    return getProjectAnalyticsMetric(projectId, "/v1/analytics/summary", query);
+  const search = buildProjectAnalyticsSearchParams(projectId, query);
+  search.set("include_series", "true");
+  try {
+    return await readDashboardJson("/v1/analytics/summary?" + search.toString(), "live", {
+      refresh: options.refresh === true
+    });
+  } catch (error) {
+    // During a mixed-version rollout, older API instances reject the additive query flag.
+    if (
+      !(error instanceof ApiRequestError) ||
+      error.status !== 400 ||
+      error.code !== "invalid_query"
+    ) {
+      throw error;
+    }
+    return getProjectAnalyticsMetric(projectId, "/v1/analytics/summary", query);
+  }
+}
+
+export function getProjectAnalyticsSeries(
+  projectId: string,
+  query: AnalyticsMetricsQuery
+): Promise<AnalyticsUsageSeries> {
+  const search = buildProjectAnalyticsSearchParams(projectId, query);
+  return readDashboardJson("/v1/analytics/series?" + search.toString(), "live");
 }
 
 export async function getProjectAnalyticsRoutes(

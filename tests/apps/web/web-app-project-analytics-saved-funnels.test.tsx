@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -199,7 +200,7 @@ describe("web app - project analytics saved funnels", () => {
       headers: { "content-type": "application/json", "x-csrf-token": "csrf-token-123" }
     });
 
-    await user.click(screen.getByRole("button", { name: "Edit Signup" }));
+    await selectRowAction(user, "Actions for Signup", "Edit");
     const editDialog = screen.getByRole("dialog", { name: "Edit saved funnel" });
     expect(within(editDialog).getByLabelText("Funnel key")).toBeDisabled();
     await user.clear(within(editDialog).getByLabelText("Funnel name"));
@@ -213,7 +214,7 @@ describe("web app - project analytics saved funnels", () => {
       headers: { "content-type": "application/json", "x-csrf-token": "csrf-token-123" }
     });
 
-    await user.click(screen.getByRole("button", { name: "Archive Onboarding" }));
+    await selectRowAction(user, "Actions for Onboarding", "Archive");
     const archiveDialog = screen.getByRole("alertdialog");
     expect(
       within(archiveDialog).getByText(/analytics bundles remain available/i)
@@ -235,8 +236,7 @@ describe("web app - project analytics saved funnels", () => {
     expect(await screen.findByText("Signup")).toBeInTheDocument();
     expect(screen.getByText("landing to complete")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add funnel" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit Signup" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Archive Signup" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions for Signup" })).toBeNull();
   });
 
   it("enforces the active limit and validates unique ordered steps", async () => {
@@ -247,9 +247,11 @@ describe("web app - project analytics saved funnels", () => {
 
     expect(await screen.findByText("1 of 1 active funnels")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add funnel" })).toBeDisabled();
-    expect(screen.getByText(/archive an active funnel before creating another/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/archive an active funnel before creating another/i)
+    ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Edit Signup" }));
+    await selectRowAction(user, "Actions for Signup", "Edit");
     const dialog = screen.getByRole("dialog", { name: "Edit saved funnel" });
     await user.clear(within(dialog).getByLabelText("Step 2 key"));
     await user.type(within(dialog).getByLabelText("Step 2 key"), "landing");

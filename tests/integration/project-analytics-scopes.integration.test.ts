@@ -1,3 +1,4 @@
+import { readAnalyticsOverviewSeries } from "../../packages/storage/src/analytics-overview-series.js";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createOpenAiHostedToolHandlers } from "../../packages/mcp-core/src/index.js";
 import { bootstrapStorageSchema } from "../../packages/storage/src/migrations.js";
@@ -7,6 +8,12 @@ import { createPostgresAnalyticsSavedFunnelStore } from "../../packages/storage/
 import { createPostgresAnalyticsBundleGenerationStore } from "../../packages/storage/src/analytics-bundle-generation-store.js";
 import { createPostgresAnalyticsFlowStore } from "../../packages/storage/src/analytics-flow-store.js";
 import { createPostgresAnalyticsSettingsStore } from "../../packages/storage/src/analytics-settings-store.js";
+import { createPostgresAnalyticsUsageStore } from "../../packages/storage/src/analytics-usage-store.js";
+import {
+  enqueueAdmittedAnalyticsEvent,
+  expireUnfinishedAnalyticsIngestionClaims
+} from "../../packages/storage/src/analytics-ingestion-admission.js";
+import { getTierCapabilities } from "../../packages/shared-types/src/tier-capabilities.js";
 import { createPostgresAnalyticsOpportunitySchedulerStore } from "../../packages/storage/src/analytics-opportunity-scheduler-store.js";
 import { createPostgresRetentionStore } from "../../packages/storage/src/retention-store.js";
 import { randomUUID } from "node:crypto";
@@ -38,6 +45,184 @@ runIntegration("origin-preserving consolidated analytics", () => {
     to: "2026-11-03T00:00:00.000Z",
     granularity: "day" as const
   };
+
+  it("reads a bounded, filtered time series without fabricating missing buckets", async () => {
+    const fixture = await seedConsolidationProjects(pool, db);
+    await pool.query(
+      `INSERT INTO analytics_session_rollups (
+        project_id, service, environment, bucket_start, bucket_granularity,
+        dimension_hash, sessions, active_visitors, total_pageviews
+       ) VALUES
+        ($1, 'web', 'production', $3, 'day', 'test', 5, 4, 8),
+        ($1, 'web', 'staging', $3, 'day', 'test', 50, 40, 80),
+        ($2, 'web', 'production', $3, 'day', 'test', 500, 400, 800)`,
+      [fixture.source, fixture.target, window.from]
+    );
+    await pool.query(
+      `INSERT INTO analytics_action_rollups (
+        project_id, service, environment, bucket_start, bucket_granularity,
+        action_key, dimension_hash, event_count
+       ) VALUES ($1, 'web', 'production', $2, 'day', 'conversion:signup', 'test', 2)`,
+      [fixture.source, window.from]
+    );
+    const input = { ...window, project_id: fixture.source, environment: "production" };
+    const series = await readAnalyticsOverviewSeries(db, input);
+    expect(series).toEqual({
+      bucket_seconds: 86400,
+      points: [
+        { starts_at: window.from, sessions: 5, active_visitors: 4, pageviews: 8, conversions: 2 },
+        { starts_at: "2026-11-02T00:00:00.000Z", sessions: null, active_visitors: null, pageviews: null, conversions: null }
+      ]
+    });
+    expect((await metrics.getUsageSummary({ ...input, include_series: true })).series).toEqual(series);
+    expect(await metrics.getUsageSummary(input)).not.toHaveProperty("series");
+    const wider = await readAnalyticsOverviewSeries(db, { ...input, from: "2026-01-01T00:00:00.000Z" });
+    expect(wider.points.length).toBeLessThanOrEqual(90);
+  });
+
+  it("admits exactly one event-and-session claim when one session unit remains", async () => {
+    const f = await seedConsolidationProjects(pool, db);
+    const store = createPostgresAnalyticsUsageStore(db);
+    const scope = { organization_id: f.organizationId, period_starts_at: window.from };
+    const limits = {
+      monthly_analytics_events: 2,
+      monthly_analytics_sessions: 1,
+      monthly_analytics_journey_samples: 1,
+      monthly_analytics_bundle_generations: 1
+    };
+    const claim = (id: string, claimLimits = limits) =>
+      store.claimAnalyticsUsageForOrganization({
+        ...scope,
+        analytics_events: 1,
+        analytics_sessions: 1,
+        analytics_journey_samples: 0,
+        analytics_bundle_generations: 0,
+        limits: claimLimits,
+        claims: [
+          { claim_key: `event:${id}`, metric: "analytics_events" },
+          { claim_key: `session:${id}`, metric: "analytics_sessions" }
+        ]
+      });
+    const ids = [randomUUID(), randomUUID()];
+    const results = await Promise.all(ids.map((id) => claim(id)));
+    expect(results.filter((result) => result.allowed)).toHaveLength(1);
+    expect(results.filter((result) => !result.allowed)).toMatchObject([
+      { metric: "monthly_analytics_sessions" }
+    ]);
+    const winner = ids[results.findIndex((result) => result.allowed)]!;
+    const reducedLimits = { ...limits, monthly_analytics_sessions: 0 };
+    await expect(claim(winner, reducedLimits)).resolves.toMatchObject({
+      allowed: true,
+      claimed_keys: []
+    });
+    await expect(
+      store.claimAnalyticsUsageForOrganization({
+        ...scope,
+        analytics_events: 1,
+        analytics_sessions: 0,
+        analytics_journey_samples: 0,
+        analytics_bundle_generations: 0,
+        limits: reducedLimits
+      })
+    ).resolves.toMatchObject({
+      allowed: true,
+      usage: { monthly_analytics_events: 2, monthly_analytics_sessions: 1 }
+    });
+  });
+
+  it("keeps usage for a committed analytics job and releases only an expired hold", async () => {
+    const f = await seedConsolidationProjects(pool, db);
+    const store = createPostgresAnalyticsUsageStore(db);
+    const scope = { organization_id: f.organizationId, period_starts_at: window.from };
+    const eventId = randomUUID();
+    const pendingId = randomUUID();
+    const counts = { analytics_events: 2, analytics_sessions: 1, analytics_journey_samples: 0, analytics_bundle_generations: 0 };
+    const limits = {
+      monthly_analytics_events: 2, monthly_analytics_sessions: 1,
+      monthly_analytics_journey_samples: 1, monthly_analytics_bundle_generations: 1
+    };
+    const claims = [
+      { metric: "analytics_events" as const, claim_key: `event:${eventId}` },
+      { metric: "analytics_events" as const, claim_key: `event:${pendingId}` },
+      { metric: "analytics_sessions" as const, claim_key: "session:isolated" }
+    ];
+    expect(await store.claimAnalyticsUsageForOrganization({
+      ...scope, ...counts, claims, limits, hold_for_ingestion: true
+    })).toMatchObject({ allowed: true });
+    const job = {
+      project_id: f.source, event_id: eventId,
+      object_key: `analytics/raw/${f.source}/${eventId}.json.gz`
+    };
+    const jobScope = { ...scope, claim_keys: [`event:${eventId}`, "session:isolated"] };
+    await enqueueAdmittedAnalyticsEvent(db, jobScope, job);
+    await store.releaseAnalyticsUsageForOrganization({
+      ...jobScope, ...counts, only_held_ingestion: true
+    });
+    expect(await store.getAnalyticsUsageForOrganization(scope)).toMatchObject({
+      monthly_analytics_events: 2, monthly_analytics_sessions: 1
+    });
+    await pool.query(
+      `UPDATE analytics_usage_claims SET ingestion_hold_until=now()-interval '1 second'
+        WHERE organization_id=$1 AND claim_key=$2`,
+      [f.organizationId, `event:${pendingId}`]
+    );
+    await expireUnfinishedAnalyticsIngestionClaims(db);
+    const following = { ...scope, period_starts_at: "2026-12-01T00:00:00.000Z" };
+    await expect(store.claimAnalyticsUsageForOrganization({
+      ...following, ...counts, claims: [claims[0]!, claims[2]!], limits, hold_for_ingestion: true
+    })).resolves.toMatchObject({ allowed: true, claimed_keys: [] });
+    await enqueueAdmittedAnalyticsEvent(db, { ...jobScope, ...following }, job);
+    expect(await store.getAnalyticsUsageForOrganization(scope)).toMatchObject({
+      monthly_analytics_events: 1, monthly_analytics_sessions: 1
+    });
+    expect(await store.getAnalyticsUsageForOrganization(following)).toMatchObject({
+      monthly_analytics_events: 0, monthly_analytics_sessions: 0
+    });
+    expect((await pool.query(
+      "SELECT id FROM worker_jobs WHERE job_name='aggregate-analytics-events' AND project_id=$1",
+      [f.source]
+    )).rows).toHaveLength(1);
+  });
+
+  it("reserves a single AnalyticsBundle and queue job for the last generation unit", async () => {
+    const f = await seedConsolidationProjects(pool, db);
+    const tier = getTierCapabilities("team");
+    const limit = tier.monthly_analytics_bundle_generations * tier.included_capacity_units;
+    const now = new Date();
+    const periodStartsAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+    await pool.query(
+      `INSERT INTO analytics_usage_counters(organization_id,period_starts_at,analytics_bundle_generations)
+        VALUES($1,$2,$3)`,
+      [f.organizationId, periodStartsAt, limit - 1]
+    );
+    const generations = createPostgresAnalyticsBundleGenerationStore(db);
+    const create = (projectId: string) => generations.reserveAnalyticsBundleGeneration({
+      billing_organization_id: f.organizationId,
+      project_id: projectId,
+      analysis_kind: "funnel_dropoff",
+      analysis_spec: { funnel: "checkout" }
+    });
+    const projects = [f.target, f.source];
+    const results = await Promise.allSettled(projects.map(create));
+    const fulfilled = results.findIndex((result) => result.status === "fulfilled");
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toMatchObject([
+      { reason: { message: "analytics_quota_exceeded" } }
+    ]);
+    const accepted = await create(projects[fulfilled]!);
+    expect(results[fulfilled]).toMatchObject({
+      value: { generation_id: accepted.generation_id }
+    });
+    expect((await pool.query(
+      "SELECT payload FROM worker_jobs WHERE job_name='build-analytics-bundle' AND project_id=ANY($1::uuid[])",
+      [projects]
+    )).rows).toEqual([{ payload: expect.objectContaining({ generation_id: accepted.generation_id }) }]);
+    expect(await createPostgresAnalyticsUsageStore(db).getAnalyticsUsageForOrganization({
+      organization_id: f.organizationId,
+      period_starts_at: periodStartsAt
+    })).toMatchObject({ monthly_analytics_bundle_generations: limit });
+  });
+
   it("combines additive counts with explicit origin coverage and exact mapped service filters", async () => {
     const f = await seedConsolidationProjects(pool, db);
     await f.definitions.create({ project_id: f.target, user_id: f.userId, name: "web" });

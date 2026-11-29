@@ -1,5 +1,8 @@
 import { OFFER_MCP_TOOL_NAMES, OFFER_MCP_TOOL_CATALOG } from "./offer-tools.js";
 import {
+  AVAILABILITY_MAINTENANCE_MCP_TOOL_NAMES, AVAILABILITY_MAINTENANCE_MCP_TOOL_CATALOG
+} from "./availability-maintenance-tools.js";
+import {
   NOTIFICATION_MCP_TOOL_NAMES,
   NOTIFICATION_MCP_TOOL_CATALOG
 } from "./notification-tools.js";
@@ -56,7 +59,9 @@ import { WEBHOOK_MCP_TOOL_NAMES } from "./webhook-tools.js";
 import { WEEKLY_REPORT_MCP_TOOL_NAMES } from "./weekly-report-tools.js";
 
 type McpToolName =
+  | "get_incident_trends"
   | (typeof OFFER_MCP_TOOL_NAMES)[number]
+  | (typeof AVAILABILITY_MAINTENANCE_MCP_TOOL_NAMES)[number]
   | (typeof IMPROVEMENT_REVIEW_MCP_TOOL_NAMES)[number]
   | (typeof REPORT_DELIVERY_MCP_TOOL_NAMES)[number]
   | (typeof REPORT_PDF_MCP_TOOL_NAMES)[number]
@@ -145,6 +150,7 @@ export const MCP_TOOL_CATALOG = [
   ...REPORT_RUN_MCP_TOOL_CATALOG,
   ...REFERRAL_MCP_TOOL_CATALOG,
   ...OFFER_MCP_TOOL_CATALOG,
+  ...AVAILABILITY_MAINTENANCE_MCP_TOOL_CATALOG,
   ...ORGANIZATION_MCP_TOOL_CATALOG,
   ...PROJECT_MERGE_MCP_TOOL_CATALOG,
   ...SERVICE_DEFINITION_MCP_TOOL_CATALOG,
@@ -156,6 +162,12 @@ export const MCP_TOOL_CATALOG = [
   ...ANALYTICS_METRICS_MCP_TOOL_CATALOG,
   ...ANALYTICS_SETTINGS_MCP_TOOL_CATALOG,
   ...ANALYTICS_SAVED_FUNNEL_MCP_TOOL_CATALOG,
+  {
+    name: "list_request_route_suggestions",
+    group: "capture_policy",
+    description: "Review retained evidence for possible post-deploy 404 regressions without editing policy.",
+    inputSchema: z.object({ bearerToken: z.string(), projectId: z.string() })
+  },
   {
     name: "get_capture_policy",
     group: "capture_policy",

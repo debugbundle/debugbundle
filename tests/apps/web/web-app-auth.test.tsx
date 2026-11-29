@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -270,7 +271,10 @@ describe("web app - auth routes", () => {
       if (url.endsWith("/v1/auth/verify-code")) {
         expect(init?.method).toBe("POST");
         expect(init?.credentials).toBe("include");
-        expect(init?.headers).toEqual({ "Content-Type": "application/json" });
+        expect(init?.headers).toEqual({
+          "Content-Type": "application/json",
+          Accept: "application/json; profile=debugbundle-internal"
+        });
         expect(init?.body).toBe(JSON.stringify({ email: "owen@example.com", code: "123456" }));
         return jsonResponse(200, {
           session: createSession()
@@ -370,7 +374,7 @@ describe("web app - auth routes", () => {
     ).toBe(false);
   });
 
-  it("shows documentation in the user menu and removes the duplicate settings entry", async () => {
+  it("shows documentation in the sidebar and keeps the user menu focused on account actions", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = requestUrl(input);
@@ -400,11 +404,11 @@ describe("web app - auth routes", () => {
     await user.keyboard("{Escape}");
     expect(await screen.findByRole("heading", { name: /incidents today/i })).toBeInTheDocument();
 
+    const documentationLink = screen.getByRole("link", { name: "Documentation" });
+    expect(documentationLink).toHaveAttribute("href", "http://localhost:5292/docs");
+    expect(documentationLink).toHaveAttribute("target", "_blank");
     await user.click(screen.getByRole("button", { name: /owen@example.com/i }));
-
-    const documentationItem = await screen.findByRole("menuitem", { name: /documentation/i });
-    expect(documentationItem).toHaveAttribute("href", "http://localhost:5292/docs");
-    expect(documentationItem).toHaveAttribute("target", "_blank");
+    expect(screen.queryByRole("menuitem", { name: /documentation/i })).toBeNull();
     expect(screen.queryByRole("menuitem", { name: /^settings$/i })).toBeNull();
   });
 
@@ -912,7 +916,7 @@ describe("web app - auth routes", () => {
     render(<App initialEntries={["/access-tokens"]} />);
 
     expect(await screen.findByRole("heading", { name: /access tokens/i })).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: /^revoke$/i }));
+    await selectRowAction(user, /^Actions for token /, "Revoke");
     await user.click(await screen.findByRole("button", { name: /revoke token/i }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

@@ -1,3 +1,5 @@
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
+import { AvailabilityHistory } from "../components/system/availability-history.js";
 import { PendingButton } from "../components/system/pending-button.js";
 import { PublicStatusSettingsDialog } from "../components/system/public-status-settings.js";
 import {
@@ -16,21 +18,9 @@ import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { PlanUpgradeCallout } from "../components/system/plan-upgrade-callout.js";
 import { useProjectScopeOptions } from "../components/system/project-scope-controls.js";
 import { ProjectResourceEmptyState } from "../components/system/project-resource-empty-state.js";
-import type { ProjectContext } from "../components/system/project-layout.js";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger
-} from "../components/ui/alert-dialog.js";
+import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
-import { TableActionButton } from "../components/system/table-action-button.js";
 import {
   Card,
   CardContent,
@@ -64,18 +54,16 @@ import {
 import { showErrorToast, showSuccessToast } from "../lib/notify.js";
 import { getProjectEffectiveRole } from "../lib/project-access.js";
 import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
+import { ProjectAlertsPage } from "./project-alerts-page.js";
+import { NotificationCoverage } from "../components/system/notification-coverage.js";
+import { defaultAvailabilityIncidentSeverity } from "../../../../packages/shared-types/src/availability-severity.js";
 import { AvailabilityCheckFormFields } from "./availability-check-form-fields.js";
 import {
   availabilityResultVariant,
   availabilityStatusVariant,
   buildCheckDraft,
-  dailyStateClassName,
-  dailyStateVariant,
-  formatDailyStateLabel,
   formatAvailabilityStatus,
   formatDateTime,
-  formatDay,
-  formatDowntime,
   formatPausedReason,
   getDefaultAvailabilityFailureThreshold,
   getDefaultAvailabilityCheckIntervalSeconds,
@@ -113,11 +101,20 @@ export function ProjectHealthPage(): JSX.Element {
   const [selectedCheckId, setSelectedCheckId] = useState<string | null>(null);
   const [results, setResults] = useState<AvailabilityCheckResultRecord[] | null>(null);
   const [rollups, setRollups] = useState<AvailabilityCheckDailyRollupRecord[] | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [historyKey, setHistoryKey] = useState("");
+  const selectedHistoryKey = `${projectId}:${selectedCheckId ?? ""}`;
+  const historyIsCurrent = selectedHistoryKey === historyKey;
   const showChecksLoading = useDelayedVisibility(checks === null);
-  const showResultsLoading = useDelayedVisibility(results === null);
-  const showRollupsLoading = useDelayedVisibility(rollups === null);
+  const showResultsLoading = useDelayedVisibility(!historyIsCurrent || results === null);
+  const showRollupsLoading = useDelayedVisibility(!historyIsCurrent || rollups === null);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<FormMode>("create");
+  const [notificationCheck, setNotificationCheck] = useState<{
+    projectId: string;
+    check: AvailabilityCheckRecord;
+  } | null>(null);
   const [editingCheckId, setEditingCheckId] = useState<string | null>(null);
   const [formState, setFormState] = useState<AvailabilityCheckFormState>({
     ...DEFAULT_FORM_STATE,
@@ -186,21 +183,30 @@ export function ProjectHealthPage(): JSX.Element {
   }, [checks, selectedCheckId]);
 
   useEffect(() => {
-    if (selectedCheckId === null) {
-      setResults([]);
-      setRollups([]);
-      return;
-    }
-
+    if (selectedCheckId === null) return;
+    let cancelled = false;
     setResults(null);
     setRollups(null);
+    setHistoryError(null);
+    setHistoryKey(selectedHistoryKey);
     void loadProjectAvailabilityCheckHistory({
       projectId,
       selectedCheckId,
-      setResults,
-      setRollups
+      setResults: (value) => {
+        if (!cancelled) setResults(value);
+      },
+      setRollups: (value) => {
+        if (!cancelled) setRollups(value);
+      },
+      setHistoryError: (value) => {
+        if (!cancelled) setHistoryError(value);
+      },
+      refresh: historyRevision > 0
     });
-  }, [projectId, selectedCheckId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, selectedCheckId, selectedHistoryKey, historyRevision]);
 
   useEffect(() => {
     if (refreshIntervalMs === null) {
@@ -246,8 +252,16 @@ export function ProjectHealthPage(): JSX.Element {
           await loadProjectAvailabilityCheckHistory({
             projectId,
             selectedCheckId: refreshState.selectedCheckId,
-            setResults,
-            setRollups
+            setResults: (value) => {
+              if (!disposed) setResults(value);
+            },
+            setRollups: (value) => {
+              if (!disposed) setRollups(value);
+            },
+            setHistoryError: (value) => {
+              if (!disposed) setHistoryError(value);
+            },
+            refresh: true
           });
         }
       } catch (error) {
@@ -332,6 +346,7 @@ export function ProjectHealthPage(): JSX.Element {
 
   async function handleSaveCheck(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (isSubmitting) return;
 
     const draft = buildCheckDraft(formState);
     if (draft === null) {
@@ -347,20 +362,40 @@ export function ProjectHealthPage(): JSX.Element {
           ? await createProjectAvailabilityCheck(projectId, draft)
           : await updateProjectAvailabilityCheck(projectId, editingCheckId!, draft);
 
-      await refreshProjectAvailabilityChecks({
-        projectId,
-        setChecks,
-        setLimits,
-        setLoadErrorMessage,
-        preferredCheckId: saved.check_id,
-        setSelectedCheckId
-      });
       setIsFormOpen(false);
+      const previousSeverity = checks?.find(
+        (check) => check.check_id === saved.check_id
+      )?.incident_severity;
+      setNotificationCheck({
+        projectId,
+        check: {
+          ...saved,
+          incident_severity:
+            saved.incident_severity ??
+            draft.incident_severity ??
+            previousSeverity ??
+            (formMode === "create" && limits?.incident_severity_configurable
+              ? defaultAvailabilityIncidentSeverity(saved.environment)
+              : "high")
+        }
+      });
       showSuccessToast(
         formMode === "create"
           ? "Health check created successfully."
           : "Health check updated successfully."
       );
+      try {
+        await refreshProjectAvailabilityChecks({
+          projectId,
+          setChecks,
+          setLimits,
+          setLoadErrorMessage,
+          preferredCheckId: saved.check_id,
+          setSelectedCheckId
+        });
+      } catch (error) {
+        setLoadErrorMessage(getAvailabilityErrorMessage(error));
+      }
     } catch (error) {
       showErrorToast(getAvailabilityErrorMessage(error));
     } finally {
@@ -426,7 +461,7 @@ export function ProjectHealthPage(): JSX.Element {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <ProjectTabActions>
         <PublicStatusSettingsDialog key={projectId} project={project} checks={checks} />
         {canManageChecks ? (
           <Dialog open={isFormOpen} onOpenChange={closeDialog}>
@@ -469,15 +504,65 @@ export function ProjectHealthPage(): JSX.Element {
             >
               <AvailabilityCheckFormFields
                 formState={formState}
+                environmentDefault={project.environment_default}
+                savedSeverity={
+                  checks?.find((check) => check.check_id === editingCheckId)?.incident_severity
+                }
+                editing={formMode === "edit"}
                 limits={limits}
                 scopeOptions={scopeOptions}
                 setFormState={setFormState}
               />
+              {isFormOpen ? (
+                <NotificationCoverage
+                  projectId={projectId}
+                  environment={formState.environment.trim() || project.environment_default}
+                  service={formState.service_name.trim()}
+                  severity={
+                    formState.incident_severity ??
+                    checks?.find((check) => check.check_id === editingCheckId)?.incident_severity ??
+                    (formMode === "create" && limits?.incident_severity_configurable
+                      ? defaultAvailabilityIncidentSeverity(
+                          formState.environment || project.environment_default
+                        )
+                      : "high")
+                  }
+                />
+              ) : null}
             </DialogFormContent>
           </Dialog>
         ) : null}
-      </div>
+      </ProjectTabActions>
 
+      {notificationCheck?.projectId === projectId && notificationCheck.check.incident_severity ? (
+        <Notice tone="info" title="Health check saved">
+          <div className="flex flex-col items-start gap-3">
+            <span>Review outage notifications for {notificationCheck.check.name}.</span>
+            <NotificationCoverage
+              projectId={projectId}
+              environment={notificationCheck.check.environment}
+              service={notificationCheck.check.service_name ?? ""}
+              severity={notificationCheck.check.incident_severity}
+              setupAction={
+                <ProjectAlertsPage
+                  healthCheckNotification={{
+                    environment: notificationCheck.check.environment,
+                    severity: notificationCheck.check.incident_severity
+                  }}
+                />
+              }
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setNotificationCheck(null)}
+            >
+              Skip for now
+            </Button>
+          </div>
+        </Notice>
+      ) : null}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Card className="min-w-0">
           <CardHeader>
@@ -526,7 +611,7 @@ export function ProjectHealthPage(): JSX.Element {
                       <TableHead>Target</TableHead>
                       <TableHead className="w-24">Interval</TableHead>
                       <TableHead className="w-32">Last check</TableHead>
-                      <TableHead className="w-24 text-right">Actions</TableHead>
+                      <TableActionsHead />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -583,50 +668,32 @@ export function ProjectHealthPage(): JSX.Element {
                               ? "Never"
                               : formatDateTime(check.last_checked_at)}
                           </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              {canManageChecks ? (
-                                <TableActionButton
-                                  label="Edit"
-                                  icon={PencilIcon}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    openEditDialog(check);
-                                  }}
-                                />
-                              ) : null}
-                              {canManageChecks ? (
-                                <AlertDialog>
-                                  <AlertDialogTrigger asChild>
-                                    <TableActionButton
-                                      label="Delete"
-                                      icon={Trash2Icon}
-                                      onClick={(event) => event.stopPropagation()}
-                                      disabled={deletingCheckId === check.check_id}
-                                    />
-                                  </AlertDialogTrigger>
-                                  <AlertDialogContent>
-                                    <AlertDialogHeader>
-                                      <AlertDialogTitle>Delete health check?</AlertDialogTitle>
-                                      <AlertDialogDescription>
-                                        Delete {check.name} and stop future polling. Existing
-                                        incidents and saved 30-day history remain until normal
-                                        retention cleanup removes them.
-                                      </AlertDialogDescription>
-                                    </AlertDialogHeader>
-                                    <AlertDialogFooter>
-                                      <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                      <AlertDialogAction
-                                        onClick={() => void handleDeleteCheck(check.check_id)}
-                                      >
-                                        Delete check
-                                      </AlertDialogAction>
-                                    </AlertDialogFooter>
-                                  </AlertDialogContent>
-                                </AlertDialog>
-                              ) : null}
-                            </div>
-                          </TableCell>
+                          <TableRowActions
+                            label={`Actions for ${check.name}`}
+                            actions={
+                              canManageChecks
+                                ? [
+                                    {
+                                      label: "Edit",
+                                      icon: PencilIcon,
+                                      onSelect: () => openEditDialog(check)
+                                    },
+                                    {
+                                      label: "Delete",
+                                      icon: Trash2Icon,
+                                      destructive: true,
+                                      disabled: deletingCheckId === check.check_id,
+                                      confirm: {
+                                        title: "Delete health check?",
+                                        description: `Delete ${check.name} and stop future polling. Existing incidents and saved 30-day history remain until normal retention cleanup removes them.`,
+                                        label: "Delete check"
+                                      },
+                                      onSelect: () => void handleDeleteCheck(check.check_id)
+                                    }
+                                  ]
+                                : []
+                            }
+                          />
                         </TableRow>
                       );
                     })}
@@ -707,6 +774,11 @@ export function ProjectHealthPage(): JSX.Element {
         </Card>
       </div>
 
+      {selectedCheck?.maintenance_active ? (
+        <Notice title="Platform maintenance in progress" />
+      ) : selectedCheck?.maintenance_verification_pending ? (
+        <Notice title="Awaiting verified checks after maintenance" />
+      ) : null}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Card>
           <CardHeader>
@@ -747,12 +819,15 @@ export function ProjectHealthPage(): JSX.Element {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(results ?? []).map((result) => (
+                    {(historyIsCurrent ? (results ?? []) : []).map((result) => (
                       <TableRow key={result.result_id}>
                         <TableCell>
                           <Badge variant={availabilityResultVariant(result.status)}>
                             {result.status}
                           </Badge>
+                          {result.maintenance_window_id ? (
+                            <span className="ml-2 text-xs text-muted-foreground">Maintenance</span>
+                          ) : null}
                         </TableCell>
                         <TableCell>{result.http_status ?? "none"}</TableCell>
                         <TableCell>{result.duration_ms}ms</TableCell>
@@ -788,44 +863,29 @@ export function ProjectHealthPage(): JSX.Element {
                 <Skeleton className="h-10 w-full" />
                 <Skeleton className="h-10 w-full" />
               </div>
-            ) : rollups !== null && rollups.length === 0 ? (
+            ) : historyIsCurrent && historyError !== null ? (
+              <Notice tone="warning" title="Could not load daily history">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setHistoryRevision((version) => version + 1)}
+                >
+                  Retry
+                </Button>
+              </Notice>
+            ) : historyIsCurrent && rollups !== null && rollups.length === 0 ? (
               <ProjectResourceEmptyState
                 icon={RotateCcwIcon}
                 title="No daily history yet"
                 description="Daily history appears after DebugBundle records completed checks for this endpoint."
               />
-            ) : (
-              <div className="space-y-3">
-                {(rollups ?? []).map((rollup) => (
-                  <div key={rollup.day} className="rounded-lg border border-border/80 px-3 py-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <p className="text-sm font-medium text-foreground">
-                          {formatDay(rollup.day)}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {rollup.total_checks} checks • {rollup.successful_checks} healthy •{" "}
-                          {rollup.failed_checks} failed
-                        </p>
-                      </div>
-                      <Badge
-                        variant={dailyStateVariant(rollup.state)}
-                        className={dailyStateClassName(rollup, selectedCheck.failure_threshold)}
-                      >
-                        {formatDailyStateLabel(rollup, selectedCheck.failure_threshold)}
-                      </Badge>
-                    </div>
-                    <div className="mt-3 grid gap-2 text-xs text-muted-foreground">
-                      <p>
-                        Average duration:{" "}
-                        {rollup.avg_duration_ms === null ? "n/a" : `${rollup.avg_duration_ms}ms`}
-                      </p>
-                      <p>Downtime estimate: {formatDowntime(rollup.downtime_seconds)}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            ) : historyIsCurrent && rollups !== null ? (
+              <AvailabilityHistory
+                key={selectedHistoryKey}
+                rollups={rollups}
+                failureThreshold={selectedCheck.failure_threshold}
+              />
+            ) : null}
           </CardContent>
         </Card>
       </div>

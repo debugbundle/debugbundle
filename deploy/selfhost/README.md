@@ -253,6 +253,23 @@ After installation, the GitHub automation panel in Project Settings should show 
 - Your API must be reachable by GitHub for the installation callback (`/v1/github/app/callback`) and webhook delivery (`/v1/github/app/webhook`). This requires a public URL or a tunnel/proxy.
 - The worker must be able to reach `https://api.github.com` to acquire installation tokens and send `repository_dispatch` events.
 
+## Availability worker connectivity
+
+To enable automatic verification on a self-hosted worker, set `AVAILABILITY_EGRESS_REFERENCE_URLS` to two comma-separated public HTTPS URLs on independently operated networks reachable from that worker. An empty value disables verification. Hosted production defaults to `https://dns.google/` and `https://cloudflare-dns.com/`.
+
+After a scheduled check encounters a DNS, connection or timeout error, the worker sends a HEAD request to each reference using a fresh connection. The requests carry no customer identifiers. Any HTTP status confirms reachability. When both fail to connect, the raw check result records `monitor_network_unverified` and the worker logs `availability_check_monitor_internal_error`. The last verified health, alert thresholds and uptime stay intact. Concurrent failures share a round with a three-second deadline, at most once per second per worker. Use the existing operator maintenance window for planned downtime.
+
+Healthy checks and HTTP responses use no reference requests. Other checks in the claimed batch continue while the references are pending. A slow reference round can still delay the next batch.
+
+## Alert, availability and object-cleanup upgrade
+
+Apply the forward migrations before starting the candidate API and worker. The
+self-host template starts environment-filter writes, availability severity writes
+and durable namespace cleanup disabled. After verifying both the active and
+rollback runtimes, set the relevant flags in the self-host environment. Enable
+object cleanup for both services after verifying bucket versioning and access.
+[Alert environment rollout](../../spec/notification-preferences.md) · [Object cleanup](../../spec/object-namespace-cleanup.md)
+
 ## Evidence candidate migration (unreleased)
 
 Before activating the evidence candidate, apply

@@ -1,3 +1,4 @@
+import { TableActionsHead, TableRowActions } from "./table-row-actions.js";
 import { MetadataSeparator } from "./metadata-separator.js";
 import { BellRingIcon, ListIcon } from "lucide-react";
 import { ResourceEmptyState } from "./resource-empty-state.js";
@@ -144,7 +145,7 @@ export function AlertGroupsCard({ projectId }: { projectId: string }): JSX.Eleme
                   <TableHead>Channel</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Members</TableHead>
-                  <TableHead>Action</TableHead>
+                  <TableActionsHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -166,22 +167,21 @@ export function AlertGroupsCard({ projectId }: { projectId: string }): JSX.Eleme
                       </Badge>
                     </TableCell>
                     <TableCell>{group.member_count}</TableCell>
-                    <TableCell>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Inspect group ${group.group_id}`}
-                        onClick={() => {
-                          setSelected(group);
-                          setDetail(null);
-                          setMemberPage(0);
-                          setMemberCursors([undefined]);
-                        }}
-                      >
-                        Inspect group
-                      </Button>
-                    </TableCell>
+                    <TableRowActions
+                      label={`Actions for group ${group.group_id}`}
+                      actions={[
+                        {
+                          label: "Inspect group",
+                          icon: ListIcon,
+                          onSelect: () => {
+                            setSelected(group);
+                            setDetail(null);
+                            setMemberPage(0);
+                            setMemberCursors([undefined]);
+                          }
+                        }
+                      ]}
+                    />
                   </TableRow>
                 ))}
               </TableBody>

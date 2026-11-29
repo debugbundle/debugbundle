@@ -7,6 +7,7 @@ import {
   lockEvidenceContextEvent
 } from "../../../packages/storage/src/evidence-context-store.js";
 import { createWorkerJobStore } from "../../../packages/storage/src/worker-job-store.js";
+import { recordRequestRouteEvidence } from "../../../packages/storage/src/request-route-evidence-store.js";
 import { z } from "zod";
 import { EventClassSchema, EventTypeSchema } from "../../../packages/shared-types/src/index.js";
 import { normalizeEvent, parseStoredEvent } from "../../../packages/event-normalizer/src/index.js";
@@ -70,6 +71,7 @@ const LifecycleSchema = z
     input: z.object({
       project_id: z.string().guid(),
       incident_id: z.string().guid(),
+      operation_source_id: z.string().guid().optional(),
       event_type: z.enum([
         "bundle.created",
         "bundle.updated",
@@ -139,6 +141,7 @@ export function createDurableIncidentProcessing(input: {
             createBrowserRecoveryStore(tx).record(projectId, event),
           recordEvidenceContext: (projectId, event, receivedAt, eventClass) =>
             createEvidenceContextStore(tx).record(projectId, event, receivedAt, eventClass),
+          recordRequestRouteEvidence: (evidence) => recordRequestRouteEvidence(tx, evidence),
           requestAnomalyCounter: input.requestAnomalyCounter,
           deferImprovement: ({ project_id, event, event_class, object_key }) =>
             queue.enqueueInternal("evaluate-event-improvement", {

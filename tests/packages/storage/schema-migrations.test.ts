@@ -1,3 +1,16 @@
+import { OBJECT_DELETION_MIGRATION } from "../../../packages/storage/src/object-deletion-schema.js";
+import { PROBE_ACTIVATION_USAGE_MIGRATION } from "../../../packages/storage/src/probe-activation-usage-schema.js";
+import { WEBHOOK_DELIVERY_USAGE_MIGRATION } from "../../../packages/storage/src/webhook-delivery-usage-schema.js";
+import { BUNDLE_REQUEST_USAGE_MIGRATION } from "../../../packages/storage/src/bundle-request-usage-schema.js";
+import { ALERT_DELIVERY_USAGE_MIGRATION } from "../../../packages/storage/src/alert-delivery-usage-schema.js";
+import { RAW_INGESTION_ADMISSION_MIGRATION } from "../../../packages/storage/src/raw-ingestion-admission-schema.js";
+import { ANALYTICS_INGESTION_ADMISSION_MIGRATION } from "../../../packages/storage/src/analytics-ingestion-admission-schema.js";
+import { AVAILABILITY_MAINTENANCE_MIGRATION } from "../../../packages/storage/src/availability-maintenance-schema.js";
+import { PROJECT_INVITE_RESEND_MIGRATION } from "../../../packages/storage/src/project-invite-resend-schema.js";
+import { INCIDENT_TRENDS_MIGRATION } from "../../../packages/storage/src/incident-trends-schema.js";
+import { REQUEST_ROUTE_EVIDENCE_MIGRATION } from "../../../packages/storage/src/request-route-evidence-schema.js";
+import { AVAILABILITY_SEVERITY_MIGRATION } from "../../../packages/storage/src/availability-severity-schema.js";
+import { ALERT_ENVIRONMENT_MIGRATION } from "../../../packages/storage/src/alert-environment-schema.js";
 import { OFFER_PROGRAMME_MIGRATION } from "../../../packages/storage/src/offer-programme-schema.js";
 import { OFFER_PUBLICATION_MIGRATION } from "../../../packages/storage/src/offer-publication-migration.js";
 import { PAYOUT_PREFERENCE_MIGRATION } from "../../../packages/storage/src/payout-preference-schema.js";
@@ -467,7 +480,19 @@ describe("storage schema migrations", () => {
       CREATOR_EMAIL_MIGRATION.id,
       OFFER_PUBLICATION_MIGRATION.id,
       REFERRAL_VISIT_MIGRATION.id,
-      CAPTURE_RULE_THRESHOLD_MIGRATION.id
+      CAPTURE_RULE_THRESHOLD_MIGRATION.id,
+      ALERT_ENVIRONMENT_MIGRATION.id,
+      AVAILABILITY_SEVERITY_MIGRATION.id,
+      OBJECT_DELETION_MIGRATION.id,
+      PROBE_ACTIVATION_USAGE_MIGRATION.id,
+      WEBHOOK_DELIVERY_USAGE_MIGRATION.id,
+      BUNDLE_REQUEST_USAGE_MIGRATION.id,
+      ALERT_DELIVERY_USAGE_MIGRATION.id,
+      RAW_INGESTION_ADMISSION_MIGRATION.id,
+      ANALYTICS_INGESTION_ADMISSION_MIGRATION.id,
+      AVAILABILITY_MAINTENANCE_MIGRATION.id,
+      PROJECT_INVITE_RESEND_MIGRATION.id,
+      REQUEST_ROUTE_EVIDENCE_MIGRATION.id, INCIDENT_TRENDS_MIGRATION.id
     ]);
     expect(result.already_applied).toEqual(
       STORAGE_SCHEMA_MIGRATIONS.filter(
@@ -478,7 +503,19 @@ describe("storage schema migrations", () => {
             CREATOR_EMAIL_MIGRATION.id,
             OFFER_PUBLICATION_MIGRATION.id,
             REFERRAL_VISIT_MIGRATION.id,
-            CAPTURE_RULE_THRESHOLD_MIGRATION.id
+            CAPTURE_RULE_THRESHOLD_MIGRATION.id,
+            ALERT_ENVIRONMENT_MIGRATION.id,
+            AVAILABILITY_SEVERITY_MIGRATION.id,
+            OBJECT_DELETION_MIGRATION.id,
+            PROBE_ACTIVATION_USAGE_MIGRATION.id,
+            WEBHOOK_DELIVERY_USAGE_MIGRATION.id,
+            BUNDLE_REQUEST_USAGE_MIGRATION.id,
+            ALERT_DELIVERY_USAGE_MIGRATION.id,
+            RAW_INGESTION_ADMISSION_MIGRATION.id,
+            ANALYTICS_INGESTION_ADMISSION_MIGRATION.id,
+            AVAILABILITY_MAINTENANCE_MIGRATION.id,
+            PROJECT_INVITE_RESEND_MIGRATION.id,
+            REQUEST_ROUTE_EVIDENCE_MIGRATION.id, INCIDENT_TRENDS_MIGRATION.id
           ].includes(migration.id)
       ).map((migration) => migration.id)
     );

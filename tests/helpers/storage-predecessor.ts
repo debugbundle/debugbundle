@@ -39,7 +39,20 @@ export const POST_PREDECESSOR_MIGRATION_IDS = [
   "202611170001_add_creator_referral_emails",
   "202611180001_reconcile_offer_publication",
   "202611210001_add_referral_link_visits",
-  "202611240001_add_capture_rule_thresholds"
+  "202611240001_add_capture_rule_thresholds",
+  "202611270001_add_alert_rule_environments",
+  "202611270002_add_availability_incident_severity",
+  "202611270003_add_durable_object_deletion",
+  "202611270004_record_probe_activation_usage",
+  "202611270005_record_webhook_delivery_usage",
+  "202611270006_record_bundle_request_usage",
+  "202611270007_record_alert_delivery_usage",
+  "202611270008_reserve_raw_ingestion",
+  "202611270009_reserve_analytics_ingestion",
+  "202611270010_add_availability_maintenance",
+  "202611270011_add_project_invite_resend",
+  "202611270012_add_request_route_evidence",
+  "202611270013_add_incident_trends"
 ];
 
 /** Historical migration fixtures must start before the candidate, rather than

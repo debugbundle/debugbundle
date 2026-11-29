@@ -201,9 +201,9 @@ describe("organisation people controls", () => {
   it("does not offer an Org Admin controls over the Owner or a peer Admin", async () => {
     setup("admin");
     render(<App initialEntries={["/settings/people"]} />);
-    expect(await screen.findByRole("button", { name: "Edit member@example.test" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "Edit owner@example.test" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit admin@example.test" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Actions for member@example.test" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Actions for owner@example.test" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions for admin@example.test" })).toBeNull();
   });
   it("denies the management screen to an ordinary member without requesting people", async () => {
     const { fetchMock } = setup("member");
@@ -284,11 +284,11 @@ describe("organisation people controls", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     render(<App initialEntries={["/settings/people"]} />);
-    await screen.findByRole("button", { name: "Edit member@example.test" });
+    await screen.findByRole("button", { name: "Actions for member@example.test" });
     await user.click(await screen.findByRole("button", { name: /Workspace: Example/i }));
     await user.click(await screen.findByRole("menuitem", { name: /Other/i }));
     await screen.findByRole("heading", { name: "Projects", level: 1 });
-    expect(screen.queryByRole("button", { name: "Edit member@example.test" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions for member@example.test" })).toBeNull();
     expect(
       fetchMock.mock.calls.find(([input]) =>
         requestUrl(input).endsWith("/v1/organizations/switch")
@@ -300,7 +300,7 @@ describe("organisation people controls", () => {
 it("hides workspace switching when only the current organisation is available, including a shared workspace", async () => {
   setup();
   render(<App initialEntries={["/settings/people"]} />);
-  await screen.findByRole("button", { name: "Edit member@example.test" });
+  await screen.findByRole("button", { name: "Actions for member@example.test" });
   expect(screen.queryByRole("button", { name: /^Workspace:/ })).not.toBeInTheDocument();
 });
 
@@ -323,7 +323,7 @@ it("discovers newly available workspaces on focus after hiding the single choice
     })
   );
   render(<App initialEntries={["/settings/people"]} />);
-  await screen.findByRole("button", { name: "Edit member@example.test" });
+  await screen.findByRole("button", { name: "Actions for member@example.test" });
   expect(screen.queryByRole("button", { name: /^Workspace:/ })).not.toBeInTheDocument();
   shared = true;
   fireEvent.focus(window);

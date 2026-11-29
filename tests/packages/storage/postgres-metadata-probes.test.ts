@@ -132,6 +132,7 @@ describe("postgres metadata probes", () => {
       "2026-03-12T01:00:00.000Z",
       "2026-03-11T01:00:00.000Z",
       ["proj_123"],
+      null,
       null
     ]);
     expect(deactivated).toEqual({

@@ -52,6 +52,8 @@ export interface RetentionStore {
     references: RetentionRawEventReference[];
   }): Promise<void>;
   pruneExpiredBrowserRecoveryEvents?(input: { now: string; limit: number }): Promise<number>;
+  pruneExpiredIncidentTrends?(input: { now: string; limit: number }): Promise<number>;
+  pruneExpiredRequestRouteEvidence?(input: { now: string; limit: number }): Promise<number>;
   listExpiredSampledRawEvents(input: {
     now: string;
     limit: number;

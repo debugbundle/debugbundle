@@ -1,3 +1,12 @@
+import { createHash } from "node:crypto";
+import type {
+  RawIngestionAllowance,
+  RawIngestionDecision
+} from "../../../../packages/storage/src/raw-ingestion-admission.js";
+import type {
+  PreparedRawEvent,
+  RawEventPersistenceOptions
+} from "../../../../packages/storage/src/types.js";
 import { completeIngestion } from "./ingestion-completion.js";
 import { resolveIngestionProjectScopes } from "../ingestion-project-scopes.js";
 import type { FastifyInstance } from "fastify";
@@ -547,13 +556,45 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
     }
 
     let billingCountedEventsCount = 0;
-    let usageWindowStartsAt: string | null = null;
-    let usageWindowEndsAt: string | null = null;
-    let previousRawIngestAllowanceUsed: number | null = null;
-    let rawIngestAllowanceLimit: number | null = null;
+    let allowance: RawIngestionAllowance | undefined;
     let debugEventsToPersist = acceptedEvents;
+    const atomic = isSelfHostMode() ? undefined : dependencies.ingestionPersistence.rawAdmission;
+    const preparedEvents = new Map<number, { prepared: PreparedRawEvent; decision: RawIngestionDecision }>();
+    const rejections = new Map<number, "monthly_quota_exceeded" | "invalid_event">();
+    const persistenceOptions = (
+      captureRule: CaptureRuleEvaluationResult | null,
+      eventType: string
+    ): RawEventPersistenceOptions => ({
+      receivedAt: now.toISOString(),
+      capturePreset: capturePolicy.preset,
+      ...(eventType === "request_event" && capturePolicy.capture_request_events === "all" && captureRule === null
+        ? { requestRouteEvidence: true as const }
+        : {}),
+      immediateClientErrorStatuses: capturePolicy.immediate_client_error_statuses,
+      immediateClientErrorPathRules: capturePolicy.immediate_client_error_path_rules,
+      ...(captureRule === null ? {} : { captureRule })
+    });
 
-    if (
+    if (project.organization_id !== undefined && atomic !== undefined && acceptedEvents.length > 0) {
+      const prepared = [];
+      for (const entry of acceptedEvents) {
+        const raw = await atomic.prepare(entry.event, originFor(entry.index), persistenceOptions(entry.captureRule, entry.event.event_type));
+        prepared.push({ entry, raw });
+      }
+      const admitted = await atomic.reserve(project.organization_id, prepared.map(({ entry, raw }) => ({
+        job: raw.job,
+        event_class: entry.eventClass,
+        body_sha256: createHash("sha256").update(raw.body).digest("hex")
+      })));
+      allowance = admitted.allowance;
+      prepared.forEach(({ entry, raw }, offset) => {
+        const decision = admitted.decisions[offset];
+        if (decision === undefined) throw new Error("raw_admission_result_missing");
+        preparedEvents.set(entry.index, { prepared: raw, decision });
+        if (decision.kind === "quota") rejections.set(entry.index, "monthly_quota_exceeded");
+        if (decision.kind === "conflict") rejections.set(entry.index, "invalid_event");
+      });
+    } else if (
       capturedEvents.length > 0 &&
       project.organization_id !== undefined &&
       dependencies.billingManagement !== undefined &&
@@ -562,122 +603,97 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
       const countedEvents = acceptedEvents.filter(({ eventClass }) =>
         countsTowardMonthlyIngestAllowance(project.organization_plan, eventClass)
       );
+      billingCountedEventsCount = countedEvents.length;
 
       if (countedEvents.length > 0) {
-        const billingSummary =
-          await dependencies.billingManagement.getBillingSummaryForOrganization({
-            organization_id: project.organization_id,
-            now: now.toISOString()
-          });
-
-        const allowance = billingSummary?.allowances.monthly_raw_ingested_events;
-        if (billingSummary !== null) {
-          usageWindowStartsAt = billingSummary.usage_window.starts_at;
-          usageWindowEndsAt = billingSummary.usage_window.ends_at;
-          previousRawIngestAllowanceUsed = allowance?.used ?? null;
-          rawIngestAllowanceLimit = allowance?.limit ?? null;
-        }
-
-        if (billingSummary === null || allowance === undefined) {
-          billingCountedEventsCount = countedEvents.length;
-        } else {
-          const remaining = Math.max(0, allowance.limit - allowance.used);
-          const admittedCountedEvents = countedEvents.slice(0, remaining);
-          const quotaRejectedEvents = countedEvents.slice(remaining);
-          const countedIndexes = new Set(countedEvents.map(({ index }) => index));
-          const admittedCountedIndexes = new Set(admittedCountedEvents.map(({ index }) => index));
-          const quotaRejectedIndexes = new Set(quotaRejectedEvents.map(({ index }) => index));
-
-          billingCountedEventsCount = admittedCountedEvents.length;
-          debugEventsToPersist = acceptedEvents.filter(
-            ({ index }) => !countedIndexes.has(index) || admittedCountedIndexes.has(index)
-          );
-          matchedRuleHits = matchedRuleHits.filter(
-            ({ event_index }) => !quotaRejectedIndexes.has(event_index)
-          );
-
-          if (quotaRejectedEvents.length > 0) {
-            errors.push(
-              ...quotaRejectedEvents.map(({ index }) => ({
-                index,
-                reason: "monthly_quota_exceeded"
-              }))
-            );
-            rejectedMetricEvents.push(
-              ...quotaRejectedEvents.map(({ event }) => ({
-                event_id: event.event_id,
-                reason: "monthly_quota_exceeded" as const
-              }))
-            );
-            rejectedDiagnosticEvents.push(
-              ...quotaRejectedEvents.map(({ index, event }) =>
-                buildRejectedDiagnosticFromEvent({
-                  project_id: originFor(index),
-                  rejection_reason: "monthly_quota_exceeded",
-                  event
-                })
-              )
-            );
-
-            if (dependencies.operationalEmailDelivery !== undefined) {
-              await queueAllowanceLimitReachedNotification({
-                store: dependencies.operationalEmailDelivery,
-                project_id: project.project_id,
-                meter: "monthly_raw_ingested_events",
-                used: allowance.used,
-                limit: allowance.limit,
-                usage_window_starts_at: billingSummary.usage_window.starts_at,
-                usage_window_ends_at: billingSummary.usage_window.ends_at
-              });
-            }
-
-            if (debugEventsToPersist.length === 0 && acceptedAnalyticsEvents.length === 0) {
-              const metricRecordResult = await recordIngestionMetricBatchBestEffort({
-                dependencies,
-                log: request.log,
-                organization_id: project.organization_id,
-                project_id: project.project_id,
-                organization_plan: project.organization_plan,
-                occurred_at: now.toISOString(),
-                accepted_events: [],
-                rejected_events: rejectedMetricEvents,
-                event_origins: eventOriginIds
-              });
-              if (metricRecordResult === "recorded") {
-                await recordRejectedDiagnosticsBestEffort({
-                  dependencies,
-                  log: request.log,
-                  organization_id: project.organization_id,
-                  occurred_at: now.toISOString(),
-                  rejected_events: rejectedDiagnosticEvents
-                });
-              }
-
-              const retryAfterMs = getQuotaRetryAfterMs(billingSummary.usage_window.ends_at, now);
-              return reply
-                .header("Retry-After", toIngestionRetryAfterSeconds(retryAfterMs))
-                .status(429)
-                .send({
-                  accepted: 0,
-                  rejected: errors.length,
-                  errors,
-                  retry_after_ms: retryAfterMs
-                });
-            }
+        const summary = await dependencies.billingManagement.getBillingSummaryForOrganization({
+          organization_id: project.organization_id,
+          now: now.toISOString()
+        });
+        const meter = summary?.allowances.monthly_raw_ingested_events;
+        if (summary !== null && meter !== undefined) {
+          allowance = { ...summary.usage_window, ...meter };
+          const remaining = Math.max(0, meter.limit - meter.used);
+          billingCountedEventsCount = Math.min(countedEvents.length, remaining);
+          for (const { index } of countedEvents.slice(remaining)) {
+            rejections.set(index, "monthly_quota_exceeded");
           }
+        }
+      }
+    }
+
+    if (rejections.size > 0) {
+      debugEventsToPersist = acceptedEvents.filter(({ index, event }) => {
+        const reason = rejections.get(index);
+        if (reason === undefined) return true;
+        errors.push({ index, reason });
+        rejectedMetricEvents.push({ event_id: event.event_id, reason });
+        rejectedDiagnosticEvents.push(buildRejectedDiagnosticFromEvent({
+          project_id: originFor(index),
+          rejection_reason: reason,
+          event
+        }));
+        return false;
+      });
+      matchedRuleHits = matchedRuleHits.filter(({ event_index }) => !rejections.has(event_index));
+
+      if (allowance !== undefined && [...rejections.values()].includes("monthly_quota_exceeded")) {
+        if (dependencies.operationalEmailDelivery !== undefined) {
+          await queueAllowanceLimitReachedNotification({
+            store: dependencies.operationalEmailDelivery,
+            project_id: project.project_id,
+            meter: "monthly_raw_ingested_events",
+            used: allowance.used,
+            limit: allowance.limit,
+            usage_window_starts_at: allowance.starts_at,
+            usage_window_ends_at: allowance.ends_at
+          });
+        }
+        if (debugEventsToPersist.length === 0 && acceptedAnalyticsEvents.length === 0) {
+          const metricRecordResult = await recordIngestionMetricBatchBestEffort({
+            dependencies,
+            log: request.log,
+            organization_id: project.organization_id,
+            project_id: project.project_id,
+            organization_plan: project.organization_plan,
+            occurred_at: now.toISOString(),
+            accepted_events: [],
+            rejected_events: rejectedMetricEvents,
+            event_origins: eventOriginIds
+          });
+          if (metricRecordResult === "recorded") {
+            await recordRejectedDiagnosticsBestEffort({
+              dependencies,
+              log: request.log,
+              organization_id: project.organization_id,
+              occurred_at: now.toISOString(),
+              rejected_events: rejectedDiagnosticEvents
+            });
+          }
+
+          const retryAfterMs = getQuotaRetryAfterMs(allowance.ends_at, now);
+          return reply
+            .header("Retry-After", toIngestionRetryAfterSeconds(retryAfterMs))
+            .status(429)
+            .send({ accepted: 0, rejected: errors.length, errors, retry_after_ms: retryAfterMs });
         }
       }
     }
 
     let accepted = 0;
     for (const { index, event, captureRule } of debugEventsToPersist) {
-      await dependencies.ingestionPersistence.persistAndEnqueue(event, originFor(index), {
-        receivedAt: now.toISOString(),
-        capturePreset: capturePolicy.preset,
-        immediateClientErrorStatuses: capturePolicy.immediate_client_error_statuses,
-        immediateClientErrorPathRules: capturePolicy.immediate_client_error_path_rules,
-        ...(captureRule === null ? {} : { captureRule })
-      });
+      const prepared = preparedEvents.get(index);
+      if (prepared !== undefined && atomic !== undefined) {
+        const { decision } = prepared;
+        if (decision.kind === "held") {
+          const charged = await atomic.persist(prepared.prepared, decision.admission);
+          if (charged && decision.new_reservation) billingCountedEventsCount += 1;
+        } else if (decision.kind === "unmetered") {
+          await atomic.persist(prepared.prepared);
+        }
+      } else {
+        await dependencies.ingestionPersistence.persistAndEnqueue(event, originFor(index), persistenceOptions(captureRule, event.event_type));
+      }
       accepted += 1;
     }
     const persistAnalyticsAndEnqueue = dependencies.ingestionPersistence.persistAnalyticsAndEnqueue;
@@ -713,8 +729,11 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
 
       const persistedAnalyticsClaimKeys = new Set<string>();
       try {
-        for (const { event } of acceptedAnalyticsEvents) {
-          await persistAnalyticsAndEnqueue(event, event.project_id!);
+        for (const entry of acceptedAnalyticsEvents) {
+          const { event } = entry;
+          const scope = analyticsQuota.scopes.get(entry);
+          if (scope === undefined) await persistAnalyticsAndEnqueue(event, event.project_id!);
+          else await persistAnalyticsAndEnqueue(event, event.project_id!, scope);
           for (const claimKey of getAnalyticsQuotaClaimKeysForEvent(event)) {
             persistedAnalyticsClaimKeys.add(claimKey);
           }
@@ -763,10 +782,11 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
       rejected_metrics: rejectedMetricEvents,
       rejected_diagnostics: rejectedDiagnosticEvents,
       billed_count: billingCountedEventsCount,
-      usage_starts_at: usageWindowStartsAt,
-      usage_ends_at: usageWindowEndsAt,
-      previous_used: previousRawIngestAllowanceUsed,
-      allowance_limit: rawIngestAllowanceLimit
+      usage_already_recorded: preparedEvents.size > 0,
+      usage_starts_at: allowance?.starts_at ?? null,
+      usage_ends_at: allowance?.ends_at ?? null,
+      previous_used: allowance?.used ?? null,
+      allowance_limit: allowance?.limit ?? null
     });
     return reply.status(202).send(responseBody);
   });

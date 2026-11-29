@@ -1,3 +1,4 @@
+import type { AvailabilityCheckRecord } from "../../../../packages/storage/src/availability-check-store-types.js";
 import { isProjectConsolidationDatabaseError } from "../project-consolidation-http.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
@@ -8,12 +9,27 @@ import { recordAuditLog, resolveAuditActorType } from "../audit-logging.js";
 import { requireRateLimitedProjectAccess } from "../api-helpers.js";
 import {
   AvailabilityCheckCreateBodySchema,
+  AvailabilityCheckHistoryQuerySchema,
+  AvailabilityCheckListQuerySchema,
   AvailabilityCheckTestBodySchema,
   AvailabilityCheckUpdateBodySchema,
   ProjectAvailabilityCheckParamsSchema,
-  ProjectParamsSchema,
-  TokenListQuerySchema
+  ProjectParamsSchema
 } from "../schemas.js";
+
+function availabilityCheckResponse(
+  check: AvailabilityCheckRecord,
+  includeSeverity: boolean,
+  includeMaintenance = false
+): AvailabilityCheckRecord {
+  const response = { ...check };
+  if (!includeSeverity) delete response.incident_severity;
+  if (!includeMaintenance) {
+    delete response.maintenance_active;
+    delete response.maintenance_verification_pending;
+  }
+  return response;
+}
 
 function isProjectManager(role: "owner" | "admin" | "member" | "viewer"): boolean {
   return role === "owner" || role === "admin";
@@ -113,7 +129,7 @@ export function registerAvailabilityCheckRoutes(
       return reply.status(404).send({ error: "availability_checks_unavailable" });
     }
 
-    const parsedQuery = TokenListQuerySchema.safeParse(request.query);
+    const parsedQuery = AvailabilityCheckListQuerySchema.safeParse(request.query);
     if (!parsedQuery.success) {
       return reply.status(400).send({ error: "invalid_query" });
     }
@@ -131,8 +147,22 @@ export function registerAvailabilityCheckRoutes(
     }
 
     return reply.status(200).send({
-      checks,
-      limits: buildAvailabilityLimits(auth.access.organization_plan)
+      checks: checks.map((check) =>
+        availabilityCheckResponse(
+          check,
+          parsedQuery.data.include_incident_severity === "true",
+          parsedQuery.data.include_maintenance === "true"
+        )
+      ),
+      limits: {
+        ...buildAvailabilityLimits(auth.access.organization_plan),
+        ...(parsedQuery.data.include_incident_severity === "true"
+          ? {
+              incident_severity_configurable:
+                dependencies.availabilitySeverityWritesEnabled !== false
+            }
+          : {})
+      }
     });
   });
 
@@ -165,7 +195,11 @@ export function registerAvailabilityCheckRoutes(
     }
 
     return reply.status(200).send({
-      check,
+      check: availabilityCheckResponse(
+        check,
+        (request.query as Record<string, unknown>)?.["include_incident_severity"] === "true",
+        (request.query as Record<string, unknown>)?.["include_maintenance"] === "true"
+      ),
       limits: buildAvailabilityLimits(auth.access.organization_plan)
     });
   });
@@ -195,6 +229,11 @@ export function registerAvailabilityCheckRoutes(
       return reply.status(400).send({ error: "invalid_payload" });
     }
 
+    if (
+      parsedBody.data.incident_severity !== undefined &&
+      dependencies.availabilitySeverityWritesEnabled === false
+    )
+      return reply.status(503).send({ error: "availability_severity_writes_disabled" });
     try {
       const created =
         await dependencies.availabilityCheckManagement.createCheckForProjectInOrganization({
@@ -214,6 +253,11 @@ export function registerAvailabilityCheckRoutes(
               .availability_check_recommended_failure_threshold,
           recovery_threshold: parsedBody.data.recovery_threshold,
           enabled: parsedBody.data.enabled,
+          ...(dependencies.availabilitySeverityWritesEnabled === false
+            ? { incident_severity: "high" as const }
+            : parsedBody.data.incident_severity === undefined
+              ? {}
+              : { incident_severity: parsedBody.data.incident_severity }),
           ...(parsedBody.data.environment === undefined
             ? {}
             : { environment: parsedBody.data.environment }),
@@ -298,7 +342,11 @@ export function registerAvailabilityCheckRoutes(
         }
       });
 
-      return reply.status(201).send({ check: created });
+      return reply
+        .status(201)
+        .send({
+          check: availabilityCheckResponse(created, parsedBody.data.incident_severity !== undefined)
+        });
     } catch (error) {
       if (isProjectConsolidationDatabaseError(error)) throw error;
       const mapped = mapAvailabilityValidationError(error);
@@ -348,6 +396,11 @@ export function registerAvailabilityCheckRoutes(
       return reply.status(400).send({ error: "invalid_payload" });
     }
 
+    if (
+      parsedBody.data.incident_severity !== undefined &&
+      dependencies.availabilitySeverityWritesEnabled === false
+    )
+      return reply.status(503).send({ error: "availability_severity_writes_disabled" });
     try {
       const updated =
         await dependencies.availabilityCheckManagement.updateCheckForProjectInOrganization({
@@ -355,6 +408,9 @@ export function registerAvailabilityCheckRoutes(
           organization_id: auth.access.organization_id,
           project_id: parsedParams.data.id,
           check_id: parsedParams.data.checkId,
+          ...(parsedBody.data.incident_severity === undefined
+            ? {}
+            : { incident_severity: parsedBody.data.incident_severity }),
           ...(parsedBody.data.name === undefined ? {} : { name: parsedBody.data.name }),
           ...(parsedBody.data.url === undefined ? {} : { url: parsedBody.data.url }),
           ...(parsedBody.data.method === undefined ? {} : { method: parsedBody.data.method }),
@@ -463,7 +519,11 @@ export function registerAvailabilityCheckRoutes(
         }
       });
 
-      return reply.status(200).send({ check: updated });
+      return reply
+        .status(200)
+        .send({
+          check: availabilityCheckResponse(updated, parsedBody.data.incident_severity !== undefined)
+        });
     } catch (error) {
       if (isProjectConsolidationDatabaseError(error)) throw error;
       const mapped = mapAvailabilityValidationError(error);
@@ -562,7 +622,7 @@ export function registerAvailabilityCheckRoutes(
       return reply.status(404).send({ error: "availability_checks_unavailable" });
     }
 
-    const parsedQuery = TokenListQuerySchema.safeParse(request.query);
+    const parsedQuery = AvailabilityCheckHistoryQuerySchema.safeParse(request.query);
     if (!parsedQuery.success) {
       return reply.status(400).send({ error: "invalid_query" });
     }
@@ -580,7 +640,16 @@ export function registerAvailabilityCheckRoutes(
       return reply.status(404).send({ error: "check_not_found" });
     }
 
-    return reply.status(200).send({ results });
+    return reply.status(200).send({
+      results:
+        parsedQuery.data.include_maintenance === "true"
+          ? results
+          : results.map((result) => {
+              const legacy = { ...result };
+              delete legacy.maintenance_window_id;
+              return legacy;
+            })
+    });
   });
 
   app.get("/v1/projects/:id/availability-checks/:checkId/daily-rollups", async (request, reply) => {
@@ -600,7 +669,7 @@ export function registerAvailabilityCheckRoutes(
       return reply.status(404).send({ error: "availability_checks_unavailable" });
     }
 
-    const parsedQuery = TokenListQuerySchema.safeParse(request.query);
+    const parsedQuery = AvailabilityCheckHistoryQuerySchema.safeParse(request.query);
     if (!parsedQuery.success) {
       return reply.status(400).send({ error: "invalid_query" });
     }
@@ -618,7 +687,16 @@ export function registerAvailabilityCheckRoutes(
       return reply.status(404).send({ error: "check_not_found" });
     }
 
-    return reply.status(200).send({ rollups });
+    return reply.status(200).send({
+      rollups:
+        parsedQuery.data.include_maintenance === "true"
+          ? rollups
+          : rollups.map((rollup) => {
+              const legacy = { ...rollup };
+              delete legacy.maintenance_checks;
+              return legacy;
+            })
+    });
   });
 
   app.post("/v1/projects/:id/availability-checks/test", async (request, reply) => {

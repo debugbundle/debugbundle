@@ -6,11 +6,74 @@ import {
   CapturePolicyApiError,
   getCapturePolicyCommand,
   getCapturePolicyWithAuthCommand,
+  listRequestRouteSuggestionsWithAuthCommand,
   setCapturePolicyCommand,
   setCapturePolicyWithAuthCommand
 } from "../../../apps/cli/src/capture-policy-commands.js";
 
 describe("cli capture-policy commands", () => {
+  it("distinguishes route evidence, limited capture and denied reads", async () => {
+    const evidence = {
+      coverage: "all_requests",
+      suggestions: [
+        {
+          route: "/checkout/status",
+          method: "GET",
+          service: "web",
+          environment: "production",
+          prior_success_at: "2026-11-25T00:00:00.000Z",
+          deployed_at: "2026-11-26T00:00:00.000Z",
+          first_404_at: "2026-11-26T00:10:00.000Z",
+          last_404_at: "2026-11-26T00:12:00.000Z",
+          retained_404_count: 3,
+          already_promoted: true,
+          policy_scope: "project"
+        }
+      ]
+    };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 200, body: evidence })
+      .mockResolvedValueOnce({ status: 200, body: evidence })
+      .mockResolvedValueOnce({ status: 200, body: { coverage: "limited", suggestions: [] } })
+      .mockResolvedValueOnce({ status: 200, body: { coverage: "all_requests", suggestions: [] } })
+      .mockResolvedValueOnce({ status: 404, body: { error: "project_not_found" } });
+    const dependencies = {
+      readAuthState: vi.fn().mockResolvedValue({
+        base_url: "https://selfhost.debugbundle.test",
+        bearer_token: "dbundle_mem_saved"
+      }),
+      createHttpClient: vi.fn().mockReturnValue({ request })
+    };
+    const input = { projectId: "project" };
+    const result = await listRequestRouteSuggestionsWithAuthCommand(input, dependencies);
+    expect(request).toHaveBeenCalledWith({
+      method: "GET",
+      path: "/v1/projects/project/capture-policy/404-suggestions",
+      bearerToken: "dbundle_mem_saved"
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain("GET /checkout/status (web / production)");
+    expect(result.output).toContain("Already covered by capture policy.");
+    expect(result.output).toContain("Capture policy changes apply across the project.");
+    expect(
+      JSON.parse(
+        (await listRequestRouteSuggestionsWithAuthCommand({ ...input, json: true }, dependencies))
+          .output
+      )
+    ).toEqual(evidence);
+    expect(
+      (await listRequestRouteSuggestionsWithAuthCommand(input, dependencies)).output
+    ).toContain("limited request evidence");
+    expect(
+      (await listRequestRouteSuggestionsWithAuthCommand(input, dependencies)).output
+    ).toContain("No route regressions");
+    expect(await listRequestRouteSuggestionsWithAuthCommand(input, dependencies)).toEqual({
+      exitCode: 3,
+      output: "project_not_found"
+    });
+  });
+
   it.each([
     { status: 401, body: { error: "invalid_member_token" }, message: "invalid_member_token" },
     { status: 503, body: null, message: "Failed to get capture policy." },

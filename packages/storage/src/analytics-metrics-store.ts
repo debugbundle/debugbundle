@@ -42,6 +42,7 @@ import {
   readAnalyticsIncidentImpact,
   type AnalyticsIncidentImpactInput
 } from "./analytics-incident-impact-metrics.js";
+import { readAnalyticsOverviewSeries } from "./analytics-overview-series.js";
 import type { Queryable } from "./types.js";
 
 export interface AnalyticsUsageSummaryInput {
@@ -84,7 +85,9 @@ export interface AnalyticsIncidentImpactReadOptions extends AnalyticsJourneyPatt
 }
 
 export interface AnalyticsMetricsStore {
-  getUsageSummary(input: AnalyticsUsageSummaryInput): Promise<AnalyticsUsageSummaryResponse>;
+  getUsageSummary(
+    input: AnalyticsUsageSummaryInput & { include_series?: boolean | undefined }
+  ): Promise<AnalyticsUsageSummaryResponse>;
   getRouteMetrics(input: AnalyticsRouteContextInput): Promise<AnalyticsRouteMetricsResponse>;
   getJourneyPatterns(
     input: AnalyticsRouteContextInput,
@@ -107,15 +110,16 @@ export function createPostgresAnalyticsMetricsStore(db: Queryable): AnalyticsMet
       const limit = normalizeLimit(input.limit);
       const totals = await readSummaryTotals(db, input);
       const conversions = await readConversionTotal(db, input);
-
-      const [deviceTypes, browsers, os, languages, referrers, authStates] = await Promise.all([
-        readSegments(db, input, "device_types", limit),
-        readSegments(db, input, "browsers", limit),
-        readSegments(db, input, "os", limit),
-        readSegments(db, input, "languages", limit),
-        readSegments(db, input, "referrers", limit),
-        readSegments(db, input, "auth_states", limit)
-      ]);
+      const [deviceTypes, browsers, os, languages, referrers, authStates, series] =
+        await Promise.all([
+          readSegments(db, input, "device_types", limit),
+          readSegments(db, input, "browsers", limit),
+          readSegments(db, input, "os", limit),
+          readSegments(db, input, "languages", limit),
+          readSegments(db, input, "referrers", limit),
+          readSegments(db, input, "auth_states", limit),
+          input.include_series ? readAnalyticsOverviewSeries(db, input) : undefined
+        ]);
 
       return AnalyticsUsageSummaryResponseSchema.parse({
         summary: {
@@ -134,6 +138,7 @@ export function createPostgresAnalyticsMetricsStore(db: Queryable): AnalyticsMet
           conversions,
           ...(await readAnalyticsOriginScope(db, input.project_id, input.origin_project_ids))
         },
+        ...(series === undefined ? {} : { series }),
         breakdowns: {
           device_types: deviceTypes,
           browsers,

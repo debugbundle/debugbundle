@@ -34,13 +34,39 @@ const projectRecord = {
 };
 
 describe("mcp default tools", () => {
+  it("returns the scoped incident trend summary with ordinary member credentials", async () => {
+    const summary = {
+      today: 0,
+      projects: [],
+      days: [],
+      week: null,
+      month: null,
+      month_allowed: false
+    };
+    const fetch = vi
+      .spyOn(nodeHttp, "nodeFetch")
+      .mockResolvedValue(new Response(JSON.stringify(summary)));
+    try {
+      const handlers = await createDefaultMcpTools({ apiBaseUrl: "https://demo.example.test" });
+      expect(
+        await handlers["get_incident_trends"]!({ bearerToken: "synthetic", timezone: "UTC" })
+      ).toEqual(summary);
+      expect(fetch).toHaveBeenCalledWith(
+        "https://demo.example.test/v1/incidents/trends?timezone=UTC",
+        expect.objectContaining({
+          headers: expect.objectContaining({ authorization: "Bearer synthetic" })
+        })
+      );
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("uses stored credentials through the local-auth wire schema", async () => {
-    const auth = vi
-      .spyOn(authState, "readCliAuthState")
-      .mockResolvedValue({
-        bearer_token: "synthetic-member",
-        base_url: "https://stored.example.test"
-      });
+    const auth = vi.spyOn(authState, "readCliAuthState").mockResolvedValue({
+      bearer_token: "synthetic-member",
+      base_url: "https://stored.example.test"
+    });
     vi.stubEnv("DEBUGBUNDLE_MEMBER_TOKEN", "");
     vi.stubEnv("DEBUGBUNDLE_API_URL", "");
     const fetchMock = vi

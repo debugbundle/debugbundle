@@ -1,7 +1,11 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 
-import { CliAuthStateError } from "../../../apps/cli/src/auth-state.js";
+import { CliAuthStateError, persistCliAuthState } from "../../../apps/cli/src/auth-state.js";
 import {
   createAlertCommand,
   createAlertWithAuthCommand,
@@ -12,6 +16,7 @@ import {
   updateAlertCommand,
   updateAlertWithAuthCommand
 } from "../../../apps/cli/src/alert-commands.js";
+import { runCli } from "../../../apps/cli/src/main.js";
 import { AlertApiError } from "../../../packages/alert-client/src/index.js";
 
 const AlertCreateOutputSchema = z
@@ -21,6 +26,83 @@ const AlertCreateOutputSchema = z
   .strict();
 
 describe("cli alert commands", () => {
+  it("shows partial coverage by lifecycle using the saved member connection", async () => {
+    const coverage = {
+      complete: false,
+      new_incident: { email: "configured", slack: "unknown", discord: "off", webhook: "paused" },
+      incident_regressed: {
+        email: "unconfigured",
+        slack: "unknown",
+        discord: "off",
+        webhook: "paused"
+      }
+    };
+    const requests: Array<Array<string | undefined>> = [];
+    const server = createServer((request, response) => {
+      requests.push([request.method, request.url, request.headers.authorization]);
+      const status = request.url?.includes("/missing/") ? 404 : 200;
+      response.writeHead(status, { "content-type": "application/json", connection: "close" });
+      response.end(JSON.stringify(status === 200 ? { coverage } : { error: "project_not_found" }));
+    });
+    const root = await mkdtemp(join(tmpdir(), "debugbundle-alert-coverage-"));
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+      });
+      const address = server.address();
+      if (address === null || typeof address === "string")
+        throw new Error("Missing fixture address");
+      const authFilePath = join(root, "auth.json");
+      await persistCliAuthState({
+        authFilePath,
+        authState: {
+          base_url: `http://127.0.0.1:${address.port}`,
+          bearer_token: "dbundle_mem_saved"
+        }
+      });
+      const args = (projectId: string): string[] => [
+        "alert",
+        "coverage",
+        "--auth-file",
+        authFilePath,
+        "--project-id",
+        projectId,
+        "--service",
+        "web",
+        "--environment",
+        "production",
+        "--severity",
+        "critical",
+        "--availability",
+        "true"
+      ];
+      expect(await runCli(args("project"))).toEqual({
+        exitCode: 0,
+        output: [
+          "Some rules could not be verified.",
+          "new_incident: email=configured, slack=unknown, discord=off, webhook=paused",
+          "incident_regressed: email=unconfigured, slack=unknown, discord=off, webhook=paused"
+        ].join("\n")
+      });
+      expect(requests).toEqual([
+        [
+          "GET",
+          "/v1/projects/project/alert-coverage?service=web&environment=production&severity=critical&availability=true",
+          "Bearer dbundle_mem_saved"
+        ]
+      ]);
+      expect(await runCli([...args("project"), "--json"])).toEqual({
+        exitCode: 0,
+        output: JSON.stringify({ coverage })
+      });
+      expect((await runCli(args("missing"))).exitCode).toBe(3);
+    } finally {
+      if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("keeps opted-in scope reads on the saved member connection", async () => {
     const request = vi.fn().mockResolvedValue({ status: 200, body: { alerts: [] } });
     const createHttpClient = vi.fn().mockReturnValue({ request });

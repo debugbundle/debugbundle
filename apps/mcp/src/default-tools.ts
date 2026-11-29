@@ -1,5 +1,8 @@
+import { getIncidentTrends } from "../../../packages/retrieval-client/src/incident-trends.js";
 import { createOfferApi } from "../../../packages/referral-client/src/offer-api.js";
 import { createOfferMcpTools } from "./offer-tools.js";
+import { createAvailabilityMaintenanceMcpTools } from "./availability-maintenance-tools.js";
+import { createAvailabilityMaintenanceClient } from "../../cli/src/availability-maintenance-client.js";
 import { createNotificationApi } from "../../../packages/alert-client/src/notification-preferences.js";
 import { createNotificationMcpTools } from "./notification-tools.js";
 import { createOrganizationMcpTools } from "./organization-tools.js";
@@ -191,6 +194,13 @@ export async function createDefaultMcpTools(
         ...retrievalApi,
         getLogs: (requestInput) => retrievalApi.listLogs(requestInput)
       }),
+      get_incident_trends: (input) =>
+        getIncidentTrends(
+          httpClient,
+          String(input["bearerToken"]),
+          typeof input["timezone"] === "string" ? input["timezone"] : undefined,
+          typeof input["projectId"] === "string" ? input["projectId"] : undefined
+        ),
       ...createImprovementMcpTools(retrievalApi),
       ...createImprovementReviewMcpTools(createImprovementReviewApi(httpClient)),
       ...createServicesMcpTools(retrievalApi),
@@ -198,6 +208,7 @@ export async function createDefaultMcpTools(
       ...createOrganizationMcpTools(createOrganizationApi(httpClient)),
       ...createReferralMcpTools(createReferralApi(httpClient)),
       ...createOfferMcpTools(createOfferApi(httpClient)),
+      ...createAvailabilityMaintenanceMcpTools(createAvailabilityMaintenanceClient(httpClient)),
       ...createReportMcpTools(createReportApi(httpClient)),
       ...createReportRunMcpTools(createReportRunApi(httpClient), { source_base_url: baseUrl }),
       ...createReportPdfMcpTools(createReportPdfApi(httpClient), { apiBaseUrl: baseUrl }),

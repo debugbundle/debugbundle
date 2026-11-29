@@ -5,7 +5,8 @@ const preferencesSchema = z
     version: z.literal(1),
     welcomeSeen: z.boolean(),
     sidebarHidden: z.boolean(),
-    incidentReceived: z.boolean()
+    incidentReceived: z.boolean(),
+    notificationSuggestionsHidden: z.boolean().optional()
   })
   .strict();
 
@@ -28,6 +29,8 @@ export interface DashboardSetupFacts {
   incident: boolean | null;
   analytics: boolean | null;
   analyticsProjectId: string | null;
+  notificationProjectId?: string | null;
+  notificationSuggestionsHidden?: boolean | undefined;
   offerAnalytics: boolean;
   improvements: boolean | null;
   reports: boolean | null;
@@ -36,7 +39,7 @@ export interface DashboardSetupFacts {
 }
 
 export interface DashboardSetupStep {
-  id: "access-token" | "project" | "incident" | "analytics" | "improvements" | "reports";
+  id: "access-token" | "project" | "incident" | "analytics" | "improvements" | "reports" | "notifications";
   title: string;
   description: string;
   href: string;
@@ -83,6 +86,16 @@ export function dashboardSetupProgress(facts: DashboardSetupFacts): {
       status: status(facts.incident)
     }
   ];
+  if (facts.project === true && !facts.notificationSuggestionsHidden && facts.notificationProjectId !== undefined)
+    steps.push({
+      id: "notifications",
+      title: "Set up notifications",
+      description: "Choose where notifications go when an incident opens or returns.",
+      href: facts.notificationProjectId === null ? "/projects" : `/projects/${facts.notificationProjectId}/alerts`,
+      action: facts.notificationProjectId === null ? "Choose a project" : "Review alert rules",
+      optional: true,
+      status: "pending"
+    });
   if (facts.offerAnalytics)
     steps.push({
       id: "analytics",
@@ -134,5 +147,6 @@ export const DASHBOARD_SETUP_PROMPT = [
   "Connect this app to my DebugBundle account and workspace, reusing the correct project and existing authorised connection where possible. Keep related services together.",
   "If you need authentication or additional setup permissions, explain the required step and wait for me. Keep credentials out of chat, source control and browser code.",
   "Verify capture with a safe test through the app's SDK, then show me the received incident and its debug bundle. Confirm before deploying or changing a live application.",
+  "Offer notification setup. Inspect the selected project’s alert rules and preferences before proposing a rule. Ask which destinations I want and report notification configuration separately from capture verification.",
   "Finish with what is connected and any remaining steps. Propose optional analytics, Smart Improvements or Reports only where my plan allows them, and wait for my approval before enabling them."
 ].join("\n\n");

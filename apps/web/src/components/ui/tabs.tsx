@@ -58,10 +58,36 @@ function TabsScrollArea({ className, ...props }: React.ComponentProps<"div">) {
       // Keep line indicators and focus rings inside a horizontal-only scroller.
       className={cn(
         "min-w-0 max-w-full overflow-x-auto overflow-y-hidden overscroll-x-contain pb-1.5",
+        "max-md:mx-[calc(-1*var(--workspace-inline-gutter,0px))] max-md:max-w-none max-md:scroll-px-[var(--workspace-inline-gutter,0px)] max-md:px-[var(--workspace-inline-gutter,0px)]",
         className
       )}
       {...props}
     />
+  );
+}
+
+function TabsToolbar({
+  children,
+  actions,
+  actionsRef
+}: {
+  children: React.ReactNode;
+  actions?: React.ReactNode;
+  actionsRef?: React.Ref<HTMLDivElement>;
+}) {
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-x-4 gap-y-2 md:flex-row md:flex-wrap md:items-center"
+      data-slot="tabs-toolbar"
+    >
+      <TabsScrollArea className="-mb-1.5 shrink-0">{children}</TabsScrollArea>
+      <div
+        ref={actionsRef}
+        className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 empty:hidden max-sm:w-full"
+      >
+        {actions}
+      </div>
+    </div>
   );
 }
 
@@ -91,4 +117,4 @@ function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPr
   );
 }
 
-export { Tabs, TabsList, TabsScrollArea, TabsTrigger, TabsContent, tabsListVariants };
+export { Tabs, TabsList, TabsScrollArea, TabsToolbar, TabsTrigger, TabsContent, tabsListVariants };

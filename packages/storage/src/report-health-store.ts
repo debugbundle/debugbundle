@@ -61,7 +61,7 @@ export function createReportHealthStore(db: Queryable): {
         }>(
           `SELECT f.project_id,f.result_id,f.occurred_at::text,f.recorded_at::text,
  EXISTS(SELECT 1 FROM availability_check_results r JOIN availability_checks c ON c.id=r.check_id
- WHERE r.id=f.result_id AND r.project_id=f.project_id AND r.check_id=f.check_id AND r.status='success' AND c.deleted_at IS NULL AND r.completed_at+interval '30 days'>clock_timestamp()) AS retained
+ WHERE r.id=f.result_id AND r.project_id=f.project_id AND r.check_id=f.check_id AND r.status='success' AND r.maintenance_window_id IS NULL AND c.deleted_at IS NULL AND r.completed_at+interval '30 days'>clock_timestamp()) AS retained
  FROM report_health_recoveries f WHERE f.project_id=ANY($1::uuid[]) AND f.occurred_at>=$2::timestamptz AND f.occurred_at<$3::timestamptz
  AND f.occurred_at>=((($4::timestamptz AT TIME ZONE 'UTC')-interval '12 months') AT TIME ZONE 'UTC') AND f.recorded_at<=$4::timestamptz
  ORDER BY f.occurred_at DESC,f.project_id,f.result_id LIMIT 10`,

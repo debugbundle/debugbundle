@@ -1,6 +1,6 @@
 import { hasBusinessEntitlement } from "../../../../../packages/shared-types/src/tier-capabilities.js";
 import {
-  CreditCardIcon,
+  BookMarkedIcon,
   BarChart3Icon,
   FolderKanbanIcon,
   FileTextIcon,
@@ -8,12 +8,15 @@ import {
   HomeIcon,
   KeySquareIcon,
   SparklesIcon,
+  ShieldIcon,
   SirenIcon
 } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useId } from "react";
 
+import { canEnterInternal, useInternalAccess } from "../../lib/internal-access.js";
 import type { SessionRecord } from "../../lib/api.js";
+import { resolveDocumentationUrl } from "../../lib/external-links.js";
 import { BrandLockup } from "./brand-lockup.js";
 import { NavUser } from "./nav-user.js";
 import { SidebarSetupProgress } from "./sidebar-setup-progress.js";
@@ -32,6 +35,7 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarSeparator,
   useSidebar
 } from "../ui/sidebar.js";
 
@@ -42,8 +46,9 @@ const navMain = [
   { to: "/health-status", label: "Health Status", icon: HeartPulseIcon },
   { to: "/projects", label: "Projects", icon: FolderKanbanIcon },
   { to: "/analytics/workspace", label: "Analytics", icon: BarChart3Icon },
-  { to: "/reports", label: "Reports", icon: FileTextIcon },
-  { to: "/billing", label: "Billing", icon: CreditCardIcon },
+  { to: "/reports", label: "Reports", icon: FileTextIcon }
+] as const;
+const navSecondary = [
   { to: "/access-tokens", label: "Access tokens", icon: KeySquareIcon }
 ] as const;
 const healthAlertLabel = "A health check is currently down";
@@ -59,6 +64,14 @@ export function AppSidebar({ session, onSignOut, ...props }: AppSidebarProps): J
   const setup = useDashboardSetup();
   const healthAlert = useWorkspaceHealthAlert();
   const healthAlertId = useId();
+  const { statuses } = useInternalAccess();
+  const secondary = Object.values(statuses).some(canEnterInternal)
+    ? [...navSecondary, { to: "/internal", label: "Internal", icon: ShieldIcon }]
+    : navSecondary;
+
+  function closeMobileSidebar(): void {
+    if (isMobile) setOpenMobile(false);
+  }
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -107,11 +120,7 @@ export function AppSidebar({ session, onSignOut, ...props }: AppSidebarProps): J
                           ? healthAlertId
                           : undefined
                       }
-                      onClick={() => {
-                        if (isMobile) {
-                          setOpenMobile(false);
-                        }
-                      }}
+                      onClick={closeMobileSidebar}
                     >
                       <item.icon />
                       <span>{item.label}</span>
@@ -129,6 +138,40 @@ export function AppSidebar({ session, onSignOut, ...props }: AppSidebarProps): J
                       </Badge>
                     </SidebarMenuBadge>
                   ) : null}
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup className="mt-auto gap-2">
+          <SidebarSeparator className="mx-0 w-36 max-w-full group-data-[collapsible=icon]:w-8" />
+          <SidebarGroupContent>
+            <SidebarMenu className="gap-2">
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild tooltip="Documentation">
+                  <a
+                    href={resolveDocumentationUrl()}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={closeMobileSidebar}
+                  >
+                    <BookMarkedIcon />
+                    <span>Documentation</span>
+                  </a>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              {secondary.map(({ to, label, icon: Icon }) => (
+                <SidebarMenuItem key={to}>
+                  <SidebarMenuButton
+                    asChild
+                    tooltip={label}
+                    isActive={location.pathname === to || location.pathname.startsWith(to + "/")}
+                  >
+                    <NavLink to={to} onClick={closeMobileSidebar}>
+                      <Icon />
+                      <span>{label}</span>
+                    </NavLink>
+                  </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
             </SidebarMenu>

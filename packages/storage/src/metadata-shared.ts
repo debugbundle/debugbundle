@@ -8,6 +8,7 @@ export function mapAlertRuleRow(row: {
   project_id: string;
   created_by_user_id: string;
   service_id: string | null;
+  environments?: string[];
   channel: AlertRuleRecord["channel"];
   condition_type: AlertRuleRecord["condition_type"];
   severity_min: AlertRuleRecord["severity_min"];
@@ -24,6 +25,7 @@ export function mapAlertRuleRow(row: {
     project_id: row.project_id,
     created_by_user_id: row.created_by_user_id,
     service_id: row.service_id,
+    ...(row.environments === undefined ? {} : { environments: row.environments }),
     channel: row.channel,
     condition_type: row.condition_type,
     severity_min: row.severity_min,

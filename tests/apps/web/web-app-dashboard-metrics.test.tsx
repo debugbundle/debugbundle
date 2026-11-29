@@ -68,7 +68,8 @@ describe("dashboard metrics", () => {
     const card = within(await screen.findByRole("link", { name: /active incidents/i }));
     const health = within(screen.getByRole("link", { name: /health status today/i }));
     await waitFor(() => expect(card.getByText("1")).toBeInTheDocument());
-    expect(health.getByText(/1 check passing/)).toBeInTheDocument();
+    const passing = await health.findByText(/1 check passing/);
+    expect(passing.querySelector("[aria-hidden]")).toHaveClass("bg-success");
     expect(await screen.findByRole("link", { name: "Checkout timeout" })).toBeInTheDocument();
     expect(incidents).toHaveBeenCalledTimes(1);
     incidents.mockClear();
@@ -113,7 +114,9 @@ describe("dashboard metrics", () => {
     const projectsTable = screen.getByRole("columnheader", { name: "Slug" }).closest("table")!;
     const projectRow = within(within(projectsTable).getByRole("row", { name: /Main App/ }));
     expect(projectRow.getAllByRole("cell")[3]).toHaveTextContent(/^2$/);
-    expect(health.getByText(/1 check failing/)).toBeInTheDocument();
+    expect(health.getByText(/1 check failing/).querySelector("[aria-hidden]")).toHaveClass(
+      "bg-warning"
+    );
     expect(
       within(screen.getByRole("button", { name: /incidents today/i })).getByText("2")
     ).toBeInTheDocument();

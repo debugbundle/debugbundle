@@ -9,6 +9,7 @@ import {
 } from "./billing-commands.js";
 import {
   cancelInviteWithAuthCommand as defaultCancelInviteCommand,
+  resendInviteWithAuthCommand as defaultResendInviteCommand,
   inviteMemberWithAuthCommand as defaultInviteMemberCommand,
   leaveProjectWithAuthCommand as defaultLeaveProjectCommand,
   listInvitesWithAuthCommand as defaultListInvitesCommand,
@@ -205,10 +206,13 @@ export async function handleProjectCommand(
       );
     }
 
-    if (membersAction === "cancel-invite") {
+    if (membersAction === "cancel-invite" || membersAction === "resend-invite") {
       expectNoUnknownOptions(parsedArgv, ["auth-file", "json", "project-id"]);
       ensureNoExtraPositionals(parsedArgv, 4);
-      return await (dependencies.cancelInviteCommand ?? defaultCancelInviteCommand)(
+      const run = membersAction === "resend-invite"
+        ? dependencies.resendInviteCommand ?? defaultResendInviteCommand
+        : dependencies.cancelInviteCommand ?? defaultCancelInviteCommand;
+      return await run(
         appendCommonAuthOptions(parsedArgv, {
           projectId,
           inviteId: requirePositional(parsedArgv, 3, "invite-id")

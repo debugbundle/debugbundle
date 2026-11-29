@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -123,9 +124,7 @@ describe("web app — project probes", () => {
     const activationRow = screen.getByText(/^auth\.\*$/i).closest("tr");
     expect(activationRow).not.toBeNull();
 
-    await user.click(
-      within(activationRow as HTMLTableRowElement).getByRole("button", { name: /deactivate/i })
-    );
+    await selectRowAction(user, activationRow as HTMLTableRowElement, "Deactivate");
 
     await waitFor(() => {
       expect(screen.queryByText(/^auth\.\*$/i)).toBeNull();

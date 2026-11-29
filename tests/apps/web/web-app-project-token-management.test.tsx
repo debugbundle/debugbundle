@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, afterEach, expect, it, vi } from "vitest";
@@ -131,7 +132,7 @@ describe("project token management", () => {
 
     expect(await screen.findByText(/production ingest/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^revoke$/i }));
+    await selectRowAction(user, /^Actions for token /, "Revoke");
     await user.click(await screen.findByRole("button", { name: /revoke token/i }));
 
     await waitFor(() => {

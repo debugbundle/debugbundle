@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { listServices, type AlertRecord, type ServiceRecord } from "../../lib/api.js";
 import { getAlertScope } from "../../lib/alert-scope.js";
 import { AlertScopeSummary } from "./alert-scope-summary.js";
-import { Field, FieldDescription, FieldLabel } from "../ui/field.js";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "../ui/field.js";
 import { Input } from "../ui/input.js";
 import {
   Select,
@@ -13,12 +13,16 @@ import {
   SelectValue
 } from "../ui/select.js";
 import { Switch } from "../ui/switch.js";
+import { ProjectScopeMultiSelect } from "./project-scope-controls.js";
 import { Checkbox } from "../ui/checkbox.js";
 
 export function AlertDeliveryFields({
   projectId,
   serviceId,
   setServiceId,
+  environmentDefault,
+  environments,
+  setEnvironments,
   enabled,
   setEnabled,
   digestWindow,
@@ -36,6 +40,9 @@ export function AlertDeliveryFields({
   editingAlert: AlertRecord | null;
   serviceId: string;
   setServiceId: (value: string) => void;
+  environmentDefault: string;
+  environments: string[] | undefined;
+  setEnvironments: (value: string[]) => void;
   enabled: boolean;
   setEnabled: (value: boolean) => void;
   digestWindow: string;
@@ -77,6 +84,15 @@ export function AlertDeliveryFields({
       : services.filter((service) => scope.origin_project_ids.includes(service.project_id));
   const serviceDisabled = scopeUnavailable || !servicesLoaded || servicesError;
   const selectedService = scope?.service_filter;
+  const environmentOptions = [
+    environmentDefault,
+    "production",
+    "staging",
+    "development",
+    ...eligibleServices.map((service) => service.environment)
+  ];
+  const environmentsUnavailable =
+    editingAlertId !== null && editingAlert?.environments === undefined;
   const unfilteredLabel = scopeUnavailable
     ? "Scope unavailable"
     : scope && !scope.covers_current_project
@@ -84,59 +100,82 @@ export function AlertDeliveryFields({
       : "All services";
   return (
     <>
-      <Field data-disabled={serviceDisabled}>
-        <FieldLabel htmlFor="project-alert-service">Service scope</FieldLabel>
-        <Select
-          disabled={serviceDisabled}
-          value={serviceId || "__all__"}
-          onValueChange={(value) => setServiceId(value === "__all__" ? "" : value)}
-        >
-          <SelectTrigger
-            id="project-alert-service"
-            className="w-full"
-            aria-describedby="project-alert-service-description"
+      <FieldGroup className="grid gap-4 sm:grid-cols-2">
+        <Field data-disabled={serviceDisabled}>
+          <FieldLabel htmlFor="project-alert-service">Service scope</FieldLabel>
+          <Select
+            disabled={serviceDisabled}
+            value={serviceId || "__all__"}
+            onValueChange={(value) => setServiceId(value === "__all__" ? "" : value)}
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value="__all__">{unfilteredLabel}</SelectItem>
-              {serviceId &&
-              !eligibleServices.some((service) => service.service_id === serviceId) ? (
-                <SelectItem value={serviceId}>
-                  {selectedService
-                    ? `${selectedService.name} (${selectedService.environment})`
-                    : "Current service filter (preserved)"}
-                </SelectItem>
-              ) : null}
-              {eligibleServices.map((service) => (
-                <SelectItem key={service.service_id} value={service.service_id}>
-                  {service.name} ({service.environment})
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-        <FieldDescription id="project-alert-service-description">
-          Rule scope:{" "}
-          {editingAlertId === null ? (
-            "All services"
-          ) : editingAlert ? (
-            <AlertScopeSummary alert={editingAlert} mode="allowed" />
-          ) : (
-            "Scope unavailable"
-          )}
-          .
-          {scopeUnavailable
-            ? " The current service filter is preserved when saving other fields."
-            : null}
-        </FieldDescription>
-        {servicesError ? (
-          <FieldDescription>
-            Could not load services. The current scope is preserved.
+            <SelectTrigger
+              id="project-alert-service"
+              className="w-full"
+              aria-describedby="project-alert-service-description"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="__all__">{unfilteredLabel}</SelectItem>
+                {serviceId &&
+                !eligibleServices.some((service) => service.service_id === serviceId) ? (
+                  <SelectItem value={serviceId}>
+                    {selectedService
+                      ? `${selectedService.name} (${selectedService.environment})`
+                      : "Current service filter (preserved)"}
+                  </SelectItem>
+                ) : null}
+                {eligibleServices.map((service) => (
+                  <SelectItem key={service.service_id} value={service.service_id}>
+                    {service.name} ({service.environment})
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          <FieldDescription id="project-alert-service-description">
+            Rule scope:{" "}
+            {editingAlertId === null ? (
+              "All services"
+            ) : editingAlert ? (
+              <AlertScopeSummary alert={editingAlert} mode="allowed" />
+            ) : (
+              "Scope unavailable"
+            )}
+            .
+            {scopeUnavailable
+              ? " The current service filter is preserved when saving other fields."
+              : null}
           </FieldDescription>
-        ) : null}
-      </Field>
+          {servicesError ? (
+            <FieldDescription>
+              Could not load services. The current scope is preserved.
+            </FieldDescription>
+          ) : null}
+        </Field>
+        <Field data-disabled={environmentsUnavailable}>
+          <FieldLabel htmlFor="project-alert-environments">Environments</FieldLabel>
+          {environmentsUnavailable ? (
+            <FieldDescription>
+              Environment filter unavailable. Saving other fields preserves it.
+            </FieldDescription>
+          ) : (
+            <>
+              <ProjectScopeMultiSelect
+                id="project-alert-environments"
+                label="Environment"
+                value={environments ?? editingAlert?.environments ?? []}
+                options={environmentOptions}
+                onValueChange={setEnvironments}
+              />
+              <FieldDescription>
+                Leave empty for all environments. The service scope also applies.
+              </FieldDescription>
+            </>
+          )}
+        </Field>
+      </FieldGroup>
       {channel === "email" ? (
         <Field>
           <FieldLabel htmlFor="project-alert-digest">Digest window (seconds)</FieldLabel>

@@ -1,3 +1,12 @@
+import { createHash } from "node:crypto";
+import {
+  enqueueAdmittedAnalyticsEvent,
+  type AnalyticsIngestionAdmissionScope
+} from "./analytics-ingestion-admission.js";
+import {
+  RAW_INGESTION_PUT_TIMEOUT_MS,
+  type RawIngestionAdmissionStore
+} from "./raw-ingestion-admission.js";
 import { gzipSync } from "node:zlib";
 import {
   requiresEvidenceReceipt,
@@ -16,9 +25,7 @@ import {
   type AnalyticsEventEnvelope,
   normalizeImmediateClientErrorStatuses,
   normalizeImmediateClientErrorPathRules,
-  type CapturePreset,
-  type EventEnvelope,
-  type ImmediateClientErrorPathRule
+  type EventEnvelope
 } from "../../shared-types/src/index.js";
 import type { AccountAnalyticsStore } from "./account-analytics-store.js";
 import type {
@@ -40,7 +47,10 @@ import type {
   MetadataStore,
   ObjectStoreClient,
   PersistEventMetadataInput,
+  PreparedRawEvent,
+  RawEventPersistenceOptions,
   QueueClient,
+  Queryable,
   ResolveMemberResult,
   ResolveProjectResult,
   UpsertIncidentResult
@@ -199,6 +209,8 @@ interface CreateIngestionPersistenceServiceInput {
   objectStore: ObjectStoreClient;
   queue: QueueClient;
   evidenceReceipts?: EvidenceIngestionReceiptStore;
+  rawAdmission?: RawIngestionAdmissionStore;
+  analyticsAdmissionDb?: Queryable;
 }
 
 export function createIngestionPersistenceService(
@@ -206,7 +218,96 @@ export function createIngestionPersistenceService(
 ): IngestionPersistenceService & AnalyticsIngestionPersistenceService {
   const analyticsQueue = input.queue as typeof input.queue & AnalyticsQueueClient;
 
+  async function prepareRawEvent(
+    event: EventEnvelope, projectId: string, options?: RawEventPersistenceOptions
+  ): Promise<PreparedRawEvent> {
+    const objectKey = buildRawEventObjectKey({
+      projectId,
+      eventId: event.event_id,
+      occurredAt: new Date(event.occurred_at)
+    });
+
+    // The storage boundary also protects direct callers that bypass the HTTP adapter.
+    const protectedEvent = sanitizeEvent(event);
+    let receipt: string | undefined;
+    if (requiresEvidenceReceipt(protectedEvent)) {
+      if (!input.evidenceReceipts) throw new Error("evidence_receipts_unavailable");
+      const claim = await input.evidenceReceipts.claim(
+        projectId,
+        protectedEvent,
+        options?.receivedAt ?? new Date().toISOString()
+      );
+      if (!claim.matches) throw new Error("evidence_receipt_conflict");
+      receipt = claim.received_at;
+    }
+    const body = gzipSync(Buffer.from(JSON.stringify(protectedEvent), "utf8"));
+
+    const effectiveReceivedAt = receipt ?? options?.receivedAt;
+    return { body, job: {
+      project_id: projectId,
+      event_id: event.event_id,
+      object_key: objectKey,
+      ...(effectiveReceivedAt === undefined ? {} : { received_at: effectiveReceivedAt }),
+      ...(options?.capturePreset === undefined ? {} : { capture_preset: options.capturePreset }),
+      ...(options?.requestRouteEvidence === undefined ? {} : { request_route_evidence: true as const }),
+      ...(options?.immediateClientErrorStatuses === undefined
+        ? {}
+        : {
+            immediate_client_error_statuses: normalizeImmediateClientErrorStatuses(
+              options.immediateClientErrorStatuses
+            )
+          }),
+      ...(options?.immediateClientErrorPathRules === undefined
+        ? {}
+        : {
+            immediate_client_error_path_rules: normalizeImmediateClientErrorPathRules(
+              options.immediateClientErrorPathRules
+            )
+          }),
+      ...(options?.captureRule === undefined ? {} : { capture_rule: options.captureRule })
+    }};
+  }
+
+  async function persistPreparedRawEvent(
+    prepared: PreparedRawEvent,
+    hold?: import("./raw-ingestion-admission.js").RawIngestionHold
+  ): Promise<boolean> {
+    const admission = input.rawAdmission;
+    if (hold !== undefined) {
+      if (admission === undefined) throw new Error("raw_admission_unavailable");
+      if (createHash("sha256").update(prepared.body).digest("hex") !== hold.body_sha256)
+        throw new Error("raw_admission_body_mismatch");
+      if (!(await admission.mayWrite(hold))) {
+        if (await admission.isQueued(hold)) return false;
+        throw new Error("raw_admission_pending_reconciliation");
+      }
+    }
+
+    await input.objectStore.putObject({
+      key: hold?.job.object_key ?? prepared.job.object_key,
+      body: prepared.body,
+      contentType: "application/json",
+      contentEncoding: "gzip",
+      ...(hold === undefined ? {} : { timeoutMs: RAW_INGESTION_PUT_TIMEOUT_MS })
+    });
+    if (hold !== undefined && admission !== undefined) {
+      const committed = await admission.commit(hold);
+      if (committed === "released") throw new Error("raw_admission_released");
+      return committed === "queued";
+    }
+    await input.queue.enqueue("normalize-events", prepared.job);
+    return false;
+  }
+
   return {
+    ...(input.analyticsAdmissionDb === undefined ? {} : { durableAnalyticsIngestion: true }),
+    ...(input.rawAdmission === undefined ? {} : {
+      rawAdmission: {
+        reserve: input.rawAdmission.reserve.bind(input.rawAdmission),
+        prepare: prepareRawEvent,
+        persist: persistPreparedRawEvent
+      }
+    }),
     ...(input.evidenceReceipts === undefined
       ? {}
       : {
@@ -217,77 +318,16 @@ export function createIngestionPersistenceService(
               : { received_at: receivedAt, matches: true };
           }
         }),
-    async persistAndEnqueue(
-      event: EventEnvelope,
-      projectId: string,
-      options?: {
-        receivedAt?: string;
-        capturePreset?: CapturePreset;
-        immediateClientErrorStatuses?: number[];
-        immediateClientErrorPathRules?: ImmediateClientErrorPathRule[];
-        captureRule?: import("../../shared-types/src/index.js").CaptureRuleEvaluationResult;
-      }
-    ): Promise<{ object_key: string }> {
-      const objectKey = buildRawEventObjectKey({
-        projectId,
-        eventId: event.event_id,
-        occurredAt: new Date(event.occurred_at)
-      });
-
-      // The storage boundary also protects direct callers that bypass the HTTP adapter.
-      const protectedEvent = sanitizeEvent(event);
-      let receipt: string | undefined;
-      if (requiresEvidenceReceipt(protectedEvent)) {
-        if (!input.evidenceReceipts) throw new Error("evidence_receipts_unavailable");
-        const claim = await input.evidenceReceipts.claim(
-          projectId,
-          protectedEvent,
-          options?.receivedAt ?? new Date().toISOString()
-        );
-        if (!claim.matches) throw new Error("evidence_receipt_conflict");
-        receipt = claim.received_at;
-      }
-      const body = gzipSync(Buffer.from(JSON.stringify(protectedEvent), "utf8"));
-
-      await input.objectStore.putObject({
-        key: objectKey,
-        body,
-        contentType: "application/json",
-        contentEncoding: "gzip"
-      });
-
-      const effectiveReceivedAt = receipt ?? options?.receivedAt;
-      await input.queue.enqueue("normalize-events", {
-        project_id: projectId,
-        event_id: event.event_id,
-        object_key: objectKey,
-        ...(effectiveReceivedAt === undefined ? {} : { received_at: effectiveReceivedAt }),
-        ...(options?.capturePreset === undefined ? {} : { capture_preset: options.capturePreset }),
-        ...(options?.immediateClientErrorStatuses === undefined
-          ? {}
-          : {
-              immediate_client_error_statuses: normalizeImmediateClientErrorStatuses(
-                options.immediateClientErrorStatuses
-              )
-            }),
-        ...(options?.immediateClientErrorPathRules === undefined
-          ? {}
-          : {
-              immediate_client_error_path_rules: normalizeImmediateClientErrorPathRules(
-                options.immediateClientErrorPathRules
-              )
-            }),
-        ...(options?.captureRule === undefined ? {} : { capture_rule: options.captureRule })
-      });
-
-      return {
-        object_key: objectKey
-      };
+    async persistAndEnqueue(event, projectId, options) {
+      const prepared = await prepareRawEvent(event, projectId, options);
+      await persistPreparedRawEvent(prepared);
+      return { object_key: prepared.job.object_key };
     },
 
     async persistAnalyticsAndEnqueue(
       event: AnalyticsEventEnvelope,
-      projectId: string
+      projectId: string,
+      scope?: AnalyticsIngestionAdmissionScope
     ): Promise<{ object_key: string }> {
       const objectKey = buildAnalyticsRawEventObjectKey({
         projectId,
@@ -301,14 +341,20 @@ export function createIngestionPersistenceService(
         key: objectKey,
         body,
         contentType: "application/json",
-        contentEncoding: "gzip"
+        contentEncoding: "gzip",
+        ...(scope === undefined ? {} : { timeoutMs: RAW_INGESTION_PUT_TIMEOUT_MS })
       });
 
-      await analyticsQueue.enqueue("aggregate-analytics-events", {
+      const job = {
         project_id: projectId,
         event_id: event.event_id,
         object_key: objectKey
-      });
+      };
+      if (scope !== undefined && input.analyticsAdmissionDb !== undefined) {
+        await enqueueAdmittedAnalyticsEvent(input.analyticsAdmissionDb, scope, job);
+      } else {
+        await analyticsQueue.enqueue("aggregate-analytics-events", job);
+      }
 
       return {
         object_key: objectKey

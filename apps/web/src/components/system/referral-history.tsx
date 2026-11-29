@@ -1,3 +1,4 @@
+import { TableActionsHead, TableRowActions } from "./table-row-actions.js";
 import { useEffect, useRef, useState } from "react";
 import { BanknoteIcon, UsersIcon } from "lucide-react";
 import type { ReferralClient } from "../../../../../packages/referrals/src/referral-contracts.js";
@@ -111,7 +112,7 @@ export function ReferralHistory(props: Props): JSX.Element {
                   <>
                     <TableHead>Amount</TableHead>
                     <TableHead>External reference</TableHead>
-                    {operator ? <TableHead>Review</TableHead> : null}
+                    {operator ? <TableActionsHead /> : null}
                   </>
                 ) : null}
               </TableRow>
@@ -145,13 +146,20 @@ export function ReferralHistory(props: Props): JSX.Element {
                     </TableCell>
                     <TableCell>{row.external_reference ?? "Awaiting confirmation"}</TableCell>
                     {kind === "payouts" && operator ? (
-                      <TableCell>
-                        {row.status !== "paid" ? (
-                          <Button size="sm" variant="outline" onClick={() => props.onReview?.(row)}>
-                            Review payment
-                          </Button>
-                        ) : null}
-                      </TableCell>
+                      <TableRowActions
+                        label={`Actions for payment ${row.batch_id}`}
+                        actions={
+                          row.status !== "paid"
+                            ? [
+                                {
+                                  label: "Review payment",
+                                  icon: BanknoteIcon,
+                                  onSelect: () => props.onReview?.(row)
+                                }
+                              ]
+                            : []
+                        }
+                      />
                     ) : null}
                   </TableRow>
                 )

@@ -1,3 +1,4 @@
+import { AlertCoverageQuerySchema } from "../../../../packages/shared-types/src/alert-coverage.js";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 
@@ -11,6 +12,7 @@ import {
   AlertsQuerySchema,
   CreateAlertBodySchema,
   ProjectScopedQuerySchema,
+  ProjectParamsSchema,
   UpdateAlertBodySchema
 } from "../schemas.js";
 
@@ -76,6 +78,31 @@ function createAlertSigningSecret(): string {
 }
 
 export function registerAlertRoutes(app: FastifyInstance, dependencies: ApiDependencies): void {
+  app.get("/v1/projects/:id/alert-coverage", async (request, reply) => {
+    const params = ProjectParamsSchema.safeParse(request.params);
+    const query = AlertCoverageQuerySchema.safeParse(request.query);
+    if (
+      !params.success ||
+      !query.success ||
+      (query.data.service === "" && query.data.availability !== "true")
+    )
+      return reply.status(400).send({ error: "invalid_query" });
+    const auth = await requireRateLimitedProjectAccess(request, reply, dependencies, {
+      bucket: "management-read",
+      projectId: params.data.id
+    });
+    if (auth === null) return;
+    if (dependencies.readAlertCoverage === undefined)
+      return reply.status(404).send({ error: "alert_coverage_unavailable" });
+    const coverage = await dependencies.readAlertCoverage({
+      ...query.data,
+      project_id: params.data.id,
+      organization_id: auth.access.organization_id,
+      ...(typeof auth.member.email === "string" ? { viewer_email: auth.member.email } : {})
+    });
+    return reply.header("Cache-Control", "no-store").send({ coverage });
+  });
+
   app.get("/v1/alerts", async (request, reply) => {
     const parsedQuery = AlertsQuerySchema.safeParse(request.query);
     if (!parsedQuery.success) {
@@ -105,14 +132,12 @@ export function registerAlertRoutes(app: FastifyInstance, dependencies: ApiDepen
     }
 
     // Installed strict clients must opt in before a new response field appears.
-    const records =
-      parsedQuery.data.include_scope === true
-        ? alerts
-        : alerts.map((alert) => {
-            const record = { ...alert };
-            delete record.scope;
-            return record;
-          });
+    const records = alerts.map((alert) => {
+      const record = { ...alert };
+      if (parsedQuery.data.include_scope !== true) delete record.scope;
+      if (parsedQuery.data.include_environments !== "true") delete record.environments;
+      return record;
+    });
     return reply.status(200).send({ alerts: records });
   });
 
@@ -150,6 +175,7 @@ export function registerAlertRoutes(app: FastifyInstance, dependencies: ApiDepen
       organization_id: string;
       project_id: string;
       created_by_user_id: string;
+      environments?: string[];
       service_id?: string;
       channel: "email" | "slack" | "discord" | "webhook";
       condition_type:
@@ -194,6 +220,14 @@ export function registerAlertRoutes(app: FastifyInstance, dependencies: ApiDepen
       alertInput.severity_lifecycle_scope = "both";
     }
 
+    if (parsedBody.data.environments !== undefined) {
+      if (
+        parsedBody.data.environments.length > 0 &&
+        dependencies.alertEnvironmentWritesEnabled === false
+      )
+        return reply.status(503).send({ error: "alert_environment_writes_disabled" });
+      alertInput.environments = [...new Set(parsedBody.data.environments)];
+    }
     const alert = await dependencies.alertManagement.createAlertForOrganization(alertInput);
     if (alert === null) {
       await recordAuditLog(dependencies.auditLogging, {
@@ -234,6 +268,7 @@ export function registerAlertRoutes(app: FastifyInstance, dependencies: ApiDepen
       }
     });
 
+    if (alertInput.environments === undefined) delete alert.environments;
     return reply.status(201).send({
       alert: signingSecret === null ? alert : { ...alert, signing_secret: signingSecret }
     });
@@ -290,6 +325,7 @@ export function registerAlertRoutes(app: FastifyInstance, dependencies: ApiDepen
       project_id: string;
       actor_user_id: string;
       actor_role: "owner" | "admin" | "member" | "viewer";
+      environments?: string[];
       service_id?: string | null;
       channel?: "email" | "slack" | "discord" | "webhook";
       condition_type?:
@@ -356,6 +392,14 @@ export function registerAlertRoutes(app: FastifyInstance, dependencies: ApiDepen
       updateInput.is_enabled = parsedBody.data.is_enabled;
     }
 
+    if (parsedBody.data.environments !== undefined) {
+      if (
+        parsedBody.data.environments.length > 0 &&
+        dependencies.alertEnvironmentWritesEnabled === false
+      )
+        return reply.status(503).send({ error: "alert_environment_writes_disabled" });
+      updateInput.environments = [...new Set(parsedBody.data.environments)];
+    }
     const alert = await dependencies.alertManagement.updateAlertForOrganization(updateInput);
     if (alert === null) {
       await recordAuditLog(dependencies.auditLogging, {
@@ -393,6 +437,7 @@ export function registerAlertRoutes(app: FastifyInstance, dependencies: ApiDepen
       }
     });
 
+    if (updateInput.environments === undefined) delete alert.environments;
     return reply.status(200).send({
       alert:
         rotatedSigningSecret === null ? alert : { ...alert, signing_secret: rotatedSigningSecret }

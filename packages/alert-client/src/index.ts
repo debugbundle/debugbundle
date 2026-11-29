@@ -1,4 +1,10 @@
+import {
+  AlertCoverageSchema,
+  type AlertCoverage,
+  type AlertCoverageQuery
+} from "../../shared-types/src/alert-coverage.js";
 import { z } from "zod";
+import { AlertEnvironmentsSchema } from "../../shared-types/src/alert-environments.js";
 import { AlertScopeSchema } from "../../shared-types/src/alert-scope.js";
 
 export const AlertChannelSchema = z.enum(["email", "slack", "discord", "webhook"]);
@@ -31,7 +37,8 @@ export const AlertSchema = z
     is_enabled: z.boolean(),
     created_at: z.string(),
     updated_at: z.string(),
-    scope: AlertScopeSchema.nullable().optional()
+    scope: AlertScopeSchema.nullable().optional(),
+    environments: AlertEnvironmentsSchema.optional()
   })
   .strict();
 
@@ -178,11 +185,15 @@ async function expectAlert(responsePromise: Promise<HttpResponse>): Promise<Aler
 }
 
 export function createAlertApi(client: HttpClient): {
+  getAlertCoverage(
+    input: AlertCoverageQuery & { bearerToken: string; projectId: string }
+  ): Promise<AlertCoverage>;
   listAlerts(input: {
     bearerToken: string;
     projectId: string;
     limit?: number;
     includeScope?: boolean;
+    includeEnvironments?: boolean;
   }): Promise<AlertRecord[]>;
   listAlertGroups(input: {
     bearerToken: string;
@@ -202,6 +213,7 @@ export function createAlertApi(client: HttpClient): {
     bearerToken: string;
     projectId: string;
     serviceId?: string;
+    environments?: string[];
     channel: AlertChannel;
     conditionType: AlertConditionType;
     severityMin?: "low" | "medium" | "high" | "critical";
@@ -216,6 +228,7 @@ export function createAlertApi(client: HttpClient): {
     projectId: string;
     alertId: string;
     serviceId?: string | null;
+    environments?: string[];
     channel?: AlertChannel;
     conditionType?: AlertConditionType;
     severityMin?: "low" | "medium" | "high" | "critical" | null;
@@ -232,24 +245,46 @@ export function createAlertApi(client: HttpClient): {
   }): Promise<{ alert_id: string }>;
 } {
   return {
-    async listAlerts(input) {
-      const query = { project_id: input.projectId, limit: input.limit };
-      let response = await client.request({
+    async getAlertCoverage({ bearerToken, projectId, ...query }) {
+      const response = await client.request({
         method: "GET",
-        path: `/v1/alerts${buildQuery({ ...query, ...(input.includeScope === true ? { include_scope: "true" } : {}) })}`,
-        bearerToken: input.bearerToken
+        path: `/v1/projects/${encodeURIComponent(projectId)}/alert-coverage${buildQuery(query)}`,
+        bearerToken
       });
+      if (response.status !== 200) parseApiError(response.status, response.body);
+      const result = z.strictObject({ coverage: AlertCoverageSchema }).safeParse(response.body);
+      if (!result.success) throw new AlertApiError(response.status, "invalid_response_shape");
+      return result.data.coverage;
+    },
+    async listAlerts(input) {
+      const query = {
+        project_id: input.projectId,
+        limit: input.limit,
+        include_scope: input.includeScope === true ? "true" : undefined,
+        include_environments: input.includeEnvironments === true ? "true" : undefined
+      };
+      const request = (): ReturnType<typeof client.request> =>
+        client.request({
+          method: "GET",
+          path: `/v1/alerts${buildQuery(query)}`,
+          bearerToken: input.bearerToken
+        });
+      let response = await request();
+      if (
+        query.include_environments &&
+        shouldRetryWithoutAlertScope(response.status, response.body)
+      ) {
+        query.include_environments = undefined;
+        response = await request();
+      }
       // Strict predecessor servers reject the new query key. Retry only this
       // bounded read, never authorization failures, and leave scope unavailable.
       if (
         input.includeScope === true &&
         shouldRetryWithoutAlertScope(response.status, response.body)
       ) {
-        response = await client.request({
-          method: "GET",
-          path: `/v1/alerts${buildQuery(query)}`,
-          bearerToken: input.bearerToken
-        });
+        query.include_scope = undefined;
+        response = await request();
       }
       return expectAlertList(Promise.resolve(response));
     },
@@ -284,6 +319,7 @@ export function createAlertApi(client: HttpClient): {
       const body: {
         project_id: string;
         service_id?: string;
+        environments?: string[];
         channel: AlertChannel;
         condition_type: AlertConditionType;
         severity_min?: "low" | "medium" | "high" | "critical";
@@ -302,6 +338,7 @@ export function createAlertApi(client: HttpClient): {
         body.signing = "hmac_sha256_v1";
       }
 
+      if (input.environments !== undefined) body.environments = input.environments;
       if (input.serviceId !== undefined) {
         body.service_id = input.serviceId;
       }
@@ -332,6 +369,7 @@ export function createAlertApi(client: HttpClient): {
       const body: {
         project_scope?: "current_project";
         service_id?: string | null;
+        environments?: string[];
         channel?: AlertChannel;
         condition_type?: AlertConditionType;
         severity_min?: "low" | "medium" | "high" | "critical" | null;
@@ -344,6 +382,7 @@ export function createAlertApi(client: HttpClient): {
 
       if (input.projectScope) body.project_scope = input.projectScope;
 
+      if (input.environments !== undefined) body.environments = input.environments;
       if (input.serviceId !== undefined) {
         body.service_id = input.serviceId;
       }

@@ -1,9 +1,29 @@
+import { decodeProjectRouteKey } from "./lib/project-url.js";
+import { InternalPage, LegacyInternalRoute } from "./pages/internal-page.js";
+import { InternalAccessProvider } from "./lib/internal-access.js";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectGroup,
+  SelectItem
+} from "./components/ui/select.js";
+import { useDashboardInsights } from "./lib/use-dashboard-insights.js";
+import { DashboardIncidentStrip } from "./components/system/dashboard-incident-strip.js";
 import { LoginPage, SignupPage, GithubAuthCallbackPage } from "./pages/email-auth-page.js";
-import { OfferProgrammesPage } from "./pages/offer-programmes-page.js";
 import { resolvePublicStatusRoute } from "./lib/public-status-routing.js";
 import { PublicStatusPage } from "./pages/public-status-page.js";
 import { LoaderCircleIcon } from "lucide-react";
-import React, { useEffect, useEffectEvent, useRef, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState
+} from "react";
+import { createPortal } from "react-dom";
 import {
   BrowserRouter,
   MemoryRouter,
@@ -12,6 +32,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useMatch,
   useNavigate
 } from "react-router-dom";
 import { Toaster } from "sonner";
@@ -47,8 +68,8 @@ import {
   trackWebDogfoodingPageView
 } from "./lib/dogfooding.js";
 import { SessionProvider, useSession } from "./lib/session.js";
+import { cn } from "./lib/utils.js";
 import { BillingPage } from "./pages/billing-page.js";
-import { AdminAnalyticsPage } from "./pages/admin-analytics-page.js";
 import { ImprovementsPage } from "./pages/improvements-page.js";
 import { MemberTokensPage } from "./pages/member-tokens-page.js";
 import { ProjectsPage } from "./pages/management-pages.js";
@@ -80,108 +101,66 @@ export function App({ initialEntries }: AppProps): JSX.Element {
     import.meta.env.VITE_PUBLIC_STATUS_PAGE_BASE_URL,
     window.location.origin
   );
-  const router =
-    initialEntries === undefined ? (
-      <BrowserRouter>
-        <Routes>
-          <Route path={publicRoute.path} element={<PublicStatusPage />} />
-          <Route element={<PrivateAppRoot />}>
-            <Route index element={<RootRedirect />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/signup" element={<SignupPage />} />
-            <Route path="/invite" element={<ProjectInvitePage />} />
-            <Route path="/organizations/accept" element={<OrganizationAcceptPage />} />
-            <Route path="/auth/github/callback" element={<GithubAuthCallbackPage />} />
-            <Route path="/oauth/consent" element={<OpenAiConsentPage />} />
-            <Route path="/oauth/reviewer" element={<OpenAiReviewerPage />} />
-            {createOpenAiPluginPreviewRoute(<LoadingScreen />)}
-            <Route path="/analytics" element={<AdminAnalyticsRoute />} />
-            <Route path="/programmes" element={<AdminAnalyticsRoute programmes />} />
-            <Route element={<ProtectedLayout />}>
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/incidents" element={<IncidentsPage />} />
-              <Route path="/incidents/:incidentId" element={<IncidentDetailPage />} />
-              <Route path="/health-status" element={<HealthStatusPage />} />
-              <Route path="/improvements" element={<ImprovementsPage />} />
-              <Route path="/improvements/reviews" element={<ImprovementsPage />} />
-              <Route path="/analytics/workspace" element={<WorkspaceAnalyticsPage />} />
-              <Route path="/analytics/workspace/bundles" element={<WorkspaceAnalyticsPage />} />
-              <Route path="/billing" element={<BillingPage />} />
-              <Route path="/projects" element={<ProjectsPage />} />
-              {isSystemEmailReviewEnabled() ? (
-                <Route path="/__dev/system-emails" element={<SystemEmailReviewPage />} />
-              ) : null}
-              <Route path="/organization" element={<Navigate replace to="/projects" />} />
-              {createProjectRoutes()}
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/settings/people" element={<OrganizationPeoplePage />} />
-              <Route path="/reports" element={<ReportsPage />} />
-              <Route path="/reports/definitions/new" element={<ReportEditorPage />} />
-              <Route
-                path="/reports/definitions/:definitionId/edit"
-                element={<ReportEditorPage />}
-              />
-              <Route path="/reports/:organizationId/:runId" element={<ReportPage />} />
-              <Route path="/settings/referrals" element={<ReferralsPage />} />
-              <Route path="/settings/referrals/payouts" element={<ReferralPayoutsPage />} />
-              <Route path="/access-tokens" element={<MemberTokensPage />} />
-            </Route>
-            <Route path="*" element={<RootRedirect />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-    ) : (
-      <MemoryRouter initialEntries={initialEntries}>
-        <Routes>
-          <Route path={publicRoute.path} element={<PublicStatusPage />} />
-          <Route element={<PrivateAppRoot />}>
-            <Route index element={<RootRedirect />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/signup" element={<SignupPage />} />
-            <Route path="/invite" element={<ProjectInvitePage />} />
-            <Route path="/organizations/accept" element={<OrganizationAcceptPage />} />
-            <Route path="/auth/github/callback" element={<GithubAuthCallbackPage />} />
-            <Route path="/oauth/consent" element={<OpenAiConsentPage />} />
-            <Route path="/oauth/reviewer" element={<OpenAiReviewerPage />} />
-            {createOpenAiPluginPreviewRoute(<LoadingScreen />)}
-            <Route path="/analytics" element={<AdminAnalyticsRoute />} />
-            <Route path="/programmes" element={<AdminAnalyticsRoute programmes />} />
-            <Route element={<ProtectedLayout />}>
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/incidents" element={<IncidentsPage />} />
-              <Route path="/incidents/:incidentId" element={<IncidentDetailPage />} />
-              <Route path="/health-status" element={<HealthStatusPage />} />
-              <Route path="/improvements" element={<ImprovementsPage />} />
-              <Route path="/improvements/reviews" element={<ImprovementsPage />} />
-              <Route path="/analytics/workspace" element={<WorkspaceAnalyticsPage />} />
-              <Route path="/analytics/workspace/bundles" element={<WorkspaceAnalyticsPage />} />
-              <Route path="/billing" element={<BillingPage />} />
-              <Route path="/projects" element={<ProjectsPage />} />
-              {isSystemEmailReviewEnabled() ? (
-                <Route path="/__dev/system-emails" element={<SystemEmailReviewPage />} />
-              ) : null}
-              <Route path="/organization" element={<Navigate replace to="/projects" />} />
-              {createProjectRoutes()}
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/settings/people" element={<OrganizationPeoplePage />} />
-              <Route path="/reports" element={<ReportsPage />} />
-              <Route path="/reports/definitions/new" element={<ReportEditorPage />} />
-              <Route
-                path="/reports/definitions/:definitionId/edit"
-                element={<ReportEditorPage />}
-              />
-              <Route path="/reports/:organizationId/:runId" element={<ReportPage />} />
-              <Route path="/settings/referrals" element={<ReferralsPage />} />
-              <Route path="/settings/referrals/payouts" element={<ReferralPayoutsPage />} />
-              <Route path="/access-tokens" element={<MemberTokensPage />} />
-            </Route>
-            <Route path="*" element={<RootRedirect />} />
-          </Route>
-        </Routes>
-      </MemoryRouter>
-    );
-
-  return <TooltipProvider>{router}</TooltipProvider>;
+  const routes = (
+    <Routes>
+      <Route path={publicRoute.path} element={<PublicStatusPage />} />
+      <Route element={<PrivateAppRoot />}>
+        <Route index element={<RootRedirect />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
+        <Route path="/invite" element={<ProjectInvitePage />} />
+        <Route path="/organizations/accept" element={<OrganizationAcceptPage />} />
+        <Route path="/auth/github/callback" element={<GithubAuthCallbackPage />} />
+        <Route path="/oauth/consent" element={<OpenAiConsentPage />} />
+        <Route path="/oauth/reviewer" element={<OpenAiReviewerPage />} />
+        {createOpenAiPluginPreviewRoute(<LoadingScreen />)}
+        <Route element={<ProtectedLayout />}>
+          <Route path="/internal" element={<InternalPage />} />
+          <Route path="/internal/:section" element={<InternalPage />} />
+          <Route path="/analytics" element={<LegacyInternalRoute to="analytics" />} />
+          <Route path="/programmes" element={<LegacyInternalRoute to="programmes" />} />
+          <Route
+            path="/operator/availability-maintenance"
+            element={<LegacyInternalRoute to="maintenance" />}
+          />
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/incidents" element={<IncidentsPage />} />
+          <Route path="/incidents/:incidentId" element={<IncidentDetailPage />} />
+          <Route path="/health-status" element={<HealthStatusPage />} />
+          <Route path="/improvements" element={<ImprovementsPage />} />
+          <Route path="/improvements/reviews" element={<ImprovementsPage />} />
+          <Route path="/analytics/workspace" element={<WorkspaceAnalyticsPage />} />
+          <Route path="/analytics/workspace/bundles" element={<WorkspaceAnalyticsPage />} />
+          <Route path="/billing" element={<BillingPage />} />
+          <Route path="/projects" element={<ProjectsPage />} />
+          {isSystemEmailReviewEnabled() ? (
+            <Route path="/__dev/system-emails" element={<SystemEmailReviewPage />} />
+          ) : null}
+          <Route path="/organization" element={<Navigate replace to="/projects" />} />
+          {createProjectRoutes()}
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/people" element={<OrganizationPeoplePage />} />
+          <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/reports/definitions/new" element={<ReportEditorPage />} />
+          <Route path="/reports/definitions/:definitionId/edit" element={<ReportEditorPage />} />
+          <Route path="/reports/:organizationId/:runId" element={<ReportPage />} />
+          <Route path="/settings/referrals" element={<ReferralsPage />} />
+          <Route path="/settings/referrals/payouts" element={<ReferralPayoutsPage />} />
+          <Route path="/access-tokens" element={<MemberTokensPage />} />
+        </Route>
+        <Route path="*" element={<RootRedirect />} />
+      </Route>
+    </Routes>
+  );
+  return (
+    <TooltipProvider>
+      {initialEntries === undefined ? (
+        <BrowserRouter>{routes}</BrowserRouter>
+      ) : (
+        <MemoryRouter initialEntries={initialEntries}>{routes}</MemoryRouter>
+      )}
+    </TooltipProvider>
+  );
 }
 
 function PrivateAppRoot(): JSX.Element {
@@ -222,9 +201,13 @@ function RootGate(): JSX.Element {
     );
   }, [isLoading, session, sessionLoadError]);
 
+  const analyticsPath = location.pathname.replace(
+    /^\/projects\/([^/]+)/,
+    (_prefix: string, segment: string) => "/projects/" + decodeProjectRouteKey(segment)
+  );
   useEffect(() => {
-    trackWebDogfoodingPageView(location.pathname);
-  }, [location.pathname]);
+    trackWebDogfoodingPageView(analyticsPath);
+  }, [analyticsPath]);
 
   useEffect(() => {
     if (
@@ -296,19 +279,7 @@ function ProtectedLayout(): JSX.Element {
   );
 }
 
-function AdminAnalyticsRoute({ programmes = false }: { programmes?: boolean }): JSX.Element {
-  const { session, setSession } = useSession();
-
-  if (session === null) {
-    return <Navigate replace to="/" />;
-  }
-
-  return (
-    <ProtectedShell session={session} setSession={setSession}>
-      {programmes ? <OfferProgrammesPage /> : <AdminAnalyticsPage />}
-    </ProtectedShell>
-  );
-}
+const HeaderActionsTarget = createContext<HTMLDivElement | null>(null);
 
 function ProtectedShell({
   session,
@@ -320,6 +291,8 @@ function ProtectedShell({
   children: React.ReactNode;
 }): JSX.Element {
   const navigate = useNavigate();
+  const isDashboard = useMatch("/dashboard") !== null;
+  const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
   const [activeProject, setActiveProject] = useState<ActiveProjectRoute | null>(null);
 
   async function handleSignOut(): Promise<void> {
@@ -334,41 +307,66 @@ function ProtectedShell({
   }
 
   return (
-    <DashboardSetupProvider session={session}>
-      <WorkspaceHealthAlertProvider session={session}>
-        <ProjectRouteProvider value={{ activeProject, setActiveProject }}>
-          <SidebarProvider
-            style={
-              {
-                "--sidebar-width": "calc(var(--spacing) * 72)",
-                "--header-height": "calc(var(--spacing) * 12)"
-              } as React.CSSProperties
-            }
-          >
-            <AppSidebar variant="inset" session={session} onSignOut={handleSignOut} />
-            <SidebarInset>
-              <SiteHeader />
-              <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-hidden p-6">
-                {children}
-              </div>
-            </SidebarInset>
-          </SidebarProvider>
-        </ProjectRouteProvider>
-      </WorkspaceHealthAlertProvider>
-    </DashboardSetupProvider>
+    <InternalAccessProvider>
+      <DashboardSetupProvider session={session}>
+        <WorkspaceHealthAlertProvider session={session}>
+          <ProjectRouteProvider value={{ activeProject, setActiveProject }}>
+            <SidebarProvider
+              style={
+                {
+                  "--sidebar-width": "calc(var(--spacing) * 72)",
+                  "--header-height": "calc(var(--spacing) * 12)"
+                } as React.CSSProperties
+              }
+            >
+              <AppSidebar variant="inset" session={session} onSignOut={handleSignOut} />
+              <SidebarInset>
+                <SiteHeader actionsRef={setHeaderActions} />
+                <HeaderActionsTarget.Provider value={headerActions}>
+                  <div
+                    data-slot="workspace-content"
+                    className={cn(
+                      "flex min-w-0 flex-1 flex-col gap-4 overflow-hidden [--workspace-inline-gutter:calc(var(--spacing)*3)] px-(--workspace-inline-gutter) py-4 sm:[--workspace-inline-gutter:calc(var(--spacing)*6)] sm:py-6",
+                      isDashboard && "md:gap-6"
+                    )}
+                  >
+                    {children}
+                  </div>
+                </HeaderActionsTarget.Provider>
+              </SidebarInset>
+            </SidebarProvider>
+          </ProjectRouteProvider>
+        </WorkspaceHealthAlertProvider>
+      </DashboardSetupProvider>
+    </InternalAccessProvider>
   );
 }
 
 function DashboardPage(): JSX.Element {
+  const { session } = useSession();
+  const headerActions = useContext(HeaderActionsTarget);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [period, setPeriod] = useState<"week" | "month">("week");
+  const [revision, setRevision] = useState(0);
   const [pageSize, setPageSize] = useState(10);
   const { projects, metrics, refreshMetrics } = useDashboardMetrics();
+  const localDay = getLocalDayWindow().startsAtIso;
+  const { trends, actions } = useDashboardInsights(session, !!projects?.length, revision, localDay);
   const pagination = useCursorPagination(
-    (cursor) => loadDashboardAttentionIncidentPage(getLocalDayWindow(), cursor, pageSize),
-    [pageSize]
+    (cursor) =>
+      loadDashboardAttentionIncidentPage(
+        getLocalDayWindow(),
+        cursor,
+        pageSize,
+        projectId ?? undefined
+      ),
+    [pageSize, projectId, localDay]
   );
   const refresh = useEffectEvent(() => {
+    setRevision((value) => value + 1);
     void refreshMetrics(true);
-    void pagination.refreshPage("background");
+    // A new local day already resets the cursor and fetches its first page.
+    if (localDay === getLocalDayWindow().startsAtIso) void pagination.refreshPage("background");
   });
 
   useEffect(() => {
@@ -391,17 +389,83 @@ function DashboardPage(): JSX.Element {
   }, []);
 
   const attentionToday =
-    pagination.totalCount ?? (pagination.hasError ? metrics?.attentionIncidentsToday : undefined);
+    (projectId === null ? pagination.totalCount : undefined) ??
+    trends?.today ??
+    (pagination.hasError ? metrics?.attentionIncidentsToday : undefined);
+  useEffect(() => {
+    const timer = window.setTimeout(
+      refresh,
+      Math.max(1, getLocalDayWindow().endsAtMs - Date.now() + 1)
+    );
+    return () => window.clearTimeout(timer);
+  }, [localDay]);
+  const canCompareMonth =
+    trends?.month_allowed === true && trends.month !== null && trends.month_days != null;
+  const comparePeriod = canCompareMonth ? period : "week";
+  function showIncidents(id: string | null): void {
+    setProjectId(id);
+    const list = document.getElementById("dashboard-incidents-today");
+    list?.focus({ preventScroll: true });
+    list?.scrollIntoView?.({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "start"
+    });
+  }
   return (
-    <div className="flex flex-col gap-4 md:gap-6">
-      <SectionCards metrics={metrics} attentionToday={attentionToday} />
+    <>
+      {canCompareMonth &&
+        headerActions &&
+        createPortal(
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <label className="sr-only sm:not-sr-only" htmlFor="dashboard-compare-period">
+              Compare with
+            </label>
+            <Select
+              value={comparePeriod}
+              onValueChange={(v) => setPeriod(v === "month" ? "month" : "week")}
+            >
+              <SelectTrigger id="dashboard-compare-period">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="week">7 days ago</SelectItem>
+                  <SelectItem value="month">1 month ago</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>,
+          headerActions
+        )}
+      <SectionCards
+        metrics={metrics}
+        attentionToday={attentionToday}
+        trends={trends}
+        period={comparePeriod}
+        onToday={() => showIncidents(null)}
+      />
+      <DashboardIncidentStrip
+        trends={trends}
+        projects={projects}
+        actions={actions}
+        selected={projectId}
+        select={showIncidents}
+      />
       <DashboardIncidentsToday
         pageSize={pageSize}
         setPageSize={setPageSize}
         pagination={pagination}
+        projectName={
+          projectId
+            ? (projects?.find((p) => p.project_id === projectId)?.name ??
+              trends?.projects.find((p) => p.project_id === projectId)?.name ??
+              "selected project")
+            : undefined
+        }
+        clearFilter={() => showIncidents(null)}
       />
       <RecentProjectsTable projects={projects} />
-    </div>
+    </>
   );
 }
 

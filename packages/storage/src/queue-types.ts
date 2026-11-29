@@ -7,6 +7,7 @@ import type {
   ImmediateClientErrorPathRule
 } from "../../shared-types/src/index.js";
 import type { AlertSeverityLifecycleEvent } from "./alert-lifecycle.js";
+import type { BundleBuildContext } from "./bundle-types.js";
 import type { ProjectJobRequestAuthority } from "./project-job-authorization.js";
 import type { BuildAnalyticsBundleJob } from "./analytics-bundle-jobs.js";
 import type { EvaluateAnalyticsOpportunitiesJob } from "./analytics-opportunity-jobs.js";
@@ -106,6 +107,7 @@ export interface NormalizeEventsJob {
   event_id: string;
   object_key: string;
   capture_preset?: CapturePreset;
+  request_route_evidence?: true;
   immediate_client_error_statuses?: number[];
   immediate_client_error_path_rules?: ImmediateClientErrorPathRule[];
   capture_rule?: CaptureRuleEvaluationResult;
@@ -152,6 +154,8 @@ export interface GroupIncidentJob {
 }
 
 export interface BuildBundleJob extends ProjectJobRequestAuthority {
+  /** Captured at the outage transition so delayed builds and retries keep its severity. */
+  availability_episode_severity?: BundleBuildContext["severity"];
   primary_event_id?: string;
   primary_occurred_at?: string;
   project_id: string;

@@ -38,7 +38,7 @@ import {
 } from "../ui/alert-dialog.js";
 import { Badge } from "../ui/badge.js";
 import { Button } from "../ui/button.js";
-import { TableActionButton } from "./table-action-button.js";
+import { TableActionsHead, TableRowActions } from "./table-row-actions.js";
 import { CollapsibleCard } from "../ui/collapsible-card.js";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty.js";
 import { Skeleton } from "../ui/skeleton.js";
@@ -462,7 +462,7 @@ export function ProjectCaptureRulesCard({
                   <TableHead>Action</TableHead>
                   <TableHead>Matches</TableHead>
                   <TableHead>Last matched</TableHead>
-                  {showPreviewOnly ? null : <TableHead className="text-right">Actions</TableHead>}
+                  {showPreviewOnly ? null : <TableActionsHead />}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -503,29 +503,31 @@ export function ProjectCaptureRulesCard({
                       {rule.last_matched_at === null ? "Never" : formatDate(rule.last_matched_at)}
                     </TableCell>
                     {showPreviewOnly ? null : (
-                      <TableCell className="align-top text-right">
-                        <div className="flex justify-end gap-2">
-                          <TableActionButton
-                            label={rule.enabled ? "Pause" : "Enable"}
-                            icon={rule.enabled ? PauseIcon : PlayIcon}
-                            disabled={isTogglingRuleId === rule.id}
-                            onClick={() => void handleToggleEnabled(rule)}
-                          />
-                          <TableActionButton
-                            label="Edit"
-                            icon={PencilIcon}
-                            onClick={() => {
+                      <TableRowActions
+                        label={`Actions for capture rule ${rule.id}`}
+                        actions={[
+                          {
+                            label: rule.enabled ? "Pause" : "Enable",
+                            icon: rule.enabled ? PauseIcon : PlayIcon,
+                            disabled: isTogglingRuleId === rule.id,
+                            onSelect: () => void handleToggleEnabled(rule)
+                          },
+                          {
+                            label: "Edit",
+                            icon: PencilIcon,
+                            onSelect: () => {
                               setEditingRule(rule);
                               setDraft(buildDraft(rule));
-                            }}
-                          />
-                          <TableActionButton
-                            label="Delete"
-                            icon={Trash2Icon}
-                            onClick={() => setPendingDeleteRule(rule)}
-                          />
-                        </div>
-                      </TableCell>
+                            }
+                          },
+                          {
+                            label: "Delete",
+                            icon: Trash2Icon,
+                            destructive: true,
+                            onSelect: () => setPendingDeleteRule(rule)
+                          }
+                        ]}
+                      />
                     )}
                   </TableRow>
                 ))}
@@ -570,7 +572,8 @@ export function ProjectCaptureRulesCard({
                 >
                   Reset
                 </Button>
-                <PendingButton pending={isSaving}
+                <PendingButton
+                  pending={isSaving}
                   type="submit"
                   disabled={!isEditDirty || isSaving || editValidationError !== null}
                 >

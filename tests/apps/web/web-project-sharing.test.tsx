@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { openRowMenu, selectRowAction } from "./web-table-menu-helpers.js";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -38,6 +39,115 @@ if (
 }
 
 describe("web app — project sharing", () => {
+  const pendingInvite = createProjectInvite();
+  const renewedInvite = createProjectInvite({ expires_at: "2026-11-27T12:00:00.000Z" });
+
+  it.each([
+    { status: 200, body: { invite: renewedInvite }, message: "Invitation resent.", row: "renewed" },
+    {
+      status: 503,
+      body: { invite: renewedInvite, error: "project_invite_delivery_rejected" },
+      message: "The email provider rejected the new invitation. You can resend in one minute.",
+      row: "renewed"
+    },
+    {
+      status: 503,
+      body: { invite: renewedInvite, error: "project_invite_delivery_unconfirmed" },
+      message: "Delivery of the new link could not be confirmed. You can resend in one minute.",
+      row: "renewed"
+    },
+    {
+      status: 429,
+      body: { error: "project_invite_resend_cooldown" },
+      message: "You can resend this invitation in 23 seconds.",
+      row: "pending"
+    },
+    {
+      status: 404,
+      body: { error: "invite_not_found" },
+      message: "This invitation is no longer pending.",
+      row: "removed"
+    },
+    {
+      status: 503,
+      body: { error: "project_invite_delivery_unavailable" },
+      message: "Could not resend the invitation.",
+      row: "pending"
+    }
+  ])(
+    "reflects resend outcome $status/$row with the invitation state",
+    async ({ status, body, message, row }) => {
+      const user = userEvent.setup();
+      const project = createProject({
+        project_id: pendingInvite.project_id,
+        organization_plan: "team",
+        effective_role: "owner"
+      });
+      const resendPath = `/v1/projects/${project.project_id}/invites/${pendingInvite.invite_id}/resend`;
+      const response = jsonResponse(status, body);
+      if (status === 429) response.headers.set("Retry-After", "23");
+      let finishResend!: (value: Response) => void;
+      const resend = new Promise<Response>((resolve) => {
+        finishResend = resolve;
+      });
+      const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/v1/auth/session"))
+          return jsonResponse(200, { session: createSession({ organization_plan: "team" }) });
+        if (url.endsWith("/v1/projects")) return jsonResponse(200, { projects: [project] });
+        if (url.endsWith(`/v1/projects/${project.project_id}/members`))
+          return jsonResponse(200, { members: [createProjectMember()] });
+        if (url.endsWith(`/v1/projects/${project.project_id}/invites`))
+          return jsonResponse(200, { invites: [pendingInvite] });
+        if (url.endsWith(resendPath) && init?.method === "POST") return resend;
+        return jsonResponse(404, { error: "not_found" });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      render(<App initialEntries={[`/projects/${project.project_id}/members`]} />);
+
+      const inviteRow = await screen.findByRole("row", { name: new RegExp(pendingInvite.email) });
+      const emailCell = within(inviteRow).getAllByRole("cell")[0]!;
+      expect(emailCell.querySelector('[data-slot="avatar"]')).toHaveAttribute("data-size", "sm");
+      expect(
+        within(emailCell).getByText(pendingInvite.email.slice(0, 2).toUpperCase())
+      ).toBeVisible();
+      const previousExpiry = within(inviteRow).getAllByRole("cell")[2]?.textContent;
+      await selectRowAction(user, inviteRow, "Resend invitation");
+      const pendingActions = within(await openRowMenu(user, inviteRow));
+      expect(
+        pendingActions.getByRole("menuitem", { name: "Resend invitation" }).querySelector("svg")
+      ).toHaveClass("lucide-send");
+      expect(pendingActions.getByRole("menuitem", { name: "Resend invitation" })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      );
+      expect(pendingActions.getByRole("menuitem", { name: "Cancel invite" })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      );
+      await user.keyboard("{Escape}");
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining(resendPath),
+        expect.objectContaining({ method: "POST", credentials: "include" })
+      );
+      finishResend(response);
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      if (row === "removed") {
+        expect(screen.queryByText(pendingInvite.email)).not.toBeInTheDocument();
+      } else {
+        expect(
+          within(await openRowMenu(user, inviteRow)).getByRole("menuitem", {
+            name: "Resend invitation"
+          })
+        ).not.toHaveAttribute("aria-disabled");
+        const expiry = within(inviteRow).getAllByRole("cell")[2]?.textContent;
+        if (row === "renewed") expect(expiry).not.toBe(previousExpiry);
+        else expect(expiry).toBe(previousExpiry);
+      }
+    }
+  );
+
   it("saves Viewer access through the local preview and retains it when revisiting Members", async () => {
     const api = createDevMockApi();
     vi.stubGlobal(
@@ -54,16 +164,26 @@ describe("web app — project sharing", () => {
     const user = userEvent.setup();
     const path = "/projects/00000000-0000-4000-8000-000000000001/members";
     const view = render(<App initialEntries={[path]} />);
-    const roles = await screen.findByLabelText("role for developer@example.test");
-    await user.click(within(roles).getByRole("radio", { name: /^viewer$/i }));
+    const roleActions = within(await openRowMenu(user, "Actions for developer@example.test"));
+    const viewer = roleActions.getByRole("menuitem", { name: "Set role to Viewer" });
+    expect(viewer.querySelector("svg")).toHaveClass("lucide-eye");
+    expect(
+      roleActions.getByRole("menuitem", { name: "Set role to Admin" }).querySelector("svg")
+    ).toHaveClass("lucide-shield");
+    await user.click(viewer);
     await waitFor(() =>
-      expect(within(roles).getByRole("radio", { name: /^viewer$/i })).toBeChecked()
+      expect(
+        within(screen.getByRole("row", { name: /developer@example.test/i })).getByText("Viewer")
+      ).toBeInTheDocument()
     );
     expect(screen.queryByText("Could not update access.")).not.toBeInTheDocument();
     view.unmount();
     render(<App initialEntries={[path]} />);
-    const savedRoles = await screen.findByLabelText("role for developer@example.test");
-    expect(within(savedRoles).getByRole("radio", { name: /^viewer$/i })).toBeChecked();
+    expect(
+      within(await screen.findByRole("row", { name: /developer@example.test/i })).getByText(
+        "Viewer"
+      )
+    ).toBeInTheDocument();
   });
 
   it("renders shared project icons in project tables and project breadcrumbs", async () => {
@@ -283,17 +403,16 @@ describe("web app — project sharing", () => {
 
     expect(await screen.findByText(/casey@example.com/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /invite collaborator/i }));
+    const toolbar = screen
+      .getByRole("tablist", { name: "Project sections" })
+      .closest('[data-slot="tabs-toolbar"]') as HTMLElement;
+    await user.click(within(toolbar).getByRole("button", { name: /invite collaborator/i }));
     await user.type(screen.getByLabelText(/email address/i), "newbie@example.com");
     await user.click(screen.getByRole("button", { name: /send invite/i }));
 
     expect(await screen.findByText(/newbie@example.com/i)).toBeInTheDocument();
 
-    await user.click(
-      within(screen.getByLabelText(/role for casey@example.com/i)).getByRole("radio", {
-        name: /^admin$/i
-      })
-    );
+    await selectRowAction(user, "Actions for casey@example.com", "Set role to Admin");
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some(
@@ -306,11 +425,7 @@ describe("web app — project sharing", () => {
 
     const pendingInviteRow = screen.getByText(/^pending@example\.com$/i).closest("tr");
     expect(pendingInviteRow).not.toBeNull();
-    await user.click(
-      within(pendingInviteRow as HTMLTableRowElement).getByRole("button", {
-        name: /^cancel invite$/i
-      })
-    );
+    await selectRowAction(user, pendingInviteRow as HTMLTableRowElement, "Cancel invite");
     await user.click(await screen.findByRole("button", { name: /cancel invite/i }));
 
     await waitFor(() => {
@@ -325,9 +440,7 @@ describe("web app — project sharing", () => {
 
     const memberRow = screen.getByText(/^casey@example\.com$/i).closest("tr");
     expect(memberRow).not.toBeNull();
-    await user.click(
-      within(memberRow as HTMLTableRowElement).getByRole("button", { name: /remove/i })
-    );
+    await selectRowAction(user, memberRow as HTMLTableRowElement, "Remove access");
     await user.click(await screen.findByRole("button", { name: /remove access/i }));
 
     await waitFor(() => {
@@ -485,9 +598,7 @@ describe("web app — project sharing", () => {
         .find((element) => element.closest("tr"))
         ?.closest("tr") ?? null;
     expect(memberRow).not.toBeNull();
-    await user.click(
-      within(memberRow as HTMLTableRowElement).getByRole("button", { name: /leave project/i })
-    );
+    await selectRowAction(user, memberRow as HTMLTableRowElement, "Leave project");
     await user.click(await screen.findByRole("button", { name: /^leave project$/i }));
 
     await waitFor(() => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.9.2] - 2026-11-29
+
+- Offer scoped notification coverage review after capture or monitoring setup, with separate destination consent and provider verification.
+- Adopt the published MCP 1.31.0 tools.
+
 ## [1.9.1] - 2026-11-25
 
 - Adopt MCP 1.30.0 and add guidance for diagnosing browser resource failures and selecting scoped capture rules.

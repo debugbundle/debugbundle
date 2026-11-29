@@ -20,6 +20,7 @@ export interface StatusRollup {
   successful_checks: number;
   failed_checks: number;
   degraded_checks: number;
+  maintenance_checks?: number;
   downtime_seconds: number;
   incident_ids: string[];
 }
@@ -34,6 +35,7 @@ export interface HealthStatusDay {
   successful_checks: number;
   failed_checks: number;
   degraded_checks: number;
+  maintenance_checks?: number | undefined;
   downtime_seconds: number;
   incident_ids: string[];
 }
@@ -151,11 +153,14 @@ export function formatStatusDayLabel(
   }).format(new Date(`${day.day}T00:00:00.000Z`));
 
   if (day.total_checks === 0) {
+    if (day.maintenance_checks)
+      return `${formattedDay}: no verified checks, ${day.maintenance_checks} during maintenance`;
     return `${formattedDay}: ${formatHealthStatusLabel(day.state).toLowerCase()}, no checks recorded`;
   }
 
   const downtimeLabel = scope === "project" ? "total check downtime" : "downtime";
-  return `${formattedDay}: ${formatHealthDayStatusLabel(day).toLowerCase()}, ${day.failed_checks} failed of ${day.total_checks} checks, ${formatDowntime(day.downtime_seconds)} ${downtimeLabel}`;
+  const maintenance = day.maintenance_checks ? `, ${day.maintenance_checks} excluded during maintenance` : "";
+  return `${formattedDay}: ${formatHealthDayStatusLabel(day).toLowerCase()}, ${day.failed_checks} failed of ${day.total_checks} checks, ${formatDowntime(day.downtime_seconds)} ${downtimeLabel}${maintenance}`;
 }
 
 export function formatDowntime(seconds: number): string {
@@ -199,6 +204,7 @@ export function buildCheckDays(
       successful_checks: rollup.successful_checks,
       failed_checks: rollup.failed_checks,
       degraded_checks: rollup.degraded_checks,
+      ...(rollup.maintenance_checks ? { maintenance_checks: rollup.maintenance_checks } : {}),
       downtime_seconds: rollup.downtime_seconds,
       incident_ids: rollup.incident_ids
     };
@@ -212,6 +218,7 @@ export function mergeProjectDays(
   return dayRange.map((day, index) => {
     const checkDays = checks.map((summary) => summary.days[index] ?? emptyStatusDay(day));
     const incidentIds = new Set<string>();
+    const maintenanceChecks = sum(checkDays, (checkDay) => checkDay.maintenance_checks ?? 0);
 
     for (const checkDay of checkDays) {
       for (const incidentId of checkDay.incident_ids) {
@@ -227,6 +234,7 @@ export function mergeProjectDays(
       successful_checks: sum(checkDays, (checkDay) => checkDay.successful_checks),
       failed_checks: sum(checkDays, (checkDay) => checkDay.failed_checks),
       degraded_checks: sum(checkDays, (checkDay) => checkDay.degraded_checks),
+      ...(maintenanceChecks > 0 ? { maintenance_checks: maintenanceChecks } : {}),
       downtime_seconds: sum(checkDays, (checkDay) => checkDay.downtime_seconds),
       incident_ids: Array.from(incidentIds)
     };

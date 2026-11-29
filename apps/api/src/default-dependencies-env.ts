@@ -1,3 +1,4 @@
+import { fenceObjectNamespaceWrites } from "../../../packages/storage/src/object-namespace-writer.js";
 import { Pool } from "pg";
 import { configureSmartReports } from "../../../packages/smart-reports/src/report-runtime-config.js";
 
@@ -25,6 +26,7 @@ import {
   createGithubOAuthConfigFromEnv,
   readAdminAnalyticsEmailsFromEnv,
   readBillingAdminEmailsFromEnv,
+  readCsvEnv,
   readNonEmptyEnv,
   resolveEmailAssetBaseUrl
 } from "./default-dependency-helpers.js";
@@ -100,14 +102,14 @@ export function createApiDependenciesFromEnv(
     }
   });
 
-  const objectStore = createS3ObjectStoreClient({
+  const objectStore = fenceObjectNamespaceWrites(db, createS3ObjectStoreClient({
     endpoint: env["S3_ENDPOINT"] ?? "http://localhost:4566",
     region: env["S3_REGION"] ?? "us-east-1",
     bucket: env["S3_BUCKET"] ?? "debugbundle-raw-events",
     accessKeyId: env["AWS_ACCESS_KEY_ID"] ?? "test",
     secretAccessKey: env["AWS_SECRET_ACCESS_KEY"] ?? "test",
     forcePathStyle: true
-  });
+  }));
   const authEmails =
     env["SES_FROM_EMAIL"] !== undefined
       ? createSesEmailTransport({
@@ -167,6 +169,16 @@ export function createApiDependenciesFromEnv(
     smartReportConfig: configureSmartReports(env),
     smartImprovementReviewsEnabled: env["SMART_IMPROVEMENTS_ENABLED"] === "true",
     projectMergesEnabled: env["PROJECT_MERGES_ENABLED"] === "true",
+    objectNamespaceCleanupEnabled: env["OBJECT_NAMESPACE_CLEANUP_ENABLED"] === "true",
+    availabilitySeverityWritesEnabled: env["AVAILABILITY_SEVERITY_WRITES_ENABLED"] === "true",
+    atomicMonthlyProbeAdmission: env["PROBE_MONTHLY_ATOMIC_ADMISSION_ENABLED"] === "true",
+    atomicMonthlyWebhookAdmission: env["WEBHOOK_MONTHLY_ATOMIC_ADMISSION_ENABLED"] === "true",
+    atomicMonthlyRawIngestionAdmission: env["RAW_INGESTION_MONTHLY_ATOMIC_ADMISSION_ENABLED"] === "true",
+    atomicAnalyticsMonthlyAdmission: env["ANALYTICS_MONTHLY_ATOMIC_ADMISSION_ENABLED"] === "true",
+    ...(env["AVAILABILITY_MAINTENANCE_ENABLED"] === "true"
+      ? { availabilityMaintenanceOperatorEmails: readCsvEnv(env, "AVAILABILITY_MAINTENANCE_OPERATOR_EMAILS") }
+      : {}),
+    alertEnvironmentWritesEnabled: env["ALERT_ENVIRONMENT_WRITES_ENABLED"] === "true",
     captureRuleV2WritesEnabled: (env["CAPTURE_RULE_V2_WRITES_ENABLED"] ?? "true") === "true",
     db,
     queue,

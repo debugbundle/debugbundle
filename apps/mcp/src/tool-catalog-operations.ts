@@ -1,3 +1,5 @@
+import { AlertCoverageQuerySchema } from "../../../packages/shared-types/src/alert-coverage.js";
+import { AlertEnvironmentsSchema } from "../../../packages/shared-types/src/alert-environments.js";
 import { z } from "zod";
 import { WebhookEventTypeSchema } from "../../../packages/webhook-client/src/index.js";
 
@@ -200,10 +202,21 @@ export const MCP_TOOL_CATALOG_OPERATIONS = [
       bearerToken: z.string(),
       projectId: z.string(),
       limit: z.number().optional(),
+      includeEnvironments: z.boolean().optional().describe("Include independent alert environment filters."),
       includeScope: z
         .boolean()
         .optional()
         .describe("Include saved origin/service scope and the selected service/environment filter.")
+    })
+  },
+  {
+    name: "get_alert_coverage",
+    group: "alerts",
+    description: "Preview configured notification coverage for new and recurring incidents. This read sends nothing.",
+    inputSchema: AlertCoverageQuerySchema.omit({ availability: true }).extend({
+      bearerToken: z.string(),
+      projectId: z.string().guid(),
+      availability: z.boolean().optional()
     })
   },
   {
@@ -240,6 +253,7 @@ export const MCP_TOOL_CATALOG_OPERATIONS = [
       bearerToken: z.string(),
       projectId: z.string(),
       serviceId: z.string().optional(),
+      environments: AlertEnvironmentsSchema.optional(),
       channel: z.string(),
       conditionType: z.string(),
       severityMin: z.string().optional(),
@@ -259,6 +273,7 @@ export const MCP_TOOL_CATALOG_OPERATIONS = [
       projectId: z.string(),
       alertId: z.string(),
       serviceId: z.string().nullable().optional(),
+      environments: AlertEnvironmentsSchema.optional(),
       channel: z.string().optional(),
       conditionType: z.string().optional(),
       severityMin: z.string().nullable().optional(),

@@ -42,11 +42,7 @@ export function parseDebugbundleNdjson(content: string, input: LogParserInput): 
           statusCode: 500
         },
         index,
-        {
-          filePath: input.filePath,
-          format: CANONICAL_LOG_FORMAT,
-          profile: input.profile
-        }
+        { ...input, format: CANONICAL_LOG_FORMAT }
       );
     });
 }

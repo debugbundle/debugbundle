@@ -1,3 +1,37 @@
+import { INCIDENT_TRENDS_MIGRATION, incidentTrendsSchemaAvailable } from "./incident-trends-schema.js";
+import { PROJECT_INVITE_RESEND_MIGRATION, projectInviteResendSchemaAvailable } from "./project-invite-resend-schema.js";
+import { REQUEST_ROUTE_EVIDENCE_MIGRATION, requestRouteEvidenceSchemaAvailable } from "./request-route-evidence-schema.js";
+import { OBJECT_DELETION_MIGRATION, objectDeletionSchemaAvailable } from "./object-deletion-schema.js";
+import {
+  PROBE_ACTIVATION_USAGE_MIGRATION,
+  probeActivationUsageSchemaAvailable
+} from "./probe-activation-usage-schema.js";
+import {
+  WEBHOOK_DELIVERY_USAGE_MIGRATION,
+  webhookDeliveryUsageSchemaAvailable
+} from "./webhook-delivery-usage-schema.js";
+import {
+  BUNDLE_REQUEST_USAGE_MIGRATION,
+  bundleRequestUsageSchemaAvailable
+} from "./bundle-request-usage-schema.js";
+import {
+  ALERT_DELIVERY_USAGE_MIGRATION,
+  alertDeliveryUsageSchemaAvailable
+} from "./alert-delivery-usage-schema.js";
+import {
+  RAW_INGESTION_ADMISSION_MIGRATION,
+  rawIngestionAdmissionSchemaAvailable
+} from "./raw-ingestion-admission-schema.js";
+import {
+  ANALYTICS_INGESTION_ADMISSION_MIGRATION,
+  analyticsIngestionAdmissionSchemaAvailable
+} from "./analytics-ingestion-admission-schema.js";
+import {
+  AVAILABILITY_MAINTENANCE_MIGRATION,
+  availabilityMaintenanceSchemaAvailable
+} from "./availability-maintenance-schema.js";
+import { AVAILABILITY_SEVERITY_MIGRATION, availabilitySeveritySchemaAvailable } from "./availability-severity-schema.js";
+import { ALERT_ENVIRONMENT_MIGRATION, alertEnvironmentSchemaAvailable } from "./alert-environment-schema.js";
 import { OFFER_PUBLICATION_MIGRATION } from "./offer-publication-migration.js";
 import {
   OFFER_PROGRAMME_MIGRATION,
@@ -181,7 +215,20 @@ export const STORAGE_SCHEMA_MIGRATIONS: readonly StorageSchemaMigration[] = [
   CREATOR_EMAIL_MIGRATION,
   OFFER_PUBLICATION_MIGRATION,
   REFERRAL_VISIT_MIGRATION,
-  CAPTURE_RULE_THRESHOLD_MIGRATION
+  CAPTURE_RULE_THRESHOLD_MIGRATION,
+  ALERT_ENVIRONMENT_MIGRATION,
+  AVAILABILITY_SEVERITY_MIGRATION,
+  OBJECT_DELETION_MIGRATION,
+  PROBE_ACTIVATION_USAGE_MIGRATION,
+  WEBHOOK_DELIVERY_USAGE_MIGRATION,
+  BUNDLE_REQUEST_USAGE_MIGRATION,
+  ALERT_DELIVERY_USAGE_MIGRATION,
+  RAW_INGESTION_ADMISSION_MIGRATION,
+  ANALYTICS_INGESTION_ADMISSION_MIGRATION,
+  AVAILABILITY_MAINTENANCE_MIGRATION,
+  PROJECT_INVITE_RESEND_MIGRATION,
+  REQUEST_ROUTE_EVIDENCE_MIGRATION,
+  INCIDENT_TRENDS_MIGRATION
 ].sort((left, right) => left.id.localeCompare(right.id));
 
 function validateStorageSchemaMigrations(migrations: readonly StorageSchemaMigration[]): void {
@@ -273,10 +320,36 @@ async function reconcileMigrationLedgerInTransaction(
   const creatorEmailReady = await creatorEmailSchemaAvailable(db);
   const referralVisitReady = await referralVisitSchemaAvailable(db);
   const captureRuleThresholdReady = await captureRuleThresholdSchemaAvailable(db);
+  const alertEnvironmentReady = await alertEnvironmentSchemaAvailable(db);
+  const availabilitySeverityReady = await availabilitySeveritySchemaAvailable(db);
+  const objectDeletionReady = await objectDeletionSchemaAvailable(db);
+  const probeActivationUsageReady = await probeActivationUsageSchemaAvailable(db);
+  const webhookDeliveryUsageReady = await webhookDeliveryUsageSchemaAvailable(db);
+  const bundleRequestUsageReady = await bundleRequestUsageSchemaAvailable(db);
+  const alertDeliveryUsageReady = await alertDeliveryUsageSchemaAvailable(db);
+  const rawIngestionAdmissionReady = await rawIngestionAdmissionSchemaAvailable(db);
+  const analyticsIngestionAdmissionReady = await analyticsIngestionAdmissionSchemaAvailable(db);
+  const availabilityMaintenanceReady = await availabilityMaintenanceSchemaAvailable(db);
+  const projectInviteResendReady = await projectInviteResendSchemaAvailable(db);
+  const trendsReady = await incidentTrendsSchemaAvailable(db);
+  const requestRouteEvidenceReady = await requestRouteEvidenceSchemaAvailable(db);
   const verifiedBaseline = STORAGE_SCHEMA_MIGRATIONS.filter(
     (migration) =>
       // Publication reconciliation is data-only; schema shape cannot prove it ran.
       migration.id !== OFFER_PUBLICATION_MIGRATION.id &&
+      (migration.id !== PROBE_ACTIVATION_USAGE_MIGRATION.id || probeActivationUsageReady) &&
+      (migration.id !== WEBHOOK_DELIVERY_USAGE_MIGRATION.id || webhookDeliveryUsageReady) &&
+      (migration.id !== BUNDLE_REQUEST_USAGE_MIGRATION.id || bundleRequestUsageReady) &&
+      (migration.id !== ALERT_DELIVERY_USAGE_MIGRATION.id || alertDeliveryUsageReady) &&
+      (migration.id !== RAW_INGESTION_ADMISSION_MIGRATION.id || rawIngestionAdmissionReady) &&
+      (migration.id !== ANALYTICS_INGESTION_ADMISSION_MIGRATION.id || analyticsIngestionAdmissionReady) &&
+      (migration.id !== AVAILABILITY_MAINTENANCE_MIGRATION.id || availabilityMaintenanceReady) &&
+      (migration.id !== PROJECT_INVITE_RESEND_MIGRATION.id || projectInviteResendReady) &&
+      (migration.id !== INCIDENT_TRENDS_MIGRATION.id || trendsReady) &&
+      (migration.id !== REQUEST_ROUTE_EVIDENCE_MIGRATION.id || requestRouteEvidenceReady) &&
+      (migration.id !== OBJECT_DELETION_MIGRATION.id || objectDeletionReady) &&
+      (migration.id !== AVAILABILITY_SEVERITY_MIGRATION.id || availabilitySeverityReady) &&
+      (migration.id !== ALERT_ENVIRONMENT_MIGRATION.id || alertEnvironmentReady) &&
       (migration.id !== CAPTURE_RULE_THRESHOLD_MIGRATION.id || captureRuleThresholdReady) &&
       (migration.id !== REFERRAL_VISIT_MIGRATION.id || referralVisitReady) &&
       (migration.id !== CREATOR_EMAIL_MIGRATION.id || creatorEmailReady) &&
@@ -490,6 +563,28 @@ export async function assertStorageSchemaMigrationsApplied(db: Queryable): Promi
   if (!(await creatorEmailSchemaAvailable(db))) throw new Error("creator_email_schema_incomplete");
   if (!(await referralVisitSchemaAvailable(db)))
     throw new Error("referral_visit_schema_incomplete");
+  if (!(await probeActivationUsageSchemaAvailable(db)))
+    throw new Error("probe_activation_usage_schema_incomplete");
+  if (!(await webhookDeliveryUsageSchemaAvailable(db)))
+    throw new Error("webhook_delivery_usage_schema_incomplete");
+  if (!(await bundleRequestUsageSchemaAvailable(db)))
+    throw new Error("bundle_request_usage_schema_incomplete");
+  if (!(await alertDeliveryUsageSchemaAvailable(db)))
+    throw new Error("alert_delivery_usage_schema_incomplete");
+  if (!(await rawIngestionAdmissionSchemaAvailable(db)))
+    throw new Error("raw_ingestion_admission_schema_incomplete");
+  if (!(await analyticsIngestionAdmissionSchemaAvailable(db)))
+    throw new Error("analytics_ingestion_admission_schema_incomplete");
+  if (!(await availabilityMaintenanceSchemaAvailable(db)))
+    throw new Error("availability_maintenance_schema_incomplete");
+  if (!(await projectInviteResendSchemaAvailable(db)))
+    throw new Error("project_invite_resend_schema_incomplete");
+  if (!(await incidentTrendsSchemaAvailable(db))) throw new Error("incident_trends_schema_incomplete");
+  if (!(await requestRouteEvidenceSchemaAvailable(db)))
+    throw new Error("request_route_evidence_schema_incomplete");
+  if (!(await objectDeletionSchemaAvailable(db))) throw new Error("object_deletion_schema_incomplete");
+  if (!(await availabilitySeveritySchemaAvailable(db))) throw new Error("availability_severity_schema_incomplete");
+  if (!(await alertEnvironmentSchemaAvailable(db))) throw new Error("alert_environment_schema_incomplete");
   if (!(await captureRuleThresholdSchemaAvailable(db)))
     throw new Error("capture_rule_threshold_schema_incomplete");
   if (!(await referralSchemaAvailable(db))) throw new Error("referral_schema_incomplete");

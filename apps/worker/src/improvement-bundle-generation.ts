@@ -1,3 +1,7 @@
+import {
+  BundleRequestAllowanceError,
+  type BundleRequestAllowance
+} from "../../../packages/storage/src/bundle-request-admission.js";
 import { gzipSync } from "node:zlib";
 import { isProjectJobRequestAuthorized } from "./project-job-authorization.js";
 import type { ProjectJobRequestAuthority } from "../../../packages/storage/src/project-job-authorization.js";
@@ -37,70 +41,63 @@ export async function generateRecordedHostedImprovementBundle(input: {
     return;
   }
 
-  const alreadyRecorded =
-    await input.dependencies.improvementOpportunityStore.hasImprovementBundleGenerationForSourceEvent(
-      {
-        opportunity_id: input.recorded.opportunity_id,
-        event_id: input.event_id
-      }
-    );
+  const enforceMonthlyAllowance = input.dependencies.atomicMonthlyBundleAdmission === true;
+  const alreadyRecorded = !enforceMonthlyAllowance &&
+    await input.dependencies.improvementOpportunityStore.hasImprovementBundleGenerationForSourceEvent({
+      opportunity_id: input.recorded.opportunity_id,
+      event_id: input.event_id
+    });
 
-  let bundleRequestBillingSummary: Awaited<
-    ReturnType<
-      NonNullable<
-        ImprovementBundleWorkerDependencies["billingStore"]
-      >["getBillingSummaryForProject"]
-    >
-  > | null = null;
-  if (!alreadyRecorded && input.dependencies.billingStore !== undefined) {
-    bundleRequestBillingSummary = await input.dependencies.billingStore.getBillingSummaryForProject(
-      {
+  async function markAllowanceReached(allowance: BundleRequestAllowance): Promise<void> {
+    if (input.dependencies.operationalEmailDeliveryStore !== undefined) {
+      await queueAllowanceLimitReachedNotification({
+        store: input.dependencies.operationalEmailDeliveryStore,
         project_id: input.project_id,
-        now: new Date().toISOString()
-      }
-    );
-    const allowance = bundleRequestBillingSummary?.allowances.monthly_bundle_requests;
-    if (
-      bundleRequestBillingSummary !== null &&
-      allowance !== undefined &&
-      allowance.used >= allowance.limit
-    ) {
-      if (input.dependencies.operationalEmailDeliveryStore !== undefined) {
-        await queueAllowanceLimitReachedNotification({
-          store: input.dependencies.operationalEmailDeliveryStore,
-          project_id: input.project_id,
-          meter: "monthly_bundle_requests",
-          used: allowance.used,
-          limit: allowance.limit,
-          usage_window_starts_at: bundleRequestBillingSummary.usage_window.starts_at,
-          usage_window_ends_at: bundleRequestBillingSummary.usage_window.ends_at
-        });
-      }
-      await input.dependencies.improvementOpportunityStore.markImprovementBundleGenerationFailure({
-        opportunity_id: input.recorded.opportunity_id,
-        reason: "monthly_quota_exceeded"
+        meter: "monthly_bundle_requests",
+        used: allowance.used,
+        limit: allowance.limit,
+        usage_window_starts_at: allowance.starts_at,
+        usage_window_ends_at: allowance.ends_at
       });
-      await recordProjectMetricDeltas(input.dependencies, {
-        projectId: input.project_id,
-        occurredAt: input.occurred_at,
-        source: "worker.improvement_bundle",
-        dedupeKey: `improvement_bundle_generation_failed:${input.recorded.opportunity_id}:${input.event_id}`,
-        deltas: {
-          improvement_bundle_generations_failed: 1
-        }
-      });
-      return;
+    }
+    await input.dependencies.improvementOpportunityStore?.markImprovementBundleGenerationFailure({
+      opportunity_id: input.recorded.opportunity_id,
+      reason: "monthly_quota_exceeded"
+    });
+    await recordProjectMetricDeltas(input.dependencies, {
+      projectId: input.project_id,
+      occurredAt: input.occurred_at,
+      source: "worker.improvement_bundle",
+      dedupeKey: `improvement_bundle_generation_failed:${input.recorded.opportunity_id}:${input.event_id}`,
+      deltas: { improvement_bundle_generations_failed: 1 }
+    });
+  }
+
+  let allowance: BundleRequestAllowance | undefined;
+  if (!enforceMonthlyAllowance && !alreadyRecorded && input.dependencies.billingStore !== undefined) {
+    const summary = await input.dependencies.billingStore.getBillingSummaryForProject({
+      project_id: input.project_id,
+      now: new Date().toISOString()
+    });
+    const meter = summary?.allowances.monthly_bundle_requests;
+    if (summary != null && meter !== undefined) {
+      allowance = { ...summary.usage_window, ...meter };
+      if (allowance.used >= allowance.limit) {
+        await markAllowanceReached(allowance);
+        return;
+      }
     }
   }
 
   try {
-    const reserved =
-      await input.dependencies.improvementOpportunityStore.reserveImprovementBundleGeneration({
-        opportunity_id: input.recorded.opportunity_id,
-        event_id: input.event_id,
-        occurred_at: input.occurred_at,
-        trigger: "occurrence_threshold"
-      });
+    const reserved = await input.dependencies.improvementOpportunityStore.reserveImprovementBundleGeneration({
+      opportunity_id: input.recorded.opportunity_id,
+      event_id: input.event_id,
+      occurred_at: input.occurred_at,
+      trigger: "occurrence_threshold",
+      ...(enforceMonthlyAllowance ? { enforce_monthly_allowance: true } : {})
+    });
+    allowance = reserved.monthly_allowance ?? allowance;
     const context =
       await input.dependencies.improvementOpportunityStore.getImprovementBundleBuildContext({
         project_id: input.project_id,
@@ -171,12 +168,7 @@ export async function generateRecordedHostedImprovementBundle(input: {
       }
     });
 
-    if (
-      !alreadyRecorded &&
-      bundleRequestBillingSummary !== null &&
-      input.dependencies.operationalEmailDeliveryStore !== undefined
-    ) {
-      const allowance = bundleRequestBillingSummary.allowances.monthly_bundle_requests;
+    if (allowance !== undefined && input.dependencies.operationalEmailDeliveryStore !== undefined) {
       await queueAllowanceThresholdNotifications({
         store: input.dependencies.operationalEmailDeliveryStore,
         project_id: context.project_id,
@@ -184,8 +176,8 @@ export async function generateRecordedHostedImprovementBundle(input: {
         previous_used: allowance.used,
         next_used: allowance.used + 1,
         limit: allowance.limit,
-        usage_window_starts_at: bundleRequestBillingSummary.usage_window.starts_at,
-        usage_window_ends_at: bundleRequestBillingSummary.usage_window.ends_at
+        usage_window_starts_at: allowance.starts_at,
+        usage_window_ends_at: allowance.ends_at
       });
     }
 
@@ -261,6 +253,7 @@ export async function generateRecordedHostedImprovementBundle(input: {
     await publishImprovementBundleCreated({
       project_id: context.project_id,
       opportunity_id: context.opportunity_id,
+      operation_source_id: reserved.source_event_id,
       occurred_at: input.occurred_at,
       service_name: context.service_name,
       environment: context.environment,
@@ -306,6 +299,10 @@ export async function generateRecordedHostedImprovementBundle(input: {
       bundle_version: reserved.generation_number
     });
   } catch (error) {
+    if (error instanceof BundleRequestAllowanceError) {
+      await markAllowanceReached(error.allowance);
+      return;
+    }
     await input.dependencies.improvementOpportunityStore.markImprovementBundleGenerationFailure({
       opportunity_id: input.recorded.opportunity_id,
       reason: "build_error"

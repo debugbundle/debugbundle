@@ -634,5 +634,12 @@ export function createManagementMocks(data: ReturnType<typeof createDevMockFixtu
     }
     return undefined;
   }
-  return { handle, isSignedIn: () => signedIn };
+  return {
+    handle,
+    isSignedIn: () => signedIn,
+    hasSlackDestination: (projectId: string, id: string) =>
+      scoped(destinations, projectId).some(
+        (row) => row["slack_destination_id"] === id && row["is_active"] === true
+      )
+  };
 }

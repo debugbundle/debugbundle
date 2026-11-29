@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -37,6 +37,7 @@ function installFetchMock(input: {
   accessMode: "manage" | "preview";
   analyticsAvailable: boolean;
   onPatch?: (init: RequestInit) => void;
+  settingsReady?: Promise<void>;
 }): void {
   vi.stubGlobal(
     "fetch",
@@ -62,7 +63,7 @@ function installFetchMock(input: {
       }
 
       if (url.endsWith("/v1/projects/proj_123/analytics-settings") && init?.method === undefined) {
-        return jsonResponse(200, {
+        const response = jsonResponse(200, {
           access_mode: input.accessMode,
           analytics_available: input.analyticsAvailable,
           settings: {
@@ -72,6 +73,7 @@ function installFetchMock(input: {
             max_custom_dimensions: input.plan === "free" ? 1 : input.plan === "solo" ? 3 : 8
           }
         });
+        return input.settingsReady ? input.settingsReady.then(() => response) : response;
       }
 
       if (url.endsWith("/v1/projects/proj_123/analytics-settings") && init?.method === "PATCH") {
@@ -98,14 +100,39 @@ async function openAnalyticsSettings(): Promise<void> {
 }
 
 describe("web app - project analytics settings", () => {
-  it("opens analytics settings directly from the setup guide link", async () => {
-    installFetchMock({ plan: "free", accessMode: "manage", analyticsAvailable: true });
-    render(<App initialEntries={["/projects/proj_123/settings#analytics-settings"]} />);
-    expect(await screen.findByRole("switch", { name: /capture semantic actions/i })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Product analytics" })).toHaveAttribute(
-      "aria-expanded",
-      "true"
-    );
+  it("expands analytics settings from the setup guide and scrolls after the form loads", async () => {
+    let resolveSettings!: () => void;
+    const settingsReady = new Promise<void>((resolve) => {
+      resolveSettings = resolve;
+    });
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    installFetchMock({
+      plan: "free",
+      accessMode: "manage",
+      analyticsAvailable: true,
+      settingsReady
+    });
+
+    try {
+      render(<App initialEntries={["/projects/proj_123/settings#analytics-settings"]} />);
+      const trigger = await screen.findByRole("button", { name: "Product analytics" });
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByLabelText("Loading product analytics settings")).toBeVisible();
+      await act(
+        () => new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+      );
+      expect(scrollTo).not.toHaveBeenCalled();
+
+      resolveSettings();
+      expect(
+        await screen.findByRole("switch", { name: /capture semantic actions/i })
+      ).toBeVisible();
+      await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+      expect(trigger).toHaveFocus();
+    } finally {
+      resolveSettings();
+      scrollTo.mockRestore();
+    }
   });
   it("lets Team owners update capture and controlled custom-dimension settings", async () => {
     const user = userEvent.setup();

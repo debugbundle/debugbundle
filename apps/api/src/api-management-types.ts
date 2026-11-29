@@ -1,3 +1,4 @@
+import type { ResendProjectInviteInput, ResendProjectInviteResult } from "../../../packages/storage/src/project-invite-resend.js";
 import type { MemberTokenPolicy } from "../../../packages/shared-types/src/index.js";
 import type { PaidTierName, BillingInterval } from "../../../packages/shared-types/src/index.js";
 import type { StripeOfferUpgradePreviewResult } from "../../../packages/billing/src/stripe-offer-upgrade.js";
@@ -402,6 +403,7 @@ export interface ApiManagementDependencies {
           invite_id: string;
           include_organization_grants?: boolean;
         }): Promise<ProjectInviteRecord | null>;
+        resendInviteForProject?(input: ResendProjectInviteInput): Promise<ResendProjectInviteResult>;
         updateProjectMemberRole?(input: {
           project_id: string;
           actor_user_id: string;

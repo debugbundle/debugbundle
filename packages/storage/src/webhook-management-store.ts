@@ -1,6 +1,7 @@
 import { runInTransaction } from "./transaction.js";
 import { randomUUID } from "node:crypto";
 import { ruleActorAllowedSql } from "./project-rule-access.js";
+import { reserveWebhookDelivery } from "./webhook-delivery-admission.js";
 import type {
   CreateWebhookTestDeliveryResult,
   DeleteWebhookResult,
@@ -36,7 +37,8 @@ function mapWebhookRow(row: {
 }
 
 export function createWebhookManagementStore(
-  db: Queryable
+  db: Queryable,
+  enforceMonthlyAllowance = false
 ): Pick<
   WebhookDeliveryStore,
   | "listWebhooksForOrganization"
@@ -289,6 +291,11 @@ export function createWebhookManagementStore(
       input
     ): Promise<CreateWebhookTestDeliveryResult | null> {
       return runInTransaction(db, async (tx) => {
+        if (enforceMonthlyAllowance) {
+          await tx.query("SELECT id FROM organizations WHERE id=$1 FOR NO KEY UPDATE", [
+            input.organization_id
+          ]);
+        }
         await tx.query(
           `SELECT debugbundle_begin_project_rule_write(COALESCE($3::uuid,(SELECT debugbundle_canonical_project(aw.project_id) FROM agent_webhooks aw JOIN projects p ON p.id=debugbundle_canonical_project(aw.project_id) WHERE aw.id=$1 AND p.organization_id=$2)))`,
           [input.webhook_id, input.organization_id, input.project_id ?? null]
@@ -329,7 +336,15 @@ export function createWebhookManagementStore(
 
         const deliveryId = randomUUID();
         const payloadIncidentId = randomUUID();
-        const occurredAt = new Date().toISOString();
+        const reservation = enforceMonthlyAllowance
+          ? await reserveWebhookDelivery(tx, {
+              organizationId: input.organization_id,
+              deliveryId
+            })
+          : undefined;
+        const occurredAt = reservation?.admittedAt === undefined
+          ? new Date().toISOString()
+          : new Date(reservation.admittedAt).toISOString();
         const payload = {
           delivery_id: deliveryId,
           event: input.event_type,
@@ -373,10 +388,10 @@ export function createWebhookManagementStore(
             'retrying',
             0,
             $8::timestamptz,
-            now() + interval '30 seconds',
+            clock_timestamp() + interval '30 seconds',
             $9::jsonb,
-            now(),
-            now()
+            COALESCE($10::timestamptz,now()),
+            COALESCE($10::timestamptz,now())
           )
         `,
           [
@@ -388,13 +403,15 @@ export function createWebhookManagementStore(
             webhook.target_url,
             webhook.signing_secret,
             occurredAt,
-            JSON.stringify(payload)
+            JSON.stringify(payload),
+            reservation?.admittedAt ?? null
           ]
         );
 
         return {
           delivery_id: deliveryId,
-          event_type: input.event_type
+          event_type: input.event_type,
+          ...(reservation === undefined ? {} : { monthly_allowance: reservation.allowance })
         };
       });
     },

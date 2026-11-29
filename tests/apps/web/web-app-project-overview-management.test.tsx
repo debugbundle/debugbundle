@@ -49,6 +49,10 @@ describe("project overview management", () => {
         });
       }
 
+      if (url.includes("/v1/projects/proj_123/availability-checks?")) {
+        return jsonResponse(200, { checks: [] });
+      }
+
       if (url.includes("/v1/incidents") && url.includes("project_id=proj_123")) {
         return jsonResponse(200, { incidents: [], next_cursor: null });
       }
@@ -146,7 +150,7 @@ describe("project overview management", () => {
         });
       }
 
-      if (url.endsWith("/v1/projects/proj_123/availability-checks?limit=100")) {
+      if (url.includes("/v1/projects/proj_123/availability-checks?limit=100")) {
         return jsonResponse(200, {
           checks: [
             {
@@ -193,7 +197,7 @@ describe("project overview management", () => {
       }
 
       if (
-        url.endsWith("/v1/projects/proj_123/availability-checks/chk_123/daily-rollups?limit=30")
+        url.includes("/v1/projects/proj_123/availability-checks/chk_123/daily-rollups?limit=30")
       ) {
         return jsonResponse(200, {
           rollups: [createHealthRollup()]
@@ -294,6 +298,8 @@ describe("project overview management", () => {
     expect(await screen.findByText(/^2 rules$/i)).toBeInTheDocument();
     expect(screen.getByText(/^2 endpoints$/i)).toBeInTheDocument();
     expect(screen.getByText(/^1 active$/i)).toBeInTheDocument();
+    const passing = await screen.findByText("1 check passing in this project");
+    expect(passing.querySelector("[aria-hidden]")).toHaveClass("bg-success");
     expect(screen.getByText(/^1 check$/i)).toBeInTheDocument();
     expect(screen.getByText(/^connected$/i)).toBeInTheDocument();
     expect(screen.getByText(/^balanced preset$/i)).toBeInTheDocument();

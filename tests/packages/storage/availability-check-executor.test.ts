@@ -24,6 +24,24 @@ describe("availability check executor validation", () => {
     vi.unstubAllGlobals();
   });
 
+  it("records an initial resolver failure so the worker can verify its own connectivity", async () => {
+    lookupMock.mockRejectedValue(new Error("resolver unavailable"));
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(executeAvailabilityCheck({
+      url: "https://example.com/health?token=secret",
+      method: "HEAD",
+      expected_status_min: 200,
+      expected_status_max: 299,
+      timeout_ms: 5000
+    })).resolves.toMatchObject({
+      status: "dns_error",
+      http_status: null,
+      checked_url_query: { token: "[redacted]" }
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("cancels a redirect response before rejecting its unsafe destination", async () => {
     lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
     const cancel = vi.fn().mockResolvedValue(undefined);

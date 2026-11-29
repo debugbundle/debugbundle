@@ -119,6 +119,35 @@ export async function cancelProjectInvite(projectId: string, inviteId: string): 
   );
 }
 
+export async function resendProjectInvite(
+  projectId: string,
+  inviteId: string
+): Promise<{
+  invite: ProjectInviteRecord;
+  delivery: "accepted" | "rejected" | "unconfirmed";
+}> {
+  const response = await fetch(buildApiUrl(`/v1/projects/${projectId}/invites/${inviteId}/resend`), {
+    method: "POST",
+    credentials: "include",
+    headers: buildBrowserSessionHeaders()
+  });
+  if (response.status === 503) {
+    const body = await response.clone().json().catch(() => null) as {
+      error?: string;
+      invite?: ProjectInviteRecord;
+    } | null;
+    if (body?.invite && (body.error === "project_invite_delivery_rejected" ||
+      body.error === "project_invite_delivery_unconfirmed")) {
+      return {
+        invite: body.invite,
+        delivery: body.error === "project_invite_delivery_rejected" ? "rejected" : "unconfirmed"
+      };
+    }
+  }
+  const body = await readProjectSharingJson<{ invite: ProjectInviteRecord }>(response);
+  return { invite: body.invite, delivery: "accepted" };
+}
+
 export async function acceptProjectInvite(token: string): Promise<AcceptedProjectInviteRecord> {
   const body = await readProjectSharingJson<{ membership: AcceptedProjectInviteRecord }>(
     await fetch(buildApiUrl("/v1/auth/project-invite/accept"), {

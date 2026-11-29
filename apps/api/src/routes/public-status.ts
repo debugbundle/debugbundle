@@ -58,7 +58,10 @@ export function registerPublicStatusRoutes(
             .status(429)
             .send({ error: "rate_limited" });
       }
-      const page = await dependencies.publicStatusPages.getPublicPage(params.data.publicId);
+      const includeMaintenance = (request.query as Record<string, unknown>)?.["include_maintenance"] === "true";
+      const page = includeMaintenance
+        ? await dependencies.publicStatusPages.getPublicPage(params.data.publicId, true)
+        : await dependencies.publicStatusPages.getPublicPage(params.data.publicId);
       if (!page) return reply.status(404).send({ error: "status_page_not_found" });
       return reply.send(PublicStatusPageSchema.parse(page));
     } catch {
@@ -115,7 +118,10 @@ export function registerPublicStatusRoutes(
             );
           }
           if (action === "preview") {
-            const page = await dependencies.publicStatusPages.preview(scope);
+            const includeMaintenance = (request.query as Record<string, unknown>)?.["include_maintenance"] === "true";
+            const page = includeMaintenance
+              ? await dependencies.publicStatusPages.preview(scope, true)
+              : await dependencies.publicStatusPages.preview(scope);
             return page
               ? reply.send(PublicStatusPageSchema.parse(page))
               : reply.status(404).send({ error: "status_page_not_found" });

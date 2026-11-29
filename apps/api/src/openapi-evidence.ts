@@ -1,3 +1,4 @@
+import { IncidentTrendsQuerySchema, IncidentTrendsSchema } from "../../../packages/shared-types/src/incident-trends.js";
 import {
   z,
   BulkIncidentMutationBodySchema,
@@ -62,6 +63,24 @@ export function evidenceOperations(): OperationSpec[] {
       }
     },
 
+    {
+      method: "get",
+      path: "/v1/incidents/trends",
+      operationId: "getIncidentTrends",
+      summary: "Read workspace incident trends and project counts by local day",
+      tags: ["Incidents"],
+      security: anyMemberAuth,
+      query: IncidentTrendsQuerySchema,
+      responses: {
+        "200": {
+          description:
+            "Seven daily counts, current project totals and comparable historical periods.",
+          schema: component("IncidentTrends", IncidentTrendsSchema)
+        },
+        "400": { description: "Invalid time zone or query.", schema: apiError },
+        "401": { description: "Authentication required.", schema: apiError }
+      }
+    },
     {
       method: "get",
       path: "/v1/incidents",

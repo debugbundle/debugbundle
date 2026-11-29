@@ -35,6 +35,8 @@ interface DashboardSetupDialogProps {
   onClose: () => void;
   onShowGuide: () => void;
   onRefresh: () => void;
+  notificationSuggestionsHidden: boolean;
+  onToggleNotificationSuggestions: (hidden: boolean) => void;
   onCloseAutoFocus: React.ComponentProps<typeof DialogContent>["onCloseAutoFocus"];
 }
 
@@ -46,6 +48,8 @@ export function DashboardSetupDialog({
   onClose,
   onShowGuide,
   onRefresh,
+  notificationSuggestionsHidden,
+  onToggleNotificationSuggestions,
   onCloseAutoFocus
 }: DashboardSetupDialogProps): JSX.Element {
   const [copyFailed, setCopyFailed] = useState(false);
@@ -212,8 +216,21 @@ export function DashboardSetupDialog({
                     <MetadataSeparator />
                     <span className="font-normal text-muted-foreground">Optional</span>
                   </h3>
-                  <SetupStepList steps={optional} onNavigate={onClose} />
+                  <SetupStepList
+                    steps={optional}
+                    onNavigate={onClose}
+                    onSkipNotifications={() => onToggleNotificationSuggestions(true)}
+                  />
                 </>
+              ) : null}
+              {notificationSuggestionsHidden ? (
+                <Button
+                  variant="ghost"
+                  className="self-start"
+                  onClick={() => onToggleNotificationSuggestions(false)}
+                >
+                  Restore notification suggestions
+                </Button>
               ) : null}
               <Button variant="ghost" className="self-center" onClick={onClose}>
                 Close
@@ -228,10 +245,12 @@ export function DashboardSetupDialog({
 
 function SetupStepList({
   steps,
-  onNavigate
+  onNavigate,
+  onSkipNotifications
 }: {
   steps: DashboardSetupStep[];
   onNavigate: () => void;
+  onSkipNotifications?: () => void;
 }): JSX.Element {
   return (
     <ol className="flex flex-col gap-4">
@@ -256,6 +275,16 @@ function SetupStepList({
                     ? "We couldn’t check this step. Refresh progress to try again."
                     : step.description}
                 </p>
+              ) : null}
+              {step.id === "notifications" && onSkipNotifications ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="self-start"
+                  onClick={onSkipNotifications}
+                >
+                  Skip for now
+                </Button>
               ) : null}
             </div>
             <Button asChild variant="ghost" size="icon" className="shrink-0">

@@ -1,4 +1,5 @@
-import { EyeOffIcon, SendIcon } from "lucide-react";
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
+import { EyeOffIcon, RotateCwIcon, SendIcon } from "lucide-react";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
 import { PendingButton } from "../components/system/pending-button.js";
 import { useEffect, useRef, useState } from "react";
@@ -756,7 +757,7 @@ export function ProjectGitHubPage(): JSX.Element {
                           <TableHead>Target</TableHead>
                           <TableHead>Status</TableHead>
                           <TableHead>Error</TableHead>
-                          <TableHead className="text-right">Action</TableHead>
+                          <TableActionsHead />
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -772,30 +773,29 @@ export function ProjectGitHubPage(): JSX.Element {
                               </Badge>
                             </TableCell>
                             <TableCell>{delivery.last_error ?? "-"}</TableCell>
-                            <TableCell className="text-right">
-                              {githubAutomationEnabled &&
-                              delivery.status === "failed" &&
-                              canRetryGitHubDelivery(
-                                delivery,
-                                githubSettings.rules,
-                                session?.user_id,
-                                effectiveRole
-                              ) ? (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  disabled={retryingDeliveryId === delivery.delivery_id}
-                                  onClick={() => void handleRetryDelivery(delivery.delivery_id)}
-                                >
-                                  {retryingDeliveryId === delivery.delivery_id
-                                    ? "Retrying..."
-                                    : "Retry delivery"}
-                                </Button>
-                              ) : (
-                                <span className="text-sm text-muted-foreground">-</span>
-                              )}
-                            </TableCell>
+                            <TableRowActions
+                              label={`Actions for delivery ${delivery.delivery_id}`}
+                              actions={
+                                githubAutomationEnabled &&
+                                delivery.status === "failed" &&
+                                canRetryGitHubDelivery(
+                                  delivery,
+                                  githubSettings.rules,
+                                  session?.user_id,
+                                  effectiveRole
+                                )
+                                  ? [
+                                      {
+                                        label: "Retry delivery",
+                                        icon: RotateCwIcon,
+                                        disabled: retryingDeliveryId === delivery.delivery_id,
+                                        onSelect: () =>
+                                          void handleRetryDelivery(delivery.delivery_id)
+                                      }
+                                    ]
+                                  : []
+                              }
+                            />
                           </TableRow>
                         ))}
                       </TableBody>

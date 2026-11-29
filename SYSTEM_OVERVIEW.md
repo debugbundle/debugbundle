@@ -1,3 +1,27 @@
+Core 1.33.0 and site 1.13.2 release qualification is tracked in
+[the release ledger](spec/release-1.33.0.md). CLI/MCP/OpenClaw 1.31.0 and
+shared-types 3.10.0 ship the new management and evidence contracts. New
+maintenance, environment/severity writes, durable cleanup and atomic allowance
+activation remain disabled until separately authorised and rollback-qualified.
+
+The signed-in app keeps one shell through page and tab changes. Shared pending
+panels show their skeleton only after 300 ms. Project links add a readable
+name to the encoded project UUID, with access checked before canonicalising
+older links. A sidebar divider separates Documentation, Access tokens, and the
+operator-only Internal area. Billing lives in the account menu. Server
+allowlists independently govern the three operator tabs and the UI shares the
+email-code flow. Post-deploy 404 evidence is reviewed
+in Project Improvements. Project Health expands older daily history on demand.
+Project Overview reuses the dashboard cards and the existing chart and health
+strip components. Analytics Overview requests its trend with the summary, and
+the compact project sessions chart reads a bounded series only when enabled.
+Project actions and analytics filters share their tab rows when space permits.
+Signed-in pages share the Dashboard’s phone padding. Scrollable tab rows use
+the viewport width on phones, and long header breadcrumbs stay on one line.
+Table commands open from a rightmost menu inside the standard scrollable table.
+Webhook tables paginate bounded reads with the shared footer. Test events are
+selected for a specific endpoint before sending a signed synthetic delivery.
+
 Core 1.32.1 and site 1.13.1 are live with Node and Browser 3.3.0 for DebugBundle's
 API, worker, dashboard and companion site. Exact-source CI, canonical releases,
 hosted promotion and independent runtime/public-asset checks passed. See
@@ -249,6 +273,8 @@ history locally after a bounded read; settings/generation remain explicit. The
 original workspace Improvements selection hint is restored. No migration or
 release is part of this change; API rollout must precede assets.
 
+Dashboard opens directly to incidents. One deferred aggregate supplies weekly and eligible monthly comparisons, their local-day sparklines and project shares. The project breakdown sits between the summary cards and incident list at every viewport width. Project Health retains daily status cards. Existing installations accumulate timestamped numeric changes after the forward migration.
+
 Returning to a visible Dashboard refreshes the summary cards and today's
 incident table in the background. The card and table share one local-day count
 and preserve loaded values on transient errors.
@@ -480,6 +506,43 @@ distribution checklist is complete for these exact releases.
 Exact release, runtime, rollback and adoption evidence:
 `spec/multiline-exception-release-20261106.md`. Diagnosis and twelve-surface audit:
 `spec/multiline-exception-capture.md`. Consumer products remain unchanged.
+
+Durable object namespace cleanup records project and avatar erasure in the
+database deletion transaction. Known writers acquire short permits in advance.
+The worker waits for permits to drain, uses bounded object deletion and rechecks
+an empty namespace after a delay. Smart Report artifacts continue through their
+per-key ledger. See [the cleanup contract](spec/object-namespace-cleanup.md).
+
+Availability check incident severity is stored per check. Existing checks retain
+high. New production checks default to critical when severity configuration is
+enabled. An edit takes effect for the next outage episode and feeds the existing
+incident, bundle and alert paths. Migration `202611270002_add_availability_incident_severity`
+precedes worker/API startup. Enable `AVAILABILITY_SEVERITY_WRITES_ENABLED=true`
+only after compatible active and rollback runtimes are in place.
+
+The hosted maintenance operator can schedule a bounded window for the
+availability lane. The database classifies a poll by its start, preserves its
+raw result, and keeps it outside verified coverage and lifecycle transitions.
+Project Health shows daily mean duration and verified outcomes with a
+30-day UTC values table. Public status exposes aggregate maintenance coverage.
+
+Project owners and admins can resend pending invitations through the existing
+collaboration interfaces. Rotation happens under the existing invitation locks
+before mail delivery and preserves the pending grant.
+
+The CLI log registry includes Pino and Go JSON alongside canonical NDJSON and
+the PHP/Apache formats. Ingest and watch share bounded record decoding and
+sanitized batches. Project Improvements shows read-only post-deploy 404
+suggestions and links authorised editors to Capture policy. The index is limited to opted-in
+request capture, expires after seven days and preserves physical origin scope.
+
+The alert environment filter candidate adds an independent environment list to
+ordinary alert rules. Matching uses accepted origins, the saved service filter
+and, when supplied, the explicit environment list. The dashboard reuses the
+project-scope selector. Pending sends recheck environment eligibility.
+Deployment requires `202611270001_add_alert_rule_environments` and compatible
+API/worker runtimes across the active and rollback releases before enabling
+nonempty writes. See [notification preferences](spec/notification-preferences.md).
 
 Alert-scope correction is live in core 1.22.0: `alert-scope-projection.ts` adds an
 opt-in read descriptor separating accepted origin coverage from a service filter.
@@ -941,6 +1004,7 @@ Analytics incident/deploy correlation now uses project-scoped hashed session sub
 5. **Evaluate Improvements** — Through durable follow-ups from normalization and incident grouping, eligible Solo/Team/self-host projects with automated improvements enabled run deterministic hosted improvement evaluation. V1 promotes repeated `warning`-level `log_event` patterns, repeated `request_event` slow-request and contextual request-failure patterns, recurring incidents, and post-deploy incident regressions into first-class `improvement_opportunities`. Request/log candidates below their configured sensitivity threshold remain internal counting state and are excluded from default improvement lists; common low-value external-probe 404 routes are skipped. Request/log opportunities sample representative source events where available, emit a hosted `BundleV1` artifact with `bundle_type: "improvement"` when the configured sensitivity threshold is crossed, and apply the same retained-bundle cap pruning as failure bundles so hosted improvement artifacts share one account-wide retained inventory. Incident-derived opportunities are priority/navigation records with `related_incident_ids`; agents should fetch those incident failure bundles for debugging context, and incident lifecycle resolution auto-resolves the related improvement once all linked incidents are resolved.
 6. **Group** — Worker `group-incident` jobs fingerprint and assign incident-driving events to incidents, persist incident/event linkage, infer severity from signal confidence (backend exceptions, non-opaque frontend exceptions, and immediate request-failure incident signals infer `high`; opaque browser-native `window_error` infers `low`; opaque browser-native `resource_error` infers `medium`; `error_suppressed` infers `medium`; other events infer `low`), keep full-detail raw-event retention bounded (first occurrence, latest occurrence, first occurrence after each deploy, highest-severity occurrence, plus deploy metadata) while demoting other occurrences to summary-only metadata, track rolling frequency counters in Redis (1m/5m/1h/24h), detect spikes (5m/1h ratio ≥ 3.0), and detect regressions (event on resolved incident). Incident states: open → resolved → regressed.
 7. **Availability Checks** — A dedicated bounded worker lane batch-claims due hosted health checks, executes guarded external `GET`/`HEAD` requests concurrently within the single worker process, stores 30-day raw results plus daily rollups, opens or regresses one linked availability incident when failures cross `failure_threshold`, and auto-resolves that incident when recoveries cross `recovery_threshold`. Monitor-internal errors remain in raw results but preserve the last known customer status and threshold counters, do not contribute to customer uptime or downtime, and emit bounded operator signals instead of customer incidents. Hosted entitlement limits cap saved checks per project plus monitored projects and active checks per organization; deterministic excess checks remain visible but paused. The effective execution interval is the greater of the stored configuration and the current plan floor, so legacy Team 30-second rows run at 60 seconds without a data migration. Team creation recommends two consecutive failures while retaining the supported 1-10 range. The lane is controlled by `AVAILABILITY_CHECK_LOOP_INTERVAL_MS`, `AVAILABILITY_CHECK_CLAIM_BATCH_SIZE`, and `AVAILABILITY_CHECK_CONCURRENCY`, logs lag/backlog metrics, and emits rate-limited worker dogfood warnings when due-check lag indicates saturation. These checks are project-scoped hosted infrastructure, not SDK behavior, and are managed through API, CLI, MCP, and the project Health tab.
+   Hosted production workers verify timeout, DNS and connection failures against two independent public HTTPS references before applying thresholds. When both fail to connect, that worker records an unverified observation and signals operators. Customer HTTP responses take the usual path.
    Daily rollups persist threshold-confirmed outages immediately and preserve their worst state across recovery. Continuing verified failures retain `down` and active incident references on each affected UTC day without another failure transition. Workspace Health Status percentages use all verified checks in the displayed 30-day window and are labeled accordingly; unknown periods are excluded, current status stays separate, and explicitly daily dashboard summaries remain daily. Web history also colors legacy check days with at least one hour of recorded downtime red, and project tooltips identify summed check downtime. Existing API/CLI/MCP rollup fields and database schema are unchanged.
 8. **Bundle** — Worker assembles deterministic debug bundle from incident context via `packages/bundle-engine`
 9. **Reproduce** — Worker generates reproduction artifacts (steps, commands, curl)
@@ -955,6 +1019,21 @@ Browser AnalyticsBundle capture exposes explicit bounded `analytics.marker()` ca
 12. **Act** — Repository-owned automation fetches the full bundle/reproduction (for example through the public `debugbundle/action@v1` GitHub Action), then analyzes the incident, proposes a patch, opens an issue, or creates a PR
 
 ---
+
+The remote activation meter uses durable account receipts. With atomic
+admission enabled, the account lock serialises creation across projects and
+keeps billing usage in the authoritative paid window during renewal.
+Lifecycle and synthetic webhook delivery intents use their own durable account
+receipts. When webhook atomic admission is enabled, the API and worker share
+the same transaction boundary, and replays reuse the existing lifecycle charge.
+Bundle workers use the same account entitlement window for incident and
+improvement generation reservations. Monthly charges survive later pruning
+of the retained bundle owner.
+The shared alert meter counts direct and grouped notifications alongside
+Smart Report email holds. Hosted ingestion can reserve account capacity
+before object storage and commit usage with a durable worker job. Raw
+holds use object readback during reconciliation. Analytics job admission
+commits its event and session claims with the job.
 
 ## Tech Stack
 
@@ -997,7 +1076,7 @@ apps/
         projects.ts          — Project list/create/update/delete, optional color-tag metadata, and owner-only destructive operations
         probes.ts            — Probe activation/deactivation/listing
         availability-checks.ts — Hosted health-check CRUD, retained results/rollups, and side-effect-free target tests
-        admin-analytics.ts   — Internal browser-session-only aggregate product analytics summary route for the hosted `/analytics` page
+        admin-analytics.ts   — Internal browser-session-only aggregate product analytics summary route for the hosted `/internal/analytics` page
         capture-policy.ts    — GET/PATCH /v1/projects/{id}/capture-policy
         analytics-settings.ts — GET/PATCH /v1/projects/{id}/analytics-settings for opt-in AnalyticsBundle capture/privacy/retention/custom-dimension settings
         github.ts            — GitHub App callback, installation webhook intake, installation status, project repo assignment, dispatch-rule CRUD, and dispatch-delivery history/retry routes
@@ -1026,7 +1105,7 @@ apps/
   public-site/   — [MOVED TO site/ at repo root] Next.js static-exported public site for debugbundle.com
 packages/
   mcp-core/      — Transport-neutral exact twenty-three-tool OpenAI catalog, strict schemas, output projection/sanitization, and injected read-only handler factory
-  log-parser/    — Shared log-parser registry with canonical `debugbundle-ndjson` handling plus first-party adapter parsers (`php-error`, `apache-error`) that convert input text into `EventEnvelope[]`
+  log-parser/    — Shared CLI parsers for `debugbundle-ndjson`, `php-error`, `apache-error`, `pino-json` and `go-slog-json`. Both ingest and watch convert bounded records into `EventEnvelope[]`.
     src/
       app.tsx                — Protected shell and non-project route composition; delegates the shared browser/test project route tree to `app-project-routes.tsx`
       main.tsx               — Browser entry point

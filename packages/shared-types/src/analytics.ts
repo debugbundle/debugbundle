@@ -412,10 +412,33 @@ const AnalyticsUsageBreakdownsSchema = z
 
 export type AnalyticsUsageBreakdowns = z.infer<typeof AnalyticsUsageBreakdownsSchema>;
 
+const analyticsSeriesCount = z.number().int().nonnegative().nullable();
+export const AnalyticsUsageSeriesSchema = z
+  .object({
+    bucket_seconds: z.number().int().positive(),
+    points: z
+      .array(
+        z
+          .object({
+            starts_at: z.string().datetime(),
+            sessions: analyticsSeriesCount,
+            pageviews: analyticsSeriesCount,
+            active_visitors: analyticsSeriesCount,
+            conversions: analyticsSeriesCount
+          })
+          .strict()
+      )
+      .max(90)
+  })
+  .strict();
+
+export type AnalyticsUsageSeries = z.infer<typeof AnalyticsUsageSeriesSchema>;
+
 export const AnalyticsUsageSummaryResponseSchema = z
   .object({
     summary: AnalyticsUsageSummarySchema,
-    breakdowns: AnalyticsUsageBreakdownsSchema
+    breakdowns: AnalyticsUsageBreakdownsSchema,
+    series: AnalyticsUsageSeriesSchema.optional()
   })
   .strict();
 

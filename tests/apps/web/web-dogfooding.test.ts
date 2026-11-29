@@ -198,6 +198,7 @@ describe("web dogfooding", () => {
       service: "debugbundle-web",
       captureConsole: false,
       redactFields: [...REFERRAL_PAYOUT_REDACT_FIELDS],
+      beforeSend: expect.any(Function),
       breadcrumbsOnErrorOnly: false,
       tracePropagationTargets: ["http://localhost:3001/"]
     });
@@ -284,6 +285,7 @@ describe("web dogfooding", () => {
       service: "debugbundle-web",
       captureConsole: false,
       redactFields: [...REFERRAL_PAYOUT_REDACT_FIELDS],
+      beforeSend: expect.any(Function),
       breadcrumbsOnErrorOnly: false
     });
   });
@@ -328,6 +330,10 @@ describe("web dogfooding", () => {
   it.each([
     ["/projects/34a4642f-3b2c-4b09-a5f9-845f39bc4eaf", "/projects/:projectId"],
     [
+      "/projects/private-project-0123456789ab-cdefghijklmno/settings",
+      "/projects/:projectId/settings"
+    ],
+    [
       "/projects/34a4642f-3b2c-4b09-a5f9-845f39bc4eaf/incidents/657165bb-22fb-4b82-bc18-21905dcc63fc",
       "/projects/:projectId/incidents/:incidentId"
     ],
@@ -345,6 +351,32 @@ describe("web dogfooding", () => {
     expect(
       normalizeWebDogfoodingAnalyticsPath("/unknown/657165bb-22fb-4b82-bc18-21905dcc63fc")
     ).toBeNull();
+  });
+
+  it("masks named project URLs inside captured browser payloads and breadcrumbs", () => {
+    type Config = Parameters<NonNullable<Parameters<typeof initializeWebDogfooding>[2]>["init"]>[0];
+    const init = vi.fn<(config: Config) => void>();
+    initializeWebDogfooding(
+      {
+        DEV: true,
+        VITE_API_URL: "http://localhost:3001",
+        VITE_DEBUGBUNDLE_DOGFOOD_ENABLED: "true"
+      },
+      { setTimeout: vi.fn() },
+      { init }
+    );
+    const path = "/projects/private-project-0123456789ab-cdefghijklmno/settings";
+    const event = {
+      payload: { route: path, breadcrumbs: [{ data: { url: "https://app.example.test" + path } }] }
+    };
+    const hook = init.mock.calls[0]?.[0]?.beforeSend;
+    const guarded = hook?.(event as unknown as Parameters<NonNullable<typeof hook>>[0]);
+    expect(guarded).toMatchObject({
+      payload: {
+        route: "/projects/:projectId/settings",
+        breadcrumbs: [{ data: { url: "https://app.example.test/projects/:projectId/settings" } }]
+      }
+    });
   });
 
   it("tracks app page views only with a safe route template", () => {
@@ -391,6 +423,7 @@ describe("web dogfooding", () => {
       service: "debugbundle-web",
       captureConsole: false,
       redactFields: [...REFERRAL_PAYOUT_REDACT_FIELDS],
+      beforeSend: expect.any(Function),
       breadcrumbsOnErrorOnly: false,
       tracePropagationTargets: ["https://api.debugbundle.com/"]
     });

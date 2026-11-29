@@ -43,6 +43,7 @@ import {
 
 interface ProjectCapturePolicyCardProps {
   projectId: string;
+  initialOpen?: boolean;
   organizationPlan: CapturePolicyPlan;
   canEdit: boolean;
 }
@@ -107,6 +108,7 @@ const textareaClassName =
 
 export function ProjectCapturePolicyCard({
   projectId,
+  initialOpen = false,
   organizationPlan,
   canEdit
 }: ProjectCapturePolicyCardProps): JSX.Element {
@@ -204,6 +206,8 @@ export function ProjectCapturePolicyCard({
 
   return (
     <CollapsibleCard
+      id="capture-policy"
+      defaultOpen={initialOpen}
       title="Capture policy"
       description="Control how much request, log, breadcrumb, and probe context the SDK forwards before worker processing begins."
       contentClassName="space-y-6"

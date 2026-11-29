@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { openRowMenu } from "./web-table-menu-helpers.js";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -140,10 +141,11 @@ describe("web app - incident analytics impact", () => {
     expect(within(panel).getByText("Chrome")).toBeInTheDocument();
     expect(within(panel).getByText("-8.4 pp")).toBeInTheDocument();
     expect(within(panel).getByText("/cart to /checkout")).toBeInTheDocument();
-    expect(within(panel).getByRole("link", { name: "View journey 1" })).toHaveAttribute(
-      "href",
-      `/projects/${PROJECT_ID}/analytics/journeys/${SAMPLE_ID}`
-    );
+    expect(
+      within(await openRowMenu(userEvent.setup(), /^Actions for /)).getByRole("menuitem", {
+        name: "View journey 1"
+      })
+    ).toHaveAttribute("href", `/projects/${PROJECT_ID}/analytics/journeys/${SAMPLE_ID}`);
     expect(within(panel).getByRole("link", { name: "View analytics bundle" })).toHaveAttribute(
       "href",
       `/projects/${PROJECT_ID}/analytics/bundles/${GENERATION_ID}`

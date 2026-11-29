@@ -19,8 +19,8 @@ const alert = {
   project_id: defaultProjectAccess.project_id,
   created_by_user_id: "owner",
   service_id: null,
-  channel: "email",
-  condition_type: "new_incident",
+  channel: "email" as const,
+  condition_type: "new_incident" as const,
   severity_min: null,
   severity_lifecycle_scope: null,
   cooldown_seconds: 0,
@@ -40,6 +40,29 @@ function management() {
 }
 
 describe("opt-in alert scope read", () => {
+  it("projects environments only to clients that request them", async () => {
+    const alertManagement = management();
+    alertManagement.listAlertsForOrganization.mockResolvedValue([
+      { ...alert, environments: ["production"] }
+    ]);
+    const app = createServer({ alertManagement });
+    const url = `/v1/alerts?project_id=${defaultProjectAccess.project_id}`;
+    const headers = { authorization: "Bearer dbundle_mem_test" };
+    try {
+      const legacy = await app.inject({ method: "GET", url: `${url}&include_scope=true`, headers });
+      expect(legacy.json().alerts[0]).not.toHaveProperty("environments");
+      const current = await app.inject({
+        method: "GET",
+        url: `${url}&include_scope=true&include_environments=true`,
+        headers
+      });
+      expect(current.statusCode).toBe(200);
+      expect(current.json().alerts[0].environments).toEqual(["production"]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it.each([undefined, "false", "true"])(
     "keeps strict predecessor response shapes unless scope is requested: %s",
     async (option) => {
@@ -63,7 +86,7 @@ describe("opt-in alert scope read", () => {
         else {
           expect(Object.hasOwn(record, "scope")).toBe(false);
           expect(
-            AlertSchema.omit({ scope: true, signing_secret: true }).strict().safeParse(record)
+            AlertSchema.omit({ scope: true, signing_secret: true, environments: true }).strict().safeParse(record)
               .success
           ).toBe(true);
         }

@@ -1,4 +1,5 @@
 import type { DeliverWebhookJob } from "./queue-types.js";
+import type { WebhookMonthlyAllowance } from "./webhook-delivery-admission.js";
 import type {
   DeleteWebhookResult,
   WebhookEventType,
@@ -15,6 +16,7 @@ export interface CreateWebhookDeliveryIntentInput {
   target_url: string;
   signing_secret: string;
   payload: Record<string, unknown>;
+  operation_source_id?: string;
 }
 
 export interface CreateWebhookTestDeliveryInput {
@@ -29,6 +31,13 @@ export interface CreateWebhookTestDeliveryInput {
 export interface CreateWebhookTestDeliveryResult {
   delivery_id: string;
   event_type: WebhookEventType;
+  monthly_allowance?: WebhookMonthlyAllowance;
+}
+
+export interface CreateWebhookDeliveryIntentResult {
+  delivery_id: string;
+  created?: boolean;
+  monthly_allowance?: WebhookMonthlyAllowance;
 }
 
 export type WebhookDeliveryStatus = "pending" | "retrying" | "delivered" | "failed" | "disabled";
@@ -51,7 +60,7 @@ export interface MatchingWebhook {
 
 export interface WebhookDeliveryIntent {
   delivery_id: string;
-  webhook_id: string;
+  webhook_id: string | null;
   project_id: string;
   incident_id: string | null;
   event_type: WebhookEventType;
@@ -83,6 +92,7 @@ export interface MarkWebhookDeliveryAttemptResult {
 }
 
 export interface WebhookDeliveryStore {
+  enforcesMonthlyAllowance?: boolean;
   listWebhooksForOrganization(input: {
     organization_id: string;
     project_id: string;
@@ -123,7 +133,7 @@ export interface WebhookDeliveryStore {
     actor_role?: "owner" | "admin" | "member" | "viewer";
   }): Promise<DeleteWebhookResult | null>;
   listMatchingWebhooks(input: MatchingWebhookInput): Promise<MatchingWebhook[]>;
-  createDeliveryIntent(input: CreateWebhookDeliveryIntentInput): Promise<{ delivery_id: string }>;
+  createDeliveryIntent(input: CreateWebhookDeliveryIntentInput): Promise<CreateWebhookDeliveryIntentResult>;
   createTestDeliveryForOrganization(
     input: CreateWebhookTestDeliveryInput
   ): Promise<CreateWebhookTestDeliveryResult | null>;

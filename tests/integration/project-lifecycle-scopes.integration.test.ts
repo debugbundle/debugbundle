@@ -6,6 +6,8 @@ import { createPostgresMetadataStore } from "../../packages/storage/src/metadata
 import { createPostgresAccountStore } from "../../packages/storage/src/account-store.js";
 import { createPostgresBillingStore } from "../../packages/storage/src/billing-store.js";
 import { createPostgresWebhookDeliveryStore } from "../../packages/storage/src/webhook-delivery-store.js";
+import { createPostgresImprovementOpportunityStore } from "../../packages/storage/src/improvement-opportunity-store.js";
+import { getTierCapabilities } from "../../packages/shared-types/src/tier-capabilities.js";
 import { seedExternalProjectCollaborator } from "../helpers/shared-project-collaborator.js";
 import { createPostgresAvailabilityCheckStore } from "../../packages/storage/src/availability-check-store.js";
 import { seedConsolidationProjects } from "../helpers/consolidation-projects.js";
@@ -25,6 +27,155 @@ runIntegration("canonical project and account lifecycle", () => {
   });
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("shares the final webhook allowance between lifecycle and synthetic delivery intents", async () => {
+    const f = await seedConsolidationProjects(pool, db);
+    const capabilities = getTierCapabilities("free");
+    const limit = capabilities.monthly_webhook_deliveries * capabilities.included_capacity_units;
+    await pool.query("UPDATE organizations SET plan='free' WHERE id=$1", [f.organizationId]);
+    const lifecycleWebhookId = randomUUID();
+    const testWebhookId = randomUUID();
+    for (const [webhookId, projectId] of [
+      [lifecycleWebhookId, f.source],
+      [testWebhookId, f.target]
+    ]) {
+      await pool.query(
+        `INSERT INTO agent_webhooks(id,project_id,created_by_user_id,url,secret_hash,events,filters)
+          VALUES($1,$2,$3,'https://hooks.example.test/lifecycle','fixture-secret',
+            ARRAY['improvement_bundle.created'],'{}'::jsonb)`,
+        [webhookId, projectId, f.userId]
+      );
+    }
+    await pool.query(
+      `INSERT INTO webhook_deliveries(id,webhook_id,project_id,event_type,target_url,signing_secret,
+        occurred_at,payload)
+        SELECT gen_random_uuid(),$1,$2,'bundle.updated','https://hooks.example.test/lifecycle',
+          'fixture-secret',now(),'{}'::jsonb FROM generate_series(1,$3::int)`,
+      [testWebhookId, f.target, limit - 1]
+    );
+    const lifecycle = createPostgresWebhookDeliveryStore(db, { enforceMonthlyAllowance: true });
+    const synthetic = createPostgresWebhookDeliveryStore(db, { enforceMonthlyAllowance: true });
+    const args = {
+      webhook_id: lifecycleWebhookId,
+      project_id: f.source,
+      incident_id: null,
+      event_type: "improvement_bundle.created" as const,
+      occurred_at: new Date().toISOString(),
+      target_url: "https://hooks.example.test/lifecycle",
+      signing_secret: "fixture-secret",
+      payload: { improvement_id: randomUUID() }
+    };
+    const testInput = {
+      organization_id: f.organizationId,
+      project_id: f.target,
+      webhook_id: testWebhookId,
+      event_type: "improvement_bundle.created" as const,
+      actor_user_id: f.userId
+    };
+    const results = await Promise.allSettled([
+      lifecycle.createDeliveryIntent(args),
+      synthetic.createTestDeliveryForOrganization(testInput)
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toMatchObject([
+      { reason: { allowance: { used: limit, limit } } }
+    ]);
+    // A capacity increase lets the lifecycle path run even when the synthetic request won.
+    await pool.query("UPDATE organizations SET additional_capacity_units=1 WHERE id=$1", [
+      f.organizationId
+    ]);
+    const first = await lifecycle.createDeliveryIntent(args);
+    const replay = await lifecycle.createDeliveryIntent(args);
+    expect(replay).toEqual({ delivery_id: first.delivery_id, created: false });
+    const expectedUsage = results[0]?.status === "fulfilled" ? limit : limit + 1;
+    const used = async () =>
+      (
+        await createPostgresBillingStore(db).getBillingSummaryForOrganization({
+          organization_id: f.organizationId,
+          now: new Date().toISOString()
+        })
+      )?.allowances.monthly_webhook_deliveries.used;
+    expect(await used()).toBe(expectedUsage);
+    await pool.query("DELETE FROM agent_webhooks WHERE id=ANY($1::uuid[])", [
+      [lifecycleWebhookId, testWebhookId]
+    ]);
+    expect(await used()).toBe(expectedUsage);
+  });
+
+  it("shares the last bundle request across incident and improvement builds", async () => {
+    const f = await seedConsolidationProjects(pool, db);
+    const improvements = createPostgresImprovementOpportunityStore(db);
+    const occurredAt = new Date().toISOString();
+    const incident = await metadata.upsertIncident({
+      project_id: f.source,
+      event_id: randomUUID(),
+      event_type: "backend_exception",
+      service_name: "web",
+      environment: "production",
+      fingerprint: "bundle-race",
+      fingerprint_version: "v2",
+      title: "Unable to complete checkout",
+      occurred_at: occurredAt,
+      severity: "high"
+    });
+    const improvement = await improvements.recordWarningHotspot({
+      project_id: f.target,
+      service_name: "api",
+      environment: "production",
+      normalized_message: "Repeated checkout retry",
+      source_event_id: randomUUID(),
+      occurred_at: occurredAt,
+      severity: "low",
+      confidence: 0.8,
+      threshold: 1
+    });
+    expect(improvement).not.toBeNull();
+
+    const capabilities = getTierCapabilities("free");
+    const limit = capabilities.monthly_bundle_requests * capabilities.included_capacity_units;
+    await pool.query("UPDATE organizations SET plan='free' WHERE id=$1", [f.organizationId]);
+    await pool.query(
+      `INSERT INTO bundle_generations(id,project_id,incident_id,bundle_type,generation_number,
+        source_event_id,source_occurred_at,trigger,created_at,updated_at)
+        SELECT gen_random_uuid(),$1,$2,'failure',1,gen_random_uuid(),now(),'occurrence_threshold',now(),now()
+        FROM generate_series(1,$3::int)`,
+      [f.source, incident.incident_id, limit - 1]
+    );
+    const buildIncident = () => metadata.reserveBundleGeneration({
+      incident_id: incident.incident_id,
+      event_id: incidentEventId,
+      occurred_at: occurredAt,
+      trigger: "occurrence_threshold",
+      enforce_monthly_allowance: true
+    });
+    const buildImprovement = () => improvements.reserveImprovementBundleGeneration({
+      opportunity_id: improvement!.opportunity_id,
+      event_id: improvementEventId,
+      occurred_at: occurredAt,
+      trigger: "occurrence_threshold",
+      enforce_monthly_allowance: true
+    });
+    const incidentEventId = randomUUID();
+    const improvementEventId = randomUUID();
+    const results = await Promise.allSettled([buildIncident(), buildImprovement()]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toMatchObject([
+      { reason: { allowance: { used: limit, limit } } }
+    ]);
+    const winner = results[0]?.status === "fulfilled" ? buildIncident : buildImprovement;
+    const loser = results[0]?.status === "fulfilled" ? buildImprovement : buildIncident;
+    expect(await winner()).not.toHaveProperty("monthly_allowance");
+    await expect(loser()).rejects.toMatchObject({ allowance: { used: limit, limit } });
+    const usage = async () => (await createPostgresBillingStore(db).getBillingSummaryForOrganization({
+      organization_id: f.organizationId, now: occurredAt
+    }))?.allowances.monthly_bundle_requests;
+    expect(await usage()).toEqual({ used: limit, limit });
+    await pool.query("DELETE FROM incidents WHERE id=$1", [incident.incident_id]);
+    await pool.query("DELETE FROM improvement_opportunities WHERE id=$1", [
+      improvement!.opportunity_id
+    ]);
+    expect(await usage()).toEqual({ used: limit, limit });
   });
   it("preserves a grouped incident when a later occurrence escalates to critical", async () => {
     const f = await seedConsolidationProjects(pool, db);

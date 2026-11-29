@@ -1,3 +1,4 @@
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
 import { MetadataSeparator } from "../components/system/metadata-separator.js";
 import { PayoutInstructionDetails } from "../components/system/payout-instruction-details.js";
 import { offerApi, offerErrorMessage } from "../lib/offer-api.js";
@@ -299,7 +300,7 @@ export function ReferralPayoutsPage(): JSX.Element {
                   <TableHead>Pending</TableHead>
                   <TableHead>Claimed</TableHead>
                   <TableHead>Paid</TableHead>
-                  <TableHead>Action</TableHead>
+                  <TableActionsHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -310,20 +311,20 @@ export function ReferralPayoutsPage(): JSX.Element {
                     <TableCell>{formatReferralAmount(partner.balance.pending_minor)}</TableCell>
                     <TableCell>{formatReferralAmount(partner.balance.claimed_minor)}</TableCell>
                     <TableCell>{formatReferralAmount(partner.balance.paid_minor)}</TableCell>
-                    <TableCell>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={
-                          pending ||
-                          partner.balance.available_minor <= 0 ||
-                          partner.balance.claimed_minor > 0
+                    <TableRowActions
+                      label={`Actions for ${partner.code}`}
+                      actions={[
+                        {
+                          label: "Claim balance",
+                          icon: WalletIcon,
+                          disabled:
+                            pending ||
+                            partner.balance.available_minor <= 0 ||
+                            partner.balance.claimed_minor > 0,
+                          onSelect: () => openClaim(partner)
                         }
-                        onClick={() => openClaim(partner)}
-                      >
-                        Claim balance
-                      </Button>
-                    </TableCell>
+                      ]}
+                    />
                   </TableRow>
                 ))}
               </TableBody>

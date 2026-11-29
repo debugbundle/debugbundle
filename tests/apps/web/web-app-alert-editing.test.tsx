@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, afterEach, expect, it, vi } from "vitest";
@@ -39,7 +40,9 @@ describe("alert editing", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -134,7 +137,9 @@ describe("alert editing", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -214,7 +219,9 @@ describe("alert editing", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -269,7 +276,7 @@ describe("alert editing", () => {
 
     expect(await screen.findByText(/email - owner@example.com/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^edit$/i }));
+    await selectRowAction(user, /^Actions for alert /, "Edit");
 
     expect(await screen.findByRole("heading", { name: /edit alert rule/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/recipient email/i)).toHaveValue("owner@example.com");
@@ -318,7 +325,9 @@ describe("alert editing", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -391,7 +400,9 @@ describe("alert editing", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {
@@ -473,7 +484,9 @@ describe("alert editing", () => {
       }
 
       if (
-        url.endsWith("/v1/alerts?project_id=proj_123&limit=100&include_scope=true") &&
+        url.endsWith(
+          "/v1/alerts?project_id=proj_123&limit=100&include_scope=true&include_environments=true"
+        ) &&
         init?.method === undefined
       ) {
         return jsonResponse(200, {

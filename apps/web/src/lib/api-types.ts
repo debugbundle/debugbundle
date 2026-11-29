@@ -1,3 +1,4 @@
+import type { AvailabilityIncidentSeverity } from "../../../../packages/shared-types/src/availability-severity.js";
 import type {
   ProjectColorTag,
   MemberTokenPolicy
@@ -8,6 +9,9 @@ export * from "./api-analytics-types.js";
 export interface SessionRecord {
   /** Server-reported entitlement hint; never used as an authority assertion. */
   self_hosted?: boolean;
+  internal_access?: Partial<
+    Record<"analytics" | "programmes" | "maintenance", "ready" | "email_auth_required">
+  >;
   session_id: string;
   user_id: string;
   email: string;
@@ -284,6 +288,7 @@ export type AvailabilityCheckHealthStatus = "unknown" | "passing" | "failing" | 
 export type AvailabilityIncidentStatus = "open" | "resolved" | "regressed";
 
 export interface AvailabilityCheckLimits {
+  incident_severity_configurable?: boolean;
   max_checks_per_project: number;
   max_monitored_projects_per_organization: number;
   max_active_checks_per_organization: number;
@@ -292,6 +297,7 @@ export interface AvailabilityCheckLimits {
 }
 
 export interface AvailabilityCheckRecord {
+  incident_severity?: AvailabilityIncidentSeverity;
   check_id: string;
   project_id: string;
   name: string;
@@ -320,6 +326,8 @@ export interface AvailabilityCheckRecord {
   last_result_error_kind: string | null;
   last_result_error_message: string | null;
   last_result_duration_ms: number | null;
+  maintenance_active?: boolean;
+  maintenance_verification_pending?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -338,6 +346,7 @@ export interface AvailabilityCheckResultRecord {
   redirect_count: number;
   checked_url_host: string;
   final_url: string;
+  maintenance_window_id?: string;
 }
 
 export interface AvailabilityCheckDailyRollupRecord {
@@ -349,6 +358,7 @@ export interface AvailabilityCheckDailyRollupRecord {
   successful_checks: number;
   failed_checks: number;
   degraded_checks: number;
+  maintenance_checks?: number;
   avg_duration_ms: number | null;
   first_checked_at: string | null;
   last_checked_at: string | null;
@@ -583,6 +593,7 @@ export type AlertConditionType =
 export type AlertSeverityLifecycleScope = "new_incident" | "incident_regressed" | "both";
 
 export interface AlertRecord {
+  environments?: string[];
   scope?: import("../../../../packages/shared-types/src/alert-scope.js").AlertScope | null;
   alert_id: string;
   project_id: string;

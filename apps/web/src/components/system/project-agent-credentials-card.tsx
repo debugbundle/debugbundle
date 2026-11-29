@@ -1,7 +1,8 @@
+import { TableActionsHead, TableRowActions } from "./table-row-actions.js";
 import { ResourceEmptyState } from "./resource-empty-state.js";
 import { PendingButton } from "./pending-button.js";
 import { useEffect, useRef, useState } from "react";
-import { KeyRoundIcon, PlusIcon } from "lucide-react";
+import { KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { z } from "zod";
 import {
   createAgentCredential,
@@ -13,7 +14,6 @@ import { ApiRequestError } from "../../lib/api-client.js";
 import { showErrorToast, showSuccessToast } from "../../lib/notify.js";
 import { DialogFormContent } from "./dialog-form-content.js";
 import { PlaintextTokenReveal } from "./plaintext-token-reveal.js";
-import { ResourceDeleteDialog } from "./resource-delete-dialog.js";
 import { Badge } from "../ui/badge.js";
 import { Button } from "../ui/button.js";
 import {
@@ -198,7 +198,7 @@ export function ProjectAgentCredentialsCard({ projectId }: { projectId: string }
                 <TableHead>Scope</TableHead>
                 <TableHead>Expires</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">Action</TableHead>
+                <TableActionsHead />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -216,17 +216,27 @@ export function ProjectAgentCredentialsCard({ projectId }: { projectId: string }
                           : "Active"}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-right">
-                    {token.revoked_at === null ? (
-                      <ResourceDeleteDialog
-                        label="Revoke agent credential"
-                        triggerLabel="Revoke"
-                        description={`Revoke ${token.label}. Any assistant using this credential will lose incident evidence access for this project.`}
-                        disabled={pending}
-                        onConfirm={() => void revoke(token)}
-                      />
-                    ) : null}
-                  </TableCell>
+                  <TableRowActions
+                    label={`Actions for credential ${token.label}`}
+                    actions={
+                      token.revoked_at === null
+                        ? [
+                            {
+                              label: "Revoke",
+                              icon: Trash2Icon,
+                              destructive: true,
+                              disabled: pending,
+                              confirm: {
+                                title: "Revoke agent credential",
+                                description: `Revoke ${token.label}. Any assistant using this credential will lose incident evidence access for this project.`,
+                                label: "Revoke agent credential"
+                              },
+                              onSelect: () => void revoke(token)
+                            }
+                          ]
+                        : []
+                    }
+                  />
                 </TableRow>
               ))}
             </TableBody>

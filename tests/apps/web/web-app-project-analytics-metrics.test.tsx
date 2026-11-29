@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { openRowMenu, selectRowAction } from "./web-table-menu-helpers.js";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -377,7 +378,7 @@ describe("web app - project analytics metrics", () => {
     expect(within(summaryTable).getByText("checkout")).toBeInTheDocument();
     expect(within(summaryTable).getByText("54.9%")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "View steps for checkout" }));
+    await selectRowAction(user, "Actions for funnel checkout", "View steps");
 
     const stepsTable = await screen.findByRole("table", { name: "Checkout funnel steps" });
     expect(within(stepsTable).getAllByRole("row")[1]).toHaveTextContent("shipping");
@@ -402,7 +403,7 @@ describe("web app - project analytics metrics", () => {
 
     expect(await screen.findByText(/could not load funnel analytics/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry funnel analytics" }));
-    await user.click(await screen.findByRole("button", { name: "View steps for checkout" }));
+    await selectRowAction(user, "Actions for funnel checkout", "View steps");
 
     expect(await screen.findByText(/could not load checkout steps/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry checkout steps" }));
@@ -439,7 +440,11 @@ describe("web app - project analytics metrics", () => {
     expect(within(table).getByText("/pricing")).toBeInTheDocument();
     expect(within(table).getByText("/checkout")).toBeInTheDocument();
     expect(within(table).getByText("42%")).toBeInTheDocument();
-    expect(within(table).getByRole("link", { name: "Sample 1" })).toHaveAttribute(
+    expect(
+      within(
+        await openRowMenu(userEvent.setup(), within(table).getByRole("row", { name: /checkout/i }))
+      ).getByRole("menuitem", { name: "Sample 1" })
+    ).toHaveAttribute(
       "href",
       "/projects/proj_123/analytics/journeys/44444444-4444-4444-8444-444444444444"
     );

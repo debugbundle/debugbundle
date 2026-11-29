@@ -9,6 +9,7 @@ DOCKER_COMPOSE ?= docker compose$(if $(wildcard .env), --env-file .env,)$(if $(w
 
 NODE_IMAGE ?= node:24-alpine
 TYPECHECK_NODE_OPTIONS ?= --max-old-space-size=4096
+LINT_NODE_OPTIONS ?= --max-old-space-size=6144
 WORKDIR := /workspace
 COMPOSE_PROJECT ?= debugbundle
 COMPOSE_NETWORK ?= $(COMPOSE_PROJECT)_default
@@ -200,7 +201,7 @@ debugbundle-cli-update:
 
 .PHONY: lint
 lint:
-	$(NODE_RUN) "corepack enable && NODE_OPTIONS=--max-old-space-size=6144 corepack pnpm lint"
+	$(NODE_RUN) "corepack enable && NODE_OPTIONS=$(LINT_NODE_OPTIONS) corepack pnpm lint"
 
 .PHONY: audit
 audit:
@@ -214,6 +215,10 @@ audit-report:
 .PHONY: typecheck
 typecheck:
 	$(NODE_RUN) "corepack enable && NODE_OPTIONS=$(TYPECHECK_NODE_OPTIONS) corepack pnpm typecheck"
+
+.PHONY: web-typecheck
+web-typecheck:
+	$(NODE_RUN) "corepack enable && NODE_OPTIONS=$(TYPECHECK_NODE_OPTIONS) corepack pnpm --dir apps/web typecheck"
 
 .PHONY: web-check
 web-check:
@@ -714,15 +719,21 @@ openai-plugin-verify:
 .PHONY: ci
 ci: lint typecheck test build
 
-INTEGRATION_TEST_FILES ?= tests/integration/analytics-public-flows.integration.test.ts tests/integration/browser-resource-retention.integration.test.ts tests/integration/worker-analytics-bundle.integration.test.ts tests/integration/deployment-attribution.integration.test.ts tests/integration/improvement-occurrence-order.integration.test.ts tests/integration/alert-delivery-dedupe.integration.test.ts tests/integration/analytics-correlation.integration.test.ts tests/integration/analytics-incident-impact.integration.test.ts tests/integration/analytics-saved-funnels.integration.test.ts tests/integration/availability-checks.integration.test.ts tests/integration/ingestion-core.integration.test.ts tests/integration/incident-reliability.integration.test.ts tests/integration/worker-durability.integration.test.ts tests/integration/worker-job-migration.integration.test.ts tests/integration/worker-pipeline-recovery.integration.test.ts tests/integration/ingestion-bundle-triggers.integration.test.ts tests/integration/ingestion-replay-idempotency.integration.test.ts tests/integration/ingestion-lifecycle-webhooks.integration.test.ts tests/integration/billing-sync.integration.test.ts tests/integration/openai-coordination.integration.test.ts tests/integration/openai-oauth-grant-revocation.integration.test.ts tests/integration/openai-reviewer-fixtures.integration.test.ts tests/integration/project-deletion.integration.test.ts tests/integration/retention-cleanup.integration.test.ts tests/integration/retention-sampling.integration.test.ts tests/integration/storage-migrations.integration.test.ts
+INTEGRATION_TEST_FILES ?= tests/integration/analytics-public-flows.integration.test.ts tests/integration/browser-resource-retention.integration.test.ts tests/integration/worker-analytics-bundle.integration.test.ts tests/integration/deployment-attribution.integration.test.ts tests/integration/improvement-occurrence-order.integration.test.ts tests/integration/alert-delivery-dedupe.integration.test.ts tests/integration/alert-admission-and-coverage.integration.test.ts tests/integration/availability-alert-lifecycle.integration.test.ts tests/integration/analytics-correlation.integration.test.ts tests/integration/analytics-incident-impact.integration.test.ts tests/integration/analytics-saved-funnels.integration.test.ts tests/integration/availability-checks.integration.test.ts tests/integration/ingestion-core.integration.test.ts tests/integration/incident-reliability.integration.test.ts tests/integration/worker-durability.integration.test.ts tests/integration/worker-job-migration.integration.test.ts tests/integration/worker-pipeline-recovery.integration.test.ts tests/integration/ingestion-bundle-triggers.integration.test.ts tests/integration/ingestion-replay-idempotency.integration.test.ts tests/integration/ingestion-lifecycle-webhooks.integration.test.ts tests/integration/billing-sync.integration.test.ts tests/integration/openai-coordination.integration.test.ts tests/integration/openai-oauth-grant-revocation.integration.test.ts tests/integration/openai-reviewer-fixtures.integration.test.ts tests/integration/project-deletion.integration.test.ts tests/integration/retention-cleanup.integration.test.ts tests/integration/retention-sampling.integration.test.ts tests/integration/storage-migrations.integration.test.ts tests/integration/storage-usage-migrations.integration.test.ts
 
 .PHONY: test-integration
 INTEGRATION_TEST_FILES += tests/integration/agent-token.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/browser-resource-recovery.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/typed-evidence-context.integration.test.ts
+INTEGRATION_TEST_FILES += tests/integration/raw-ingestion-admission.integration.test.ts
+INTEGRATION_TEST_FILES += tests/integration/object-namespace-deletion.integration.test.ts
+INTEGRATION_TEST_FILES += tests/integration/availability-maintenance.integration.test.ts
+INTEGRATION_TEST_FILES += tests/integration/project-invite-resend.integration.test.ts
+INTEGRATION_TEST_FILES += tests/integration/request-route-evidence.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/ingestion-bundle-context-triggers.integration.test.ts tests/integration/ingestion-bundle-occurrence-context.integration.test.ts tests/integration/ingestion-bundle-probe-context.integration.test.ts tests/integration/ingestion-bundle-trigger-precedence.integration.test.ts tests/integration/ingestion-bundle-reproduction.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/alert-retry-ownership.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/analytics-flow-runtime.integration.test.ts
+INTEGRATION_TEST_FILES += tests/integration/incident-trends.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/list-pagination-counts.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/public-status-pages.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/browser-resource-capture.integration.test.ts
@@ -734,6 +745,7 @@ INTEGRATION_FLOW_SDK_MODULE ?=
 # transport and deadline assertions retain their own explicit bounds.
 INTEGRATION_TEST_TIMEOUT ?= 15000
 INTEGRATION_COVERAGE ?= 0
+INTEGRATION_COVERAGE_DIR ?=
 test-integration:
 	@set -e; \
 	trap 'POSTGRES_PORT=$(INTEGRATION_POSTGRES_PORT) REDIS_PORT=$(INTEGRATION_REDIS_PORT) LOCALSTACK_PORT=$(INTEGRATION_LOCALSTACK_PORT) API_PORT=$(INTEGRATION_API_PORT) WEB_PORT=$(INTEGRATION_WEB_PORT) APP_BASE_URL=$(INTEGRATION_APP_BASE_URL) VITE_API_URL=$(INTEGRATION_WEB_API_URL) CONTAINER_PREFIX=$(INTEGRATION_CONTAINER_PREFIX) DEBUGBUNDLE_PROBE_TRIGGER_SECRET=$(INTEGRATION_PROBE_TRIGGER_SECRET) ANALYTICS_HASH_SECRET=$(INTEGRATION_ANALYTICS_HASH_SECRET) $(INTEGRATION_COMPOSE) down -v' EXIT; \
@@ -744,6 +756,7 @@ test-integration:
 		-w "$(WORKDIR)" \
 		-e RUN_INTEGRATION=1 \
 		-e VITEST_COVERAGE_SHARD=$(INTEGRATION_COVERAGE) \
+		$(if $(INTEGRATION_COVERAGE_DIR),-e VITEST_COVERAGE_DIR="$(INTEGRATION_COVERAGE_DIR)") \
 		-e INTEGRATION_FLOW_SDK_MODULE="$(INTEGRATION_FLOW_SDK_MODULE)" \
 		-e DB_HOST=postgres \
 		-e DB_PORT=5432 \
@@ -1060,7 +1073,7 @@ smart-report-model-evaluate:
 # Fresh combined evidence for the report/review boundaries, adapters and UI.
 # Providers are mocked; the existing disposable stack owns all runtime data.
 SMART_PRODUCTS_UI_TEST_FILES = tests/apps/web/web-page-helper-coverage.test.tsx tests/apps/web/web-app-improvement-views.test.tsx tests/apps/web/web-agent-token-management.test.tsx tests/apps/web/web-app-project-token-management.test.tsx tests/apps/web/web-app-project-creation.test.tsx tests/apps/web/web-app-project-inventory.test.tsx tests/apps/web/web-project-sharing.test.tsx tests/apps/web/web-organization-management.test.tsx tests/apps/web/web-app-project-settings-management.test.tsx tests/apps/web/web-app-project-overview-management.test.tsx tests/apps/api/api-project-members.test.ts tests/infrastructure/dev-mock-management.test.ts
-SMART_PRODUCTS_TEST_FILES = $(SMART_PRODUCTS_UI_TEST_FILES) tests/apps/worker/worker-smart-report-runtime.test.ts tests/integration/storage-migrations.integration.test.ts tests/integration/worker-job-migration.integration.test.ts tests/integration/typed-evidence-context.integration.test.ts $(wildcard tests/integration/report-*.integration.test.ts) $(wildcard tests/integration/improvement-review*.integration.test.ts) tests/integration/project-services.integration.test.ts tests/integration/analytics-filter-options.integration.test.ts tests/integration/organization-management.integration.test.ts tests/packages/smart-reports tests/packages/smart-improvements tests/packages/shared-types/tier-capabilities.test.ts tests/packages/mcp-core/openai-report-contract.test.ts tests/packages/email/smart-report-email.test.ts tests/packages/storage/schema-migrations.test.ts $(wildcard tests/apps/api/api-report*.test.ts) $(wildcard tests/apps/api/api-default*.test.ts) tests/apps/api/api-improvement-reviews.test.ts tests/apps/api/api-openapi.test.ts tests/apps/api/api-runtime-start.test.ts tests/apps/api/openai-mcp-report-operations.test.ts $(wildcard tests/apps/cli/cli-report*.test.ts) tests/apps/cli/cli-main-improvements.test.ts $(wildcard tests/apps/mcp/mcp-report*.test.ts) tests/apps/mcp/mcp-default-tools.test.ts $(wildcard tests/apps/web/web-report*.test.ts*) $(wildcard tests/apps/web/web-improvement-review*.test.ts*) tests/apps/web/web-billing-offers.test.tsx tests/apps/web/web-app-improvements.test.tsx tests/apps/web/web-app-improvements-interactions.test.tsx tests/apps/web/web-referrals.test.tsx tests/infrastructure/dev-mock-reports.test.ts tests/infrastructure/openai-plugin-release.test.ts tests/infrastructure/release-governance.test.ts
+SMART_PRODUCTS_TEST_FILES = $(SMART_PRODUCTS_UI_TEST_FILES) tests/apps/worker/worker-smart-report-runtime.test.ts tests/integration/storage-migrations.integration.test.ts tests/integration/storage-usage-migrations.integration.test.ts tests/integration/worker-job-migration.integration.test.ts tests/integration/typed-evidence-context.integration.test.ts $(wildcard tests/integration/report-*.integration.test.ts) $(wildcard tests/integration/improvement-review*.integration.test.ts) tests/integration/project-services.integration.test.ts tests/integration/analytics-filter-options.integration.test.ts tests/integration/organization-management.integration.test.ts tests/packages/smart-reports tests/packages/smart-improvements tests/packages/shared-types/tier-capabilities.test.ts tests/packages/mcp-core/openai-report-contract.test.ts tests/packages/email/smart-report-email.test.ts tests/packages/storage/schema-migrations.test.ts $(wildcard tests/apps/api/api-report*.test.ts) $(wildcard tests/apps/api/api-default*.test.ts) tests/apps/api/api-improvement-reviews.test.ts tests/apps/api/api-openapi.test.ts tests/apps/api/api-runtime-start.test.ts tests/apps/api/openai-mcp-report-operations.test.ts $(wildcard tests/apps/cli/cli-report*.test.ts) tests/apps/cli/cli-main-improvements.test.ts $(wildcard tests/apps/mcp/mcp-report*.test.ts) tests/apps/mcp/mcp-default-tools.test.ts $(wildcard tests/apps/web/web-report*.test.ts*) $(wildcard tests/apps/web/web-improvement-review*.test.ts*) tests/apps/web/web-billing-offers.test.tsx tests/apps/web/web-app-improvements.test.tsx tests/apps/web/web-app-improvements-interactions.test.tsx tests/apps/web/web-referrals.test.tsx tests/infrastructure/dev-mock-reports.test.ts tests/infrastructure/openai-plugin-release.test.ts tests/infrastructure/release-governance.test.ts
 .PHONY: smart-products-coverage
 smart-products-coverage:
 	docker build --build-arg "NODE_IMAGE=$(NODE_IMAGE)" -t debugbundle-qualified-unit:local -f deploy/test/qualified-unit.Dockerfile deploy/test

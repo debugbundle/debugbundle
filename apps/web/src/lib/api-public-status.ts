@@ -57,7 +57,7 @@ export async function getPublicStatusOptions(
 export async function previewPublicStatus(projectId: string): Promise<PublicStatusPage> {
   return PublicStatusPageSchema.parse(
     await readJson(
-      await fetch(`${API_BASE}/v1/projects/${encodeURIComponent(projectId)}/status-page/preview`, {
+      await fetch(`${API_BASE}/v1/projects/${encodeURIComponent(projectId)}/status-page/preview?include_maintenance=true`, {
         credentials: "include",
         headers: buildBrowserSessionHeaders()
       })

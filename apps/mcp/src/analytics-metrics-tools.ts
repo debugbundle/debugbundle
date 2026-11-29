@@ -83,7 +83,10 @@ export function createAnalyticsMetricsMcpTools(api: {
     },
     async get_usage_summary(input) {
       try {
-        return await api.getUsageSummary(readMetricsInput(input));
+        return await api.getUsageSummary({
+          ...readMetricsInput(input),
+          ...(input["includeSeries"] === true ? { includeSeries: true } : {})
+        });
       } catch (error) {
         mapMcpError(error);
       }
@@ -230,6 +233,7 @@ export function createAnalyticsMetricsMcpTools(api: {
 }
 
 type AnalyticsMetricsToolInput = {
+  includeSeries?: boolean;
   bearerToken: string;
   projectId: string;
   from?: string | undefined;

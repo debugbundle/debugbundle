@@ -1,4 +1,14 @@
-import { BellRingIcon, HeartPulseIcon, RotateCcwIcon, SirenIcon } from "lucide-react";
+import type { IncidentTrends } from "../../../../../packages/shared-types/src/incident-trends.js";
+import { IncidentSparkline } from "./incident-sparkline.js";
+import {
+  ArrowDownRightIcon,
+  ArrowUpRightIcon,
+  ArrowRightIcon,
+  BellRingIcon,
+  HeartPulseIcon,
+  RotateCcwIcon,
+  SirenIcon
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -23,15 +33,11 @@ interface DashboardMetrics {
   activeIncidents: number;
   regressedIncidents: number;
   attentionIncidentsToday: number;
-  healthStatusToday: HealthStatusTodaySummary;
+  healthStatusToday?: HealthStatusTodaySummary | undefined;
 }
 
-async function aggregateProjectMetrics(
-  projects: ProjectRecord[],
-  isCurrent: () => boolean,
-  refresh: boolean
-): Promise<{ metrics: DashboardMetrics; healthComplete: boolean }> {
-  const incidentMetrics = projects.reduce<Omit<DashboardMetrics, "healthStatusToday">>(
+function incidentTotals(projects: ProjectRecord[]): Omit<DashboardMetrics, "healthStatusToday"> {
+  return projects.reduce<Omit<DashboardMetrics, "healthStatusToday">>(
     (totals, project) => ({
       activeIncidents: totals.activeIncidents + getActiveIncidentCount(project.metrics),
       regressedIncidents: totals.regressedIncidents + project.metrics.regressed_incidents,
@@ -44,6 +50,13 @@ async function aggregateProjectMetrics(
       attentionIncidentsToday: 0
     }
   );
+}
+
+async function aggregateProjectMetrics(
+  projects: ProjectRecord[],
+  isCurrent: () => boolean,
+  refresh: boolean
+): Promise<{ metrics: DashboardMetrics; healthComplete: boolean }> {
   let healthComplete = true;
   const availabilityResponses = await Promise.all(
     projects
@@ -99,11 +112,10 @@ async function aggregateProjectMetrics(
   return {
     healthComplete,
     metrics: {
-      ...incidentMetrics,
+      ...incidentTotals(projects),
       healthStatusToday: summarizeHealthStatusToday(
         availabilityResponses.flatMap((response) => response.checks),
-        rollupsByCheckId,
-        "workspace"
+        rollupsByCheckId
       )
     }
   };
@@ -128,6 +140,10 @@ export function useDashboardMetrics(): {
       const projects = await listProjects(undefined, { refresh: background });
       if (!isCurrent()) return;
       setProjects(projects);
+      setMetrics((previous) => ({
+        ...incidentTotals(projects),
+        healthStatusToday: previous?.healthStatusToday
+      }));
       const next = await aggregateProjectMetrics(projects, isCurrent, background);
       if (!isCurrent()) return;
       setMetrics((previous) => ({
@@ -135,7 +151,7 @@ export function useDashboardMetrics(): {
         healthStatusToday:
           background &&
           !next.healthComplete &&
-          next.metrics.healthStatusToday.state !== "down" &&
+          next.metrics.healthStatusToday?.state !== "down" &&
           previous !== null
             ? previous.healthStatusToday
             : next.metrics.healthStatusToday
@@ -147,7 +163,7 @@ export function useDashboardMetrics(): {
           activeIncidents: 0,
           regressedIncidents: 0,
           attentionIncidentsToday: 0,
-          healthStatusToday: summarizeHealthStatusToday([], new Map(), "workspace")
+          healthStatusToday: summarizeHealthStatusToday([], new Map())
         });
       }
     } finally {
@@ -165,107 +181,208 @@ export function useDashboardMetrics(): {
   return { projects, metrics, refreshMetrics };
 }
 
+function Delta({
+  amount,
+  period,
+  today
+}: {
+  amount: number | null | undefined;
+  period: string;
+  today: boolean;
+}): JSX.Element | null {
+  if (amount == null) return null;
+  const Icon = amount === 0 ? ArrowRightIcon : amount < 0 ? ArrowDownRightIcon : ArrowUpRightIcon;
+  return (
+    <p
+      title={
+        today
+          ? "Compared through the same local time on the earlier day"
+          : "Compared with the same local time in the earlier period"
+      }
+      className="flex min-w-0 flex-1 items-center gap-1 text-xs text-muted-foreground"
+    >
+      <Icon
+        aria-hidden="true"
+        className={amount === 0 ? "size-3.5 shrink-0" : "size-3.5 shrink-0 text-chart-1"}
+      />
+      <span>
+        {amount === 0 ? (
+          <>
+            No change<span className="sr-only"> vs last {period}</span>
+          </>
+        ) : (
+          `${Math.abs(amount).toLocaleString()}${amount < 0 ? " fewer" : " more"} vs last ${period}`
+        )}
+      </span>
+    </p>
+  );
+}
+
 export function SectionCards({
   metrics,
-  attentionToday
+  attentionToday,
+  trends,
+  period,
+  onToday
 }: {
   metrics: DashboardMetrics | null;
   attentionToday: number | undefined;
+  trends: IncidentTrends | null;
+  period: "week" | "month";
+  onToday: () => void;
 }): JSX.Element {
-  const activeIncidents = metrics?.activeIncidents;
-  const healthStatusToday = metrics?.healthStatusToday;
-  const regressedIncidents = metrics?.regressedIncidents;
-
-  function scrollToIncidentsToday(): void {
-    document.getElementById("dashboard-incidents-today")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start"
-    });
-  }
-
+  const comparison = trends?.[period];
+  const sparklineDays = period === "month" ? trends?.month_days : trends?.days;
+  const currentDay = trends?.days.at(-1)?.day;
+  const sameWeekday =
+    period === "week" && currentDay
+      ? new Date(currentDay + "T12:00:00Z").toLocaleDateString(undefined, {
+          weekday: "short",
+          timeZone: "UTC"
+        })
+      : period;
+  const health = metrics?.healthStatusToday;
+  const cards = [
+    {
+      title: "Active incidents",
+      value: trends?.active ?? metrics?.activeIncidents,
+      icon: SirenIcon,
+      to: "/incidents",
+      description: "Open or regressed incidents across all projects",
+      delta: comparison?.active_delta
+    },
+    {
+      title: "Incidents today",
+      value: attentionToday,
+      icon: BellRingIcon,
+      to: null,
+      description: "Opened or regressed today across all projects",
+      delta:
+        comparison?.attention != null && attentionToday !== undefined
+          ? attentionToday - comparison.attention
+          : null
+    },
+    {
+      title: "Health status today",
+      value: health?.value,
+      icon: HeartPulseIcon,
+      to: "/health-status",
+      description: health?.description,
+      delta: null
+    },
+    {
+      title: "Regressed incidents",
+      value: trends?.regressed ?? metrics?.regressedIncidents,
+      icon: RotateCcwIcon,
+      to: "/incidents?status=regressed",
+      description: "Current regressed incidents across all projects",
+      delta: comparison?.regressed_delta
+    }
+  ];
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <Link
-        to="/incidents"
-        className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      >
-        <Card className="h-full cursor-pointer transition-colors hover:bg-muted/30">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardDescription>Active incidents</CardDescription>
-            <SirenIcon className="size-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <CardTitle className="text-2xl tabular-nums">
-              {activeIncidents !== undefined ? activeIncidents.toLocaleString() : "\u2014"}
-            </CardTitle>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {activeIncidents !== undefined
-                ? "Open or regressed incidents across all projects"
-                : "Loading\u2026"}
-            </p>
-          </CardContent>
-        </Card>
-      </Link>
-
-      <button
-        type="button"
-        onClick={scrollToIncidentsToday}
-        className="block w-full rounded-xl border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      >
-        <Card className="h-full cursor-pointer transition-colors hover:bg-muted/30">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardDescription>Incidents today</CardDescription>
-            <BellRingIcon className="size-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <CardTitle className="text-2xl tabular-nums">
-              {attentionToday !== undefined ? attentionToday.toLocaleString() : "\u2014"}
-            </CardTitle>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {attentionToday !== undefined
-                ? "Opened or regressed today across all projects"
-                : "Loading\u2026"}
-            </p>
-          </CardContent>
-        </Card>
-      </button>
-
-      <Link
-        to="/health-status"
-        className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      >
-        <Card className="h-full cursor-pointer transition-colors hover:bg-muted/30">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardDescription>Health status today</CardDescription>
-            <HeartPulseIcon className="size-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <CardTitle className="text-2xl">
-              {healthStatusToday !== undefined ? healthStatusToday.value : "\u2014"}
-            </CardTitle>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {healthStatusToday !== undefined ? healthStatusToday.description : "Loading\u2026"}
-            </p>
-          </CardContent>
-        </Card>
-      </Link>
-
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <CardDescription>Regressed incidents</CardDescription>
-          <RotateCcwIcon className="size-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <CardTitle className="text-2xl tabular-nums">
-            {regressedIncidents !== undefined ? regressedIncidents.toLocaleString() : "\u2014"}
-          </CardTitle>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {regressedIncidents !== undefined
-              ? "Current regressed incidents across all projects"
-              : "Loading\u2026"}
-          </p>
-        </CardContent>
-      </Card>
-    </div>
+    <StatCardGrid>
+      {cards.map(({ title, value, icon, to, description, delta }) => (
+        <OverviewStatCard
+          key={title}
+          title={title}
+          value={value}
+          icon={icon}
+          description={description}
+          to={to ?? undefined}
+          onClick={to === null ? onToday : undefined}
+          delta={delta}
+          period={to === null ? sameWeekday : period}
+          today={to === null}
+          healthState={to === "/health-status" ? health?.state : undefined}
+          days={to === null ? sparklineDays : undefined}
+          sparklinePeriod={period}
+        />
+      ))}
+    </StatCardGrid>
   );
+}
+
+export function StatCardGrid({ children }: { children: React.ReactNode }): JSX.Element {
+  return <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">{children}</div>;
+}
+
+export function OverviewStatCard({
+  title,
+  value,
+  icon: Icon,
+  to,
+  description,
+  delta,
+  period = "week",
+  today = false,
+  healthState,
+  days,
+  sparklinePeriod = "week",
+  onClick
+}: {
+  title: string;
+  value?: number | string | undefined;
+  icon: typeof SirenIcon;
+  to?: string | undefined;
+  description?: string | undefined;
+  delta?: number | null | undefined;
+  period?: string;
+  today?: boolean;
+  healthState?: HealthStatusTodaySummary["state"] | undefined;
+  days?: IncidentTrends["days"] | null | undefined;
+  sparklinePeriod?: "week" | "month";
+  onClick?: (() => void) | undefined;
+}): JSX.Element {
+  const healthIndicator =
+    healthState === "operational" ? "bg-success" : healthState === "down" ? "bg-warning" : null;
+  const focus =
+    "block min-w-0 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const card = (
+    <Card className="h-full gap-2 py-3 transition-colors hover:bg-muted/30 sm:gap-3 sm:py-4">
+      <CardHeader className="flex flex-row items-start justify-between gap-1 px-3 sm:px-4">
+        <CardDescription className="text-xs sm:text-sm">{title}</CardDescription>
+        <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      </CardHeader>
+      <CardContent className="grid flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr] gap-y-1 px-3 sm:gap-y-2 sm:px-4">
+        <CardTitle className="col-start-1 row-start-1 text-xl tabular-nums sm:col-span-2 sm:text-2xl">
+          {value?.toLocaleString() ?? "—"}
+        </CardTitle>
+        <div className="col-span-2 col-start-1 row-start-2 flex items-end self-end sm:col-span-1">
+          {delta == null ? (
+            <p className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
+              {healthIndicator && (
+                <span
+                  aria-hidden="true"
+                  className={`size-2 shrink-0 rounded-full ${healthIndicator}`}
+                />
+              )}
+              {description ?? "Loading…"}
+            </p>
+          ) : (
+            <Delta amount={delta} period={period} today={today} />
+          )}
+        </div>
+        {days && (
+          <IncidentSparkline
+            days={days}
+            period={sparklinePeriod}
+            className="col-start-2 row-start-1 ml-2 self-center sm:row-start-2 sm:self-end"
+          />
+        )}
+      </CardContent>
+    </Card>
+  );
+  if (to)
+    return (
+      <Link to={to} className={focus}>
+        {card}
+      </Link>
+    );
+  if (onClick)
+    return (
+      <button type="button" className={focus} onClick={onClick}>
+        {card}
+      </button>
+    );
+  return card;
 }

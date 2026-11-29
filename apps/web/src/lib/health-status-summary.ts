@@ -15,9 +15,10 @@ export interface HealthStatusTodaySummary {
 export function summarizeHealthStatusToday(
   checks: AvailabilityCheckRecord[],
   rollupsByCheckId: Map<string, AvailabilityCheckDailyRollupRecord[]>,
-  scope: "workspace" | "project"
+  scope?: "workspace" | "project"
 ): HealthStatusTodaySummary {
-  const suffix = scope === "workspace" ? "across all projects" : "in this project";
+  const suffix =
+    scope === "workspace" ? " across all projects" : scope === "project" ? " in this project" : "";
 
   if (checks.length === 0) {
     return {
@@ -32,7 +33,7 @@ export function summarizeHealthStatusToday(
     return {
       state: "down",
       value: formatHealthStatusUptime(checks, rollupsByCheckId),
-      description: `${formatCount(failing, "check")} failing ${suffix}`
+      description: `${formatCount(failing, "check")} failing${suffix}`
     };
   }
 
@@ -41,7 +42,7 @@ export function summarizeHealthStatusToday(
     return {
       state: "operational",
       value: formatHealthStatusUptime(checks, rollupsByCheckId),
-      description: `${formatCount(passing, "check")} passing ${suffix}`
+      description: `${formatCount(passing, "check")} passing${suffix}`
     };
   }
 
@@ -50,14 +51,14 @@ export function summarizeHealthStatusToday(
     return {
       state: "paused",
       value: "Paused",
-      description: `${formatCount(paused, "check")} paused ${suffix}`
+      description: `${formatCount(paused, "check")} paused${suffix}`
     };
   }
 
   return {
     state: "unknown",
     value: "No data",
-    description: `${formatCount(checks.length, "check")} waiting for first result ${suffix}`
+    description: `${formatCount(checks.length, "check")} waiting for first result${suffix}`
   };
 }
 

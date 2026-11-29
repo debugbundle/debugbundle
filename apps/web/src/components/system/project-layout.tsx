@@ -1,11 +1,21 @@
-import { useEffect, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode
+} from "react";
+import { createPortal } from "react-dom";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
 
+import { decodeProjectRouteKey, projectPath } from "../../lib/project-url.js";
+import { useDelayedVisibility } from "../../lib/use-delayed-visibility.js";
 import { CalloutCard } from "./callout-card.js";
 import { useProjectRoute } from "./project-route-context.js";
 import { Button } from "../ui/button.js";
 import { Skeleton } from "../ui/skeleton.js";
-import { Tabs, TabsList, TabsScrollArea, TabsTrigger } from "../ui/tabs.js";
+import { Tabs, TabsContent, TabsList, TabsToolbar, TabsTrigger } from "../ui/tabs.js";
 import { listProjects, type ProjectRecord } from "../../lib/api.js";
 import {
   getProjectEffectiveRole,
@@ -44,38 +54,48 @@ function canViewProjectMembers(project: ProjectRecord): boolean {
 export type ProjectTab = (typeof PROJECT_TABS)[number]["value"];
 
 function resolveActiveTab(pathname: string): ProjectTab {
-  for (const tab of PROJECT_TABS) {
-    if (tab.suffix !== "" && pathname.includes(`${tab.suffix}/`)) {
-      return tab.value;
-    }
-
-    if (tab.suffix !== "" && pathname.endsWith(tab.suffix)) {
-      return tab.value;
-    }
-  }
-  return "overview";
+  const segment = pathname.split("/")[3];
+  return PROJECT_TABS.find((tab) => tab.value === segment)?.value ?? "overview";
 }
 
 export interface ProjectContext {
   project: ProjectRecord;
   projectId: string;
+  projectPath: string;
   onProjectUpdated: (project: ProjectRecord) => void;
 }
 
+const ProjectTabActionsTarget = createContext<HTMLDivElement | null>(null);
+
+export function ProjectTabActions({ children }: { children: ReactNode }): JSX.Element | null {
+  const target = useContext(ProjectTabActionsTarget);
+  if (children == null || children === false) return null;
+  return target ? (
+    createPortal(children, target)
+  ) : (
+    <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
+  );
+}
+
 export function ProjectLayout(): JSX.Element {
-  const { projectId } = useParams<{ projectId: string }>();
+  const { projectId: routeKey } = useParams<{ projectId: string }>();
+  if (routeKey === undefined) return <Navigate replace to="/projects" />;
+  const projectId = decodeProjectRouteKey(routeKey);
+  return <ProjectScope key={projectId} projectId={projectId} />;
+}
+
+function ProjectScope({ projectId }: { projectId: string }): JSX.Element {
   const location = useLocation();
   const navigate = useNavigate();
   const { setActiveProject } = useProjectRoute();
   const [project, setProject] = useState<ProjectRecord | null | undefined>(undefined);
+  const [tabActions, setTabActions] = useState<HTMLDivElement | null>(null);
 
   const activeTab = resolveActiveTab(location.pathname);
+  const showLoading = useDelayedVisibility(project === undefined);
+  const canonicalPath = project ? projectPath(project) : null;
 
   useEffect(() => {
-    if (projectId === undefined) return;
-
-    setProject(undefined);
-    setActiveProject(null);
     let current = true;
 
     void (async () => {
@@ -96,8 +116,8 @@ export function ProjectLayout(): JSX.Element {
     };
   }, [projectId, setActiveProject]);
 
-  useEffect(() => {
-    if (projectId === undefined || project === null || project === undefined) {
+  useLayoutEffect(() => {
+    if (project === null || project === undefined) {
       return;
     }
 
@@ -134,22 +154,37 @@ export function ProjectLayout(): JSX.Element {
       ? PROJECT_TABS
       : PROJECT_TABS.filter((tab) => tab.value !== "members" || canViewProjectMembers(project));
 
-  if (projectId === undefined) {
-    return <Navigate replace to="/projects" />;
-  }
+  useEffect(() => {
+    if (!project || canonicalPath === null || isSharedProjectAccessSuspended(project)) return;
+    const prefix = /^\/projects\/[^/]+/.exec(location.pathname)?.[0];
+    if (prefix && prefix !== canonicalPath) {
+      const state: unknown = location.state;
+      void navigate(
+        {
+          pathname: canonicalPath + location.pathname.slice(prefix.length),
+          search: location.search,
+          hash: location.hash
+        },
+        { replace: true, state, preventScrollReset: true }
+      );
+    }
+  }, [canonicalPath, location, navigate, project]);
 
   function handleTabChange(value: string): void {
     const tab = visibleTabs.find((t) => t.value === value);
-    if (tab === undefined) return;
-    void navigate(`/projects/${projectId}${tab.suffix}`);
+    if (tab && canonicalPath) void navigate(canonicalPath + tab.suffix);
   }
 
   if (project === undefined) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-44 w-full" />
+      <div className="min-h-64 space-y-4" aria-busy="true">
+        {showLoading && (
+          <>
+            <Skeleton className="h-10 w-64" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-44 w-full" />
+          </>
+        )}
       </div>
     );
   }
@@ -170,7 +205,7 @@ export function ProjectLayout(): JSX.Element {
   }
 
   if (activeTab === "members" && !canViewProjectMembers(project)) {
-    return <Navigate replace to={`/projects/${projectId}`} />;
+    return <Navigate replace to={projectPath(project)} />;
   }
 
   if (isSharedProjectAccessSuspended(project)) {
@@ -196,23 +231,31 @@ export function ProjectLayout(): JSX.Element {
 
   return (
     <div className="min-w-0 space-y-6">
-      <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <TabsScrollArea>
-          <TabsList className="min-w-max justify-start">
+      <Tabs activationMode="manual" value={activeTab} onValueChange={handleTabChange}>
+        <TabsToolbar actionsRef={setTabActions}>
+          <TabsList aria-label="Project sections" className="min-w-max justify-start">
             {visibleTabs.map((tab) => (
               <TabsTrigger key={tab.value} value={tab.value} className="shrink-0 flex-none px-3">
                 {tab.label}
               </TabsTrigger>
             ))}
           </TabsList>
-        </TabsScrollArea>
+        </TabsToolbar>
+        <TabsContent value={activeTab} className="mt-2 text-base">
+          <ProjectTabActionsTarget.Provider value={tabActions}>
+            <Outlet
+              context={
+                {
+                  project,
+                  projectId,
+                  projectPath: canonicalPath ?? projectPath(project),
+                  onProjectUpdated: handleProjectUpdated
+                } satisfies ProjectContext
+              }
+            />
+          </ProjectTabActionsTarget.Provider>
+        </TabsContent>
       </Tabs>
-
-      <Outlet
-        context={
-          { project, projectId, onProjectUpdated: handleProjectUpdated } satisfies ProjectContext
-        }
-      />
     </div>
   );
 }

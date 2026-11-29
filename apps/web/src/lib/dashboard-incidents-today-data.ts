@@ -12,7 +12,8 @@ export type DashboardIncidentsTodayCursor = {
 export async function loadDashboardAttentionIncidentPage(
   todayWindow: LocalDayWindow,
   cursor: string | null,
-  pageSize = DASHBOARD_INCIDENTS_TODAY_PAGE_SIZE
+  pageSize = DASHBOARD_INCIDENTS_TODAY_PAGE_SIZE,
+  projectId?: string
 ): Promise<{
   items: IncidentRecord[];
   nextCursor: string | null;
@@ -27,7 +28,8 @@ export async function loadDashboardAttentionIncidentPage(
   while (items.length < pageSize) {
     const response = await listDashboardAttentionIncidentMatches(
       todayWindow,
-      currentCursor.sourceCursor
+      currentCursor.sourceCursor,
+      projectId
     );
     scannedMatches += response.matchedIncidents.length;
     remainingSourceCursor =
@@ -85,7 +87,7 @@ export async function loadDashboardAttentionIncidentPage(
     const remainingMatches =
       remainingSourceCursor === null
         ? 0
-        : await countDashboardAttentionIncidents(todayWindow, remainingSourceCursor);
+        : await countDashboardAttentionIncidents(todayWindow, remainingSourceCursor, projectId);
     return {
       items,
       nextCursor,
@@ -97,12 +99,17 @@ export async function loadDashboardAttentionIncidentPage(
 
 async function countDashboardAttentionIncidents(
   todayWindow: LocalDayWindow,
-  sourceCursor: string | null
+  sourceCursor: string | null,
+  projectId?: string
 ): Promise<number> {
   let total = 0;
 
   while (true) {
-    const response = await listDashboardAttentionIncidentMatches(todayWindow, sourceCursor);
+    const response = await listDashboardAttentionIncidentMatches(
+      todayWindow,
+      sourceCursor,
+      projectId
+    );
     total += response.matchedIncidents.length;
 
     if (
@@ -150,7 +157,8 @@ function decodeDashboardIncidentsTodayCursor(value: string | null): DashboardInc
 
 async function listDashboardAttentionIncidentMatches(
   todayWindow: LocalDayWindow,
-  sourceCursor: string | null
+  sourceCursor: string | null,
+  projectId?: string
 ): Promise<{
   matchedIncidents: IncidentRecord[];
   nextSourceCursor: string | null;
@@ -158,6 +166,7 @@ async function listDashboardAttentionIncidentMatches(
 }> {
   const response = await listIncidents({
     limit: DASHBOARD_INCIDENTS_TODAY_SCAN_LIMIT,
+    ...(projectId ? { projectId } : {}),
     ...(sourceCursor === null ? {} : { cursor: sourceCursor })
   });
   const matchedIncidents = response.incidents.filter((incident) =>

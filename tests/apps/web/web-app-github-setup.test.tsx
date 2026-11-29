@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { describe, afterEach, expect, it, vi } from "vitest";
@@ -51,7 +52,7 @@ describe("github setup", () => {
         return jsonResponse(200, { activations: [] });
       }
 
-      if (url.endsWith("/v1/projects/proj_123/availability-checks?limit=100")) {
+      if (url.includes("/v1/projects/proj_123/availability-checks?limit=100")) {
         return jsonResponse(200, {
           checks: [],
           limits: {
@@ -261,15 +262,9 @@ describe("github setup", () => {
     expect(failedRow).toBeDefined();
     expect(deliveredRow).toBeDefined();
     expect(
-      within(failedRow as HTMLTableRowElement).getByRole("button", { name: /retry delivery/i })
-    ).toBeInTheDocument();
-    expect(
-      within(deliveredRow as HTMLTableRowElement).queryByRole("button", { name: /retry delivery/i })
+      within(deliveredRow!).queryByRole("button", { name: /^Actions for delivery / })
     ).toBeNull();
-
-    await user.click(
-      within(failedRow as HTMLTableRowElement).getByRole("button", { name: /retry delivery/i })
-    );
+    await selectRowAction(user, failedRow!, "Retry delivery");
 
     await waitFor(() => {
       expect(
@@ -583,6 +578,8 @@ describe("github setup", () => {
     expect(screen.getByText(/debugbundle\/app/i)).toBeInTheDocument();
     expect(screen.getByText(/high severity incidents/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /create rule/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /retry delivery/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Actions for delivery / })
+    ).not.toBeInTheDocument();
   });
 });

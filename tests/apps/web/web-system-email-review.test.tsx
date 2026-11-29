@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { selectRowAction } from "./web-table-menu-helpers.js";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -41,17 +42,25 @@ describe("web app — system email review", () => {
     render(<App initialEntries={["/__dev/system-emails"]} />);
 
     expect(await screen.findByRole("heading", { name: /system emails/i })).toBeInTheDocument();
-    expect(screen.getByText(/local-only review surface for every email debugbundle currently sends/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/local-only review surface for every email debugbundle currently sends/i)
+    ).toBeInTheDocument();
     expect(screen.getAllByText(/email sign-in code/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/no-card trial ending soon \(7-day reminder\)/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/no-card trial ending soon \(1-day reminder\)/i).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/no-card trial ending soon \(7-day reminder\)/i).length
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/no-card trial ending soon \(1-day reminder\)/i).length
+    ).toBeGreaterThan(0);
     expect(screen.getAllByText(/webhook auto-disabled/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/your debugbundle sign-in code/i)).toBeInTheDocument();
 
-    const reminderRow = screen.getAllByText(/no-card trial ending soon \(7-day reminder\)/i)[0]?.closest("tr");
+    const reminderRow = screen
+      .getAllByText(/no-card trial ending soon \(7-day reminder\)/i)[0]
+      ?.closest("tr");
     expect(reminderRow).not.toBeNull();
 
-    await user.click(within(reminderRow as HTMLTableRowElement).getByRole("button", { name: /^view$/i }));
+    await selectRowAction(user, reminderRow as HTMLTableRowElement, "View");
 
     await waitFor(() => {
       expect(screen.getByText(/debugbundle: 7 day\(s\) left in your trial/i)).toBeInTheDocument();
@@ -62,10 +71,19 @@ describe("web app — system email review", () => {
     const desktopPreview = screen.getByTitle(/html desktop preview/i);
     expect(desktopPreview).toBeInTheDocument();
     expect(desktopPreview).toHaveAttribute("srcdoc", expect.stringContaining("<!DOCTYPE html>"));
-    expect(desktopPreview).toHaveAttribute("srcdoc", expect.stringContaining("<html lang=\"en\">"));
-    expect(desktopPreview).toHaveAttribute("srcdoc", expect.stringContaining("/email/debugbundle-mark.png"));
-    expect(desktopPreview).toHaveAttribute("srcdoc", expect.not.stringContaining("app.debugbundle.local/email/debugbundle-mark.png"));
-    expect(desktopPreview).toHaveAttribute("srcdoc", expect.not.stringContaining("font-family: Inter, ui-sans-serif"));
+    expect(desktopPreview).toHaveAttribute("srcdoc", expect.stringContaining('<html lang="en">'));
+    expect(desktopPreview).toHaveAttribute(
+      "srcdoc",
+      expect.stringContaining("/email/debugbundle-mark.png")
+    );
+    expect(desktopPreview).toHaveAttribute(
+      "srcdoc",
+      expect.not.stringContaining("app.debugbundle.local/email/debugbundle-mark.png")
+    );
+    expect(desktopPreview).toHaveAttribute(
+      "srcdoc",
+      expect.not.stringContaining("font-family: Inter, ui-sans-serif")
+    );
     expect(screen.getByRole("button", { name: /send preview email/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /mobile view/i }));
@@ -74,7 +92,7 @@ describe("web app — system email review", () => {
 
     const dailyRow = screen.getByText("Daily incident digest (two projects)").closest("tr");
     expect(dailyRow).not.toBeNull();
-    await user.click(within(dailyRow as HTMLTableRowElement).getByRole("button", { name: /^view$/i }));
+    await selectRowAction(user, dailyRow as HTMLTableRowElement, "View");
     expect(screen.getByText("[DebugBundle Daily] 2 new unresolved incidents")).toBeInTheDocument();
     const dailyPreview = screen.getByTitle(/html mobile preview/i);
     expect(dailyPreview).toHaveAttribute("srcdoc", expect.stringContaining("Checkout API"));
@@ -96,7 +114,11 @@ describe("web app — system email review", () => {
 
     render(<App initialEntries={["/__dev/system-emails"]} />);
 
-    expect(await screen.findByText(/this local review page is restricted to owners/i)).toBeInTheDocument();
-    expect(screen.getByText(/aggregates account, billing, and operational copy in one place/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/this local review page is restricted to owners/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/aggregates account, billing, and operational copy in one place/i)
+    ).toBeInTheDocument();
   });
 });

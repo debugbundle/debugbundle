@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -117,9 +118,7 @@ describe("GitHub delivery visibility", () => {
     expect(screen.getByText("First failure")).toBeInTheDocument();
     const firstFailureRow = screen.getByText("First failure").closest("tr");
     expect(firstFailureRow).not.toBeNull();
-    await user.click(
-      within(firstFailureRow as HTMLTableRowElement).getByRole("button", { name: "Retry delivery" })
-    );
+    await selectRowAction(user, firstFailureRow as HTMLTableRowElement, "Retry delivery");
     await waitFor(() => expect(screen.queryByRole("button", { name: /hide cleared/i })).toBeNull());
 
     secondView.unmount();

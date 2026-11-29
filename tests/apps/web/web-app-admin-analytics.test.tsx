@@ -161,6 +161,13 @@ describe("web app — admin analytics", () => {
         });
       }
 
+      if (
+        url.endsWith("/v1/admin/analytics/access-status") ||
+        url.endsWith("/v2/offers/operator/access-status")
+      ) {
+        return jsonResponse(200, { status: "ready" });
+      }
+
       if (url.endsWith("/v1/admin/analytics/summary")) {
         return jsonResponse(200, {
           summary: createSummary()
@@ -183,9 +190,9 @@ describe("web app — admin analytics", () => {
     expect(
       (await screen.findByRole("heading", { name: "Internal Analytics" })).closest("header")
     ).not.toBeNull();
-    const programmes = await screen.findByRole("link", { name: "Programmes & offers" });
-    expect(programmes).toHaveAttribute("href", "/programmes");
-    expect(programmes.parentElement).toContainElement(screen.getByText("UTC windows"));
+    expect(await screen.findByRole("tab", { name: "Programmes & offers" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Maintenance" })).toBeNull();
+    expect(await screen.findByText("UTC windows")).toBeInTheDocument();
     expect(screen.getByText("Active this month")).toBeInTheDocument();
     expect(screen.getByText("1,200")).toBeInTheDocument();
     expect(screen.getByText("80%")).toBeInTheDocument();
@@ -226,7 +233,7 @@ describe("web app — admin analytics", () => {
 
     expect(await screen.findByText(/continue with email/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/analytics access requires an email-authenticated session/i)
+      screen.getByText(/internal tools access requires an email-authenticated session/i)
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /send code/i })).toBeInTheDocument();
   });

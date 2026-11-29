@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { openRowMenu } from "./web-table-menu-helpers.js";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { useState } from "react";
@@ -172,11 +173,14 @@ describe("web app — project capture rules", () => {
     expect(screen.getByText(/demote analytics resource errors/i)).toBeInTheDocument();
     expect(screen.getByText(/known third-party browser resource noise/i)).toBeInTheDocument();
 
-    const pauseButton = screen.getByRole("button", { name: /^pause$/i });
-    expect(pauseButton.textContent).toBe("");
-    await user.hover(pauseButton);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Pause");
-    await user.click(pauseButton);
+    const pause = within(await openRowMenu(user, /^Actions for capture rule /)).getByRole(
+      "menuitem",
+      {
+        name: "Pause"
+      }
+    );
+    expect(pause.querySelector(".lucide-pause")).toBeInTheDocument();
+    await user.click(pause);
 
     await waitFor(() => {
       expect(
@@ -189,11 +193,13 @@ describe("web app — project capture rules", () => {
     });
 
     expect(await screen.findByText(/^disabled$/i)).toBeInTheDocument();
-    const enableButton = screen.getByRole("button", { name: /^enable$/i });
-    expect(enableButton.textContent).toBe("");
-    await user.unhover(enableButton);
-    await user.hover(enableButton);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Enable");
+    const enable = within(await openRowMenu(user, /^Actions for capture rule /)).getByRole(
+      "menuitem",
+      {
+        name: "Enable"
+      }
+    );
+    expect(enable.querySelector(".lucide-play")).toBeInTheDocument();
   });
 
   it("shows capture rules in preview-only mode for shared members", async () => {
@@ -278,9 +284,7 @@ describe("web app — project capture rules", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/members can review project capture rules here/i)).toBeInTheDocument();
     expect(await screen.findByText(/demote analytics resource errors/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^pause$/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^edit$/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^delete$/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Actions for capture rule / })).toBeNull();
   });
 
   it("wraps long fingerprint matcher values inside the matcher column", async () => {
@@ -459,7 +463,7 @@ describe("web app — project capture rules", () => {
     expect(await screen.findByText(/capture rule 01/i)).toBeInTheDocument();
     expect(screen.getByText(/capture rule 06/i)).toBeInTheDocument();
     expect(screen.queryByText(/capture rule 07/i)).toBeNull();
-    expect(screen.getAllByRole("button", { name: /^pause$/i })).toHaveLength(6);
+    expect(screen.getAllByRole("button", { name: /^Actions for capture rule / })).toHaveLength(6);
 
     await user.click(screen.getByRole("button", { name: /go to next page/i }));
 

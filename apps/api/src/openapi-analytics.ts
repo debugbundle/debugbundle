@@ -21,6 +21,7 @@ import {
   AnalyticsIncidentImpactResponseSchema,
   AnalyticsReferrerMetricsResponseSchema,
   AnalyticsRouteMetricsResponseSchema,
+  AnalyticsUsageSeriesSchema,
   AnalyticsUsageSummaryResponseSchema,
   AnalyticsSavedFunnelCreateSchema,
   AnalyticsSavedFunnelKeySchema,
@@ -467,11 +468,29 @@ export function createAnalyticsMetricOpenApiOperations(options: {
       summary: "Get aggregate AnalyticsBundle usage summary metrics for a project",
       tags: ["Analytics"],
       security: options.anyMemberAuth,
-      query: AnalyticsSummaryQuerySchema,
+      query: AnalyticsSummaryQuerySchema.extend({
+        include_series: z.enum(["true", "false"]).optional()
+      }),
       responses: {
         "200": {
           description: "Analytics usage summary metrics.",
           schema: analyticsUsageSummaryResponse
+        },
+        ...responses
+      }
+    },
+    {
+      method: "get",
+      path: "/v1/analytics/series",
+      operationId: "getAnalyticsSeries",
+      summary: "Get bounded project analytics time buckets without a usage summary",
+      tags: ["Analytics"],
+      security: options.anyMemberAuth,
+      query: AnalyticsSummaryQuerySchema,
+      responses: {
+        "200": {
+          description: "Analytics usage time series.",
+          schema: component("AnalyticsUsageSeriesResponse", AnalyticsUsageSeriesSchema)
         },
         ...responses
       }

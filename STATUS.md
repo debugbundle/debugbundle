@@ -1,3 +1,69 @@
+# Non Priorities 1–11 local candidate
+
+The [single-phase execution plan](spec/local/proposals/non-priorities-1-11-implementation-plan-2026-11-27.md)
+tracks the local changes against `a97162ee5cdd`. Item 6 retains its existing release
+receipt.
+
+- Items 1–3 add notification setup guidance, separate environment filters and
+  configurable availability incident severity using the existing dashboard controls.
+- Items 4–5 add durable object cleanup and opt-in atomic monthly admission for raw
+  events, analytics, bundle requests, alerts, webhook deliveries and probe activations.
+- Item 7 covers operator maintenance and verified availability. Project Health uses its original daily cards with maintenance exclusions.
+- Item 11 implements the approved incident dashboard locally. The incident list loads independently. One cached trend response supplies both comparisons and sparkline ranges, plus the project breakdown. The selector sits in the dashboard header and the full-width project bar has its legend below it. The phone layout puts the list before the project strip. Existing installations build comparison history after migration 202611270013.
+- Items 8–10 add pending project invite resend, bounded CLI Pino and Go log parsing,
+  and evidence-based review of possible 404 regressions.
+
+Dashboard-specific verification passed 109 API, CLI, MCP, wrapper, demo and web tests across 19 suites. Four Postgres integration cases covered the trend projection and predecessor migration. Component tests exercised 375 px and 1280 px viewports, filtered-list navigation and independent loading. A read against 10,000 synthetic incidents in a disposable local database took 45 ms initially and 40–44 ms on five repeat reads. These timings cover the aggregate query. The demo retains its incident split across local midnight.
+
+The 404 review uses exact retained scope. Current policy edits apply project-wide,
+so the suggestion does not carry an automatic apply action. Hosted runtime
+activation, exact package distribution and mailbox delivery remain separate from
+local qualification.
+
+Combined local qualification passed 224 Postgres and LocalStack cases across
+27 suites, plus workspace typecheck, lint and focused interface tests. The
+isolated compatibility harness passed credential and capture-rule client checks,
+forward migration and rollback against the recorded deployed revision
+`66e8a15e6f1f54ef610a29e9063d94aa38428949`. The dashboard, CLI, ordinary MCP
+and OpenClaw built locally. The built CLI processed logger-emitted Go JSON into
+a local incident. Both Compose profiles validate with synthetic configuration.
+The 146 regression groups passed between the initial run and isolated reruns.
+The unchanged coverage gate passed for all 194 changed source files after
+merging that evidence with the focused coverage runs.
+
+The pre-testing review fixed delayed outage bundle severity, maintenance
+visibility in CLI and MCP reads, self-host rollout defaults and idle PHP log
+delivery. It added end-to-end cases for notification retry and billing, midnight
+maintenance and report totals, and merged-project deletion with a pending
+charge. The default integration run passed all 207 cases in 48 suites with the
+built SDK enabled. The reviewed client and worker paths passed 161 cases across
+20 suites. The changed-source coverage gate passed for 194 files using fresh
+coverage for each production file edited in the review. The site passed 137
+tests and exported 153 pages. Workspace lint, workspace and site typecheck,
+and the local predecessor API migration and rollback rehearsal passed.
+[Review and acceptance evidence](spec/local/proposals/non-priorities-1-11-implementation-plan-2026-11-27.md#review-before-further-testing)
+
+## Project Improvements and documentation, 29 November 2026
+
+Projects → Improvements now shows post-deploy 404 suggestions in a compact table. Project readers on every plan can inspect the evidence. The panel loads on expansion and pages the most recent 20 suggestions locally, ten at a time. The demo project includes one route. A 20-route test covers both pages, keyboard access to the evidence and the number of requests.
+
+Updated the public guides for project navigation, 404 review, availability history, maintenance, billing, webhooks and analytics. The local site passed 138 tests and typecheck, and exported 153 pages. Readback checked the changed text in 11 guides, both links between 404 review and capture policy, and all 11 generated reference files against the core generator.
+
+## Documentation verification, 28 November 2026
+
+Checked the public guides and repository contracts for items 1–12 against the local candidate. The guides now cover alert coverage and environment filters, outage severity, planned maintenance and the monitor’s own network failures, invite resend, log conversion, 404 review, dashboard comparisons, deletion and allowance behavior. SDK diagnostics retain their existing public guide and release evidence. The site dependency patch remains under Unreleased. The standalone site now includes all four downloadable schemas and both bundle examples in its version-controlled file selection.
+
+The static export built 153 pages and passed typecheck and 138 site tests. Readback verified the changed content in 18 exported guides, nine internal links and all 11 generated reference artifacts. The actual CLI parser accepted the three published input examples and converted records from Python, Ruby, Java, .NET and Rust. The repository passed 73 documentation, SDK and parser tests plus 11 agent-guidance tests. The refreshed repository skill and profile also passed validation.
+
+The live availability and log guides still describe the previous release. The live OpenAPI reference lacks the new project routes, and the published ordinary MCP schema lists 234 tools compared with 241 in this local candidate. [Published availability guide](https://debugbundle.com/docs/availability-checks/) · [Published OpenAPI](https://debugbundle.com/openapi.json) · [Published MCP schema](https://debugbundle.com/schemas/mcp-tools.json)
+
+# Public-site dependency audit, 28 November 2026
+
+- GitHub records all 26 September alerts (#1–26) as fixed on 18 September in site 1.4.0. Its lockfile moved Next.js to 16.3.5 (12 alerts, including both critical advisories fixed upstream in 16.3.3), PostCSS to 8.5.23 (4), js-yaml to 4.3.2 (4), sharp to 0.35.4 (2), nanoid to 3.3.18 (2), esbuild to 0.28.1 (1) and baseline-browser-mapping to 2.11.0 (1). [September fix](https://github.com/debugbundle/site/commit/d227e7bec6b57cad02cb0cc6879db67ec7e1bf72)
+- On 28 November GitHub reported 14 open entries on site `main` at `f0a88e4`. They cover seven November Next.js advisories, each listed for both the manifest and the lockfile. All seven are moderate and concern server features outside the static export. The local patch updates Next.js 16.4.1 to 16.4.5 and its matching framework packages. GitHub rescans after the patch reaches the default branch. [Dependabot](https://github.com/debugbundle/site/security/dependabot)
+- Frozen install succeeded. The raw registry audit returned zero advisories across the patched graph. The strict low-severity audit independently passed with zero exceptions applied. The hash- and behaviour-verified Zod 3 backport policy remains available. The site graph contains only Zod 4. The existing Fumadocs peer warning for Zod 4.6.6 with 4.6.7 installed also appeared on the pre-patch graph. [Audit implementation](site/scripts/dependency-audit.mjs)
+- The patched candidate passed 137 tests, TypeScript and a 153-page static build. Eight read-only checks against the current deployment verified the homepage, docs, blog, pricing, robots, sitemap, OpenAPI and the branded 404. The patch is local. Publication and deployment require separate authorisation.
+
 # GitHub status client patch 1.30.1 released
 
 CLI, ordinary MCP, OpenClaw and the portable ClawHub skill are public at 1.30.1.

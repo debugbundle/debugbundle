@@ -1,12 +1,55 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createServer, request as httpRequest } from "node:http";
 import { once } from "node:events";
 import { BundleV1Schema } from "../../packages/shared-types/src/index.js";
+import { AvailabilityMaintenanceWindowSchema } from "../../packages/shared-types/src/availability-maintenance.js";
+import { RequestRouteSuggestionsSchema } from "../../packages/shared-types/src/request-route-suggestions.js";
 
 import { createDevMockApi } from "../../scripts/dev-mock/api.js";
 import { createDevMockMiddleware, devMockEnabled } from "../../apps/web/dev-mock-plugin.js";
 
 describe("opt-in local dashboard mocks", () => {
+  it("shows maintenance history and round-trips a local window", () => {
+    const api = createDevMockApi();
+    const root = "/v1/operator/availability-maintenance";
+    expect(api.handle("GET", root + "/access-status").body).toEqual({ status: "ready" });
+    const read = () =>
+      AvailabilityMaintenanceWindowSchema.array().parse(
+        (api.handle("GET", root).body as { windows: unknown }).windows
+      );
+    expect(read()[0]?.ended_at).toBeTruthy();
+    const input = {
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      reason: "Demo work"
+    };
+    expect(api.handle("POST", root, input).status).toBe(201);
+    const active = read()[0]!;
+    expect(active.reason).toBe(input.reason);
+    expect(api.handle("POST", root, input).status).toBe(409);
+    expect(api.handle("POST", root + "/" + active.id + "/end", {}).status).toBe(200);
+    expect(read()[0]?.ended_at).toBeTruthy();
+    api.handle("POST", "/v1/auth/logout");
+    expect(api.handle("GET", root).status).toBe(401);
+  });
+
+  it("shows project-specific 404 evidence and respects the current capture policy", () => {
+    const api = createDevMockApi();
+    const root = "/v1/projects/00000000-0000-4000-8000-000000000001/capture-policy";
+    const path = root + "/404-suggestions";
+    const read = () => RequestRouteSuggestionsSchema.parse(api.handle("GET", path).body);
+    expect(read().suggestions[0]).toMatchObject({ method: "GET", already_promoted: false });
+    expect(api.handle("PATCH", root, { immediate_client_error_statuses: [404] }).status).toBe(200);
+    expect(read().suggestions[0]?.already_promoted).toBe(true);
+    expect(api.handle("PATCH", root, { capture_request_events: null }).status).toBe(200);
+    expect(read()).toEqual({ coverage: "limited", suggestions: [] });
+    expect(api.handle("GET", path.replace("000001/", "000002/")).body).toEqual(read());
+    expect(api.handle("GET", "/v1/projects/missing/capture-policy/404-suggestions").status).toBe(
+      404
+    );
+    api.handle("POST", "/v1/auth/logout");
+    expect(api.handle("GET", path).status).toBe(401);
+  });
+
   it("requires development serve mode and rejects production startup", () => {
     expect(devMockEnabled("serve", "development", {})).toBe(false);
     expect(devMockEnabled("serve", "development", { DEBUGBUNDLE_DEV_MOCK: "true" })).toBe(true);
@@ -35,20 +78,56 @@ describe("opt-in local dashboard mocks", () => {
       "GET",
       "/v1/incidents?project_id=00000000-0000-4000-8000-000000000001&status=open&limit=10"
     );
-    expect(page.body).toMatchObject({ total_count: 22, total_pages: 3, next_cursor: "10" });
+    expect(page.body).toMatchObject({ total_count: 13, total_pages: 2, next_cursor: "10" });
     expect(
       api.handle(
         "GET",
         "/v1/incidents?status=active&project_id=00000000-0000-4000-8000-000000000001&limit=20"
       ).body
-    ).toMatchObject({ total_count: 22, total_pages: 2 });
+    ).toMatchObject({ total_count: 13, total_pages: 1 });
     expect(
       api.handle("GET", "/v1/incidents?project_id=00000000-0000-4000-8000-000000000002").body
     ).toMatchObject({
-      incidents: [],
-      total_count: 0
+      total_count: 7
+    });
+    const summary = api.handle("GET", "/v1/incidents/trends?timezone=Europe%2FLjubljana");
+    expect(summary.body).toMatchObject({
+      today: 24,
+      projects: [{ count: 14 }, { count: 7 }, { count: 3 }],
+      week: { active_delta: -4 }
+    });
+    expect(summary.body).toHaveProperty("month_days", expect.any(Array));
+    const series = summary.body as { days: unknown[]; month_days: unknown[] };
+    expect(series.month_days.length).toBeGreaterThan(series.days.length);
+    expect(series.month_days.slice(-7)).toEqual(series.days);
+    api.handle("POST", "/v1/incidents/inc_long/resolve");
+    expect(api.handle("GET", "/v1/incidents/trends").body).toMatchObject({
+      today: 24,
+      week: { active_delta: -5 }
     });
     expect(api.handle("GET", "/v1/incidents?limit=wat").status).toBe(400);
+  });
+
+  it("keeps the demo activity on the local day across midnight and preserves simulated status edits", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-11-27T22:59:50Z"));
+      const api = createDevMockApi();
+      api.handle("POST", "/v1/incidents/inc_long/resolve");
+      vi.setSystemTime(new Date("2026-11-27T23:01:00Z"));
+      expect(
+        api.handle("GET", "/v1/incidents/trends?timezone=Europe%2FLjubljana").body
+      ).toMatchObject({
+        today: 24,
+        active: 22,
+        projects: [{ count: 14 }, { count: 7 }, { count: 3 }]
+      });
+      expect(api.handle("GET", "/v1/incidents/inc_long").body).toMatchObject({
+        incident: { status: "resolved", first_seen_at: "2026-11-27T23:01:00.000Z" }
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("supports incident, alert, health and delivery mutations in memory only", () => {

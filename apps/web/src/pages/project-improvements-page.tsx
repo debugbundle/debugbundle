@@ -1,3 +1,5 @@
+import { RequestRouteSuggestionsCard } from "../components/system/request-route-suggestions-card.js";
+import { getProjectEffectiveRole } from "../lib/project-access.js";
 import { SparklesIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
@@ -59,7 +61,7 @@ const IMPROVEMENT_STATUS_FILTER_OPTIONS: Array<{ value: ImprovementStatusFilter;
 
 export function ProjectImprovementsPage(): JSX.Element {
   const navigate = useNavigate();
-  const { project, projectId } = useOutletContext<ProjectContext>();
+  const { project, projectId, projectPath } = useOutletContext<ProjectContext>();
   const [statusFilter, setStatusFilter] = useState<ImprovementStatusFilter>("open");
   const [pageSize, setPageSize] = useState(20);
   const [sort, setSort] = useState<SortState<ImprovementSortField>>({
@@ -67,6 +69,8 @@ export function ProjectImprovementsPage(): JSX.Element {
     direction: "desc"
   });
   const [bulkAction, setBulkAction] = useState<"resolved" | "unresolved" | null>(null);
+  const role = getProjectEffectiveRole(project);
+  const canEditCapturePolicy = role === "owner" || role === "admin";
   const hostedImprovementsEnabled = project.organization_plan !== "free";
   const {
     items: improvements,
@@ -196,6 +200,12 @@ export function ProjectImprovementsPage(): JSX.Element {
 
   return (
     <div className="flex flex-col gap-4">
+      <RequestRouteSuggestionsCard
+        projectId={projectId}
+        {...(canEditCapturePolicy
+          ? { capturePolicyPath: projectPath + "/settings#capture-policy" }
+          : {})}
+      />
       {!hostedImprovementsEnabled ? (
         <HostedImprovementsUpgradeCallout scope="project" />
       ) : (
@@ -320,9 +330,7 @@ export function ProjectImprovementsPage(): JSX.Element {
                         return;
                       }
 
-                      void navigate(
-                        `/projects/${projectId}/improvements/${improvement.improvement_id}`
-                      );
+                      void navigate(`${projectPath}/improvements/${improvement.improvement_id}`);
                     }}
                     projectScoped
                   />

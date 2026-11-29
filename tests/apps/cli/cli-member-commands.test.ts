@@ -6,6 +6,7 @@ import {
   listInvitesCommand,
   inviteMemberCommand,
   cancelInviteCommand,
+  resendInviteWithAuthCommand,
   updateMemberRoleCommand,
   removeMemberCommand,
   leaveProjectCommand,
@@ -35,6 +36,7 @@ function stubApi(): ReturnType<typeof createMemberApi> {
     listInvites: vi.fn().mockResolvedValue({ invites: [inviteFixture] }),
     inviteMember: vi.fn().mockResolvedValue({ invite: inviteFixture }),
     cancelInvite: vi.fn().mockResolvedValue({ invite: inviteFixture }),
+    resendInvite: vi.fn().mockResolvedValue({ invite: inviteFixture }),
     updateMemberRole: vi.fn().mockResolvedValue({ member: { ...memberFixture, role: "member" } }),
     removeMember: vi.fn().mockResolvedValue({ member: memberFixture }),
     leaveProject: vi.fn().mockResolvedValue({ member: { ...memberFixture, role: "member", membership_type: "collaborator" } })
@@ -42,6 +44,54 @@ function stubApi(): ReturnType<typeof createMemberApi> {
 }
 
 describe("member CLI commands", () => {
+  it("resends on the saved connection and reports cooldown and provider rejection", async () => {
+    const delivery = { invite: inviteFixture };
+    const cooldown = { error: "project_invite_resend_cooldown", retry_after_seconds: 23 };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 200, body: delivery })
+      .mockResolvedValueOnce({ status: 200, body: delivery })
+      .mockResolvedValueOnce({ status: 429, body: cooldown })
+      .mockResolvedValueOnce({ status: 429, body: cooldown })
+      .mockResolvedValueOnce({
+        status: 503,
+        body: { error: "project_invite_delivery_rejected", ...delivery }
+      });
+    const dependencies = {
+      readAuthState: vi.fn().mockResolvedValue({
+        base_url: "https://selfhost.debugbundle.test",
+        bearer_token: "dbundle_mem_saved"
+      }),
+      createHttpClient: vi.fn().mockReturnValue({ request })
+    };
+    const input = { projectId: inviteFixture.project_id, inviteId: inviteFixture.invite_id };
+    expect(await resendInviteWithAuthCommand(input, dependencies)).toEqual({
+      exitCode: 0,
+      output: `Invite resent to ${inviteFixture.email}.`
+    });
+    expect(request).toHaveBeenCalledWith({
+      method: "POST",
+      path: `/v1/projects/${input.projectId}/invites/${input.inviteId}/resend`,
+      bearerToken: "dbundle_mem_saved"
+    });
+    expect(await resendInviteWithAuthCommand({ ...input, json: true }, dependencies)).toEqual({
+      exitCode: 0,
+      output: JSON.stringify(delivery)
+    });
+    expect(await resendInviteWithAuthCommand(input, dependencies)).toEqual({
+      exitCode: 1,
+      output: "Wait 23 seconds before resending this invitation."
+    });
+    expect(await resendInviteWithAuthCommand({ ...input, json: true }, dependencies)).toEqual({
+      exitCode: 1,
+      output: JSON.stringify(cooldown)
+    });
+    expect(await resendInviteWithAuthCommand(input, dependencies)).toEqual({
+      exitCode: 1,
+      output: "project_invite_delivery_rejected"
+    });
+  });
+
   it("list members returns formatted output", async () => {
     const api = stubApi();
     const result = await listMembersCommand(

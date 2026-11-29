@@ -482,6 +482,21 @@ Native logger level/silent/processor filtering runs before SDK capture; enabled-
 - **When** a monitor-internal error interrupts either sequence
 - **Then** the raw result remains inspectable, both threshold counters and the last known customer status remain unchanged, and no customer incident or alert is opened or resolved
 - **And** repeated monitor-internal errors produce a bounded operator signal
+- **When** several customer checks time out or lose DNS/connectivity on the same worker, concurrent checks share a bounded verification round. If both references fail to connect, even a threshold of one produces only raw unverified observations. A pre-existing incident stays open and the uptime denominator does not grow.
+- Waiting for shared verification releases the customer execution slot. Healthy checks in the claimed batch can finish during verification, and concurrent customer requests and result processing together stay within the configured worker limit.
+- **When** either reference responds, each customer failure counts normally. A customer HTTP 503 follows its configured status range immediately. A later ambiguous failure triggers fresh verification after worker recovery.
+
+### AC-AVC-SEVERITY: Availability outage severity
+
+A predecessor check upgrades to high, and new production checks default to critical.
+Create and update accept a supported override across management interfaces.
+Omission on update preserves severity. Editing an active outage leaves its saved
+severity intact. A later regression of that check uses the new severity across
+incident storage, bundle generation and outbound evaluation. Duplicate results
+preserve the recorded outage episode severity. A delayed availability bundle job
+retains the severity of its triggering episode even if the incident regresses again
+before the worker builds the bundle. Previously queued jobs use the persisted
+incident severity when the episode value is absent.
 
 ### AC-AVC-03: Tier Capacity Preserves Existing Checks Gracefully
 
@@ -519,6 +534,15 @@ Native logger level/silent/processor filtering runs before SDK capture; enabled-
 - **And** reaching the consecutive failure threshold persists a `down` day even before asynchronous incident linkage completes
 - **And** a confirmed outage continuing across UTC midnight marks the next affected day `down` and retains its active incident reference without another failure transition
 - **And** recovery preserves that day's outage history, repeated recording does not duplicate counts or incident references, and a later healthy day has no stale outage reference
+- **And** the selected check shows its original daily cards for retained rollups, including threshold-specific status, measured values and maintenance exclusions.
+
+### AC-AVC-05a: Provider Maintenance Retains Raw Coverage
+
+- **Given** an allowlisted operator schedules a UTC window with a reason and a bounded expiry
+- **When** checks run at its start, during the window, or at its effective end
+- **Then** the result transaction identifies the window and persists in-window attempts separately from verified coverage
+- **And** competing starts cannot overlap, the window ends on expiry or early end, existing outages stay visible and recovery uses a fresh verified streak
+- **And** older workers cannot write a suppressed result that triggers an incident and ordinary public status exposes no actor, reason, or internal identifier
 
 ### AC-AVC-06: Workspace Health Status Page
 
@@ -894,6 +918,13 @@ continues to work. Normal local evidence, lifecycle, rebuild and retention tests
 - **Given** a newly supported backend ecosystem
 - **When** the zero-install CLI path is documented for that ecosystem
 - **Then** the documentation identifies either a first-party parser for a common native log format or a supported transformation into `debugbundle-ndjson`
+
+### AC-CLI-16: Bounded Native Log Input
+
+- **Given** Pino JSON lines, Go JSONHandler records or a supported legacy log
+- **When** ingest reads bounded chunks or watch follows appends, truncation and rotation
+- **Then** multibyte characters, multiline PHP records and source-order event identity survive chunk boundaries
+- **And** invalid and oversized records report bounded diagnostics, supported event fields are sanitized before local or cloud delivery, and a malformed ingest leaves no published prefix
 
 ---
 
@@ -1372,6 +1403,14 @@ If CLI says something is healthy and MCP says something different, that is a pro
 - Hosted Gravatar imports use the management-write limit of 30 requests per minute per signed-in user. A throttled request returns `429 rate_limited` with `Retry-After` before fetching or storing an avatar.
 - Hosted project invite acceptance shares the auth limit of 10 requests per minute per IP. A throttled request returns `429 rate_limited` with `Retry-After` before invite processing.
 
+### AC-AUTH-12a: Resend A Pending Project Invite
+
+- **Given** a pending unexpired invitation and a verified project owner or admin with current write access
+- **When** two clients request resend or the recipient accepts a link concurrently
+- **Then** successful rotation preserves the invitation ID, recipient and grant, and renews expiry for seven days
+- **And** only the current link is redeemable, expired or closed invitations are ineligible, and a resend during cooldown gives `Retry-After`
+- **And** the response never contains a token and distinguishes accepted, rejected and unconfirmed email delivery
+
 ---
 
 ## 11. Self-Host Acceptance
@@ -1433,8 +1472,17 @@ If CLI says something is healthy and MCP says something different, that is a pro
 - **Then** work that brings usage exactly to the tier-and-capacity limit is permitted
 - **And** only units beyond the limit are rejected or suppressed
 - **And** batched or fan-out work consumes the exact remaining units in deterministic order
-- **And** non-reservation counters use no conservative under-admission margin, so concurrent contention may produce a small visible overage but must not strand advertised capacity
+- **And** atomic admissions across all writers for an enabled meter have a single winner for the last unit
+- **And** installed legacy writers preserve the advertised no-margin limit during rollout
 - **And** limit-reached notifications are not queued with usage below the defined limit
+- **And** remote activation admission with the atomic write switch enabled allows only one winner when two projects in the same account race for the last unit
+- **And** deleting the winning project's activation preserves its usage until billing moves to the next window
+- **And** with atomic webhook admission enabled, lifecycle and synthetic webhook publications from separate projects share the last unit, and replaying an existing lifecycle publication consumes no further unit
+- **And** with atomic bundle admission enabled, incident and improvement generation requests across projects share the last unit, and replay plus removal of a retained bundle owner preserves the original charge
+- **And** an analytics retry with an existing claim and a new operation within a different meter's allowance can proceed following a capacity reduction
+- **And** direct alerts, short digests, daily digests and Smart Report emails share the account meter while appends and group transfers preserve admitted charges
+- **And** a crash between a raw object write and queue submission is reconciled from the protected object and durable receipt, while verified absent writes release their hold
+- **And** analytics event and session usage commits with the durable aggregation job, and expired unfinished holds release capacity
 
 ### AC-BILL-04: Solo Price Is Canonical
 
@@ -1530,6 +1578,30 @@ allowed scope in the editor, offer eligible services only, preserve the filter
 when scope is unavailable, and keep confirmed writes successful when refresh fails.
 Overlapping list/save/delete requests must preserve accepted writes, finish loading
 the requested list limit, and expose an incomplete-list error until a read succeeds.
+
+### AC-ALT-PREVIEW: Notification coverage without side effects
+
+Preview new and repeat coverage separately with severity, origin, service,
+environment, plan and channel policy applied. Missing or incomplete evidence
+is shown as unknown, including personal policy for an undisclosed recipient.
+Availability uses its current health-policy exception. Reads from an unauthorised
+project do not run the preview. A preview leaves webhook keys, deliveries and
+incidents untouched.
+
+### AC-ALT-ENV: Independent alert environment filters
+
+Given production and staging events on several services, an unfiltered legacy rule
+continues to match both and a production-only rule matches production across
+services. An optional service filter further narrows the result. Unknown
+environments cannot satisfy an explicit selection. Installed clients retain their
+response shape. Omission on update preserves the filter and an explicit empty
+array clears it.
+
+Recheck the filter before admission and before dispatch. When a rule narrows,
+pending direct delivery and retries require a current match. Mixed email digests
+and daily batches contain only eligible members. Widening does not recreate an
+admission or replay a suppressed send. Writes which need the new matcher stay
+disabled while an older runtime can deliver alerts.
 
 ### AC-ALT-05: Member Alert Ownership
 
@@ -2433,6 +2505,17 @@ Mapped requirements: FR-PJS-01/04. Explicit roots, secret-free manifest/diff, re
 - **Then** the stored `request_event` rows remain contextual telemetry only
 - **And** the worker does not enqueue a request incident for those low-value probe paths unless an explicit status or path rule promotes them
 
+### AC-EVT-08f: Review A Retained Route Regression
+
+- **Given** a recorded success on an explicit literal route and a matching deploy followed by three distinct retained 404s at least two minutes apart from first to last
+- **When** an authorized caller opens route suggestions while policy retains all request events
+- **Then** the result explains the exact observed route, service, environment, method, timestamps and count, and identifies any current immediate-promotion rule
+- **And** unrelated deployments, repetition alone, duplicates, known scanner routes, limited capture, recovery evidence and out-of-scope origins yield no suggestion
+- **And** project readers can open the evidence from Project Improvements independently of hosted improvement eligibility
+- **And** the expanded table shows ten suggestions per page. The route and 404 count remain visible on phones. Opening evidence or paging through the returned suggestions requires no additional request.
+- **And** authorised editors can open Capture policy directly from the evidence
+- **And** viewing the suggestion leaves policy and incidents untouched
+
 ### AC-EVT-09: SDK Local Capture Policy Enforcement
 
 - **Given** an SDK initialized with a project whose capture policy sets `capture_logs: "error"`
@@ -2466,6 +2549,16 @@ Mapped requirements: FR-PJS-01/04. Explicit roots, secret-free manifest/diff, re
 - **And** `debugbundle project delete proj_123` is available via CLI
 - **And** `delete_project` is available via MCP
 - **And** the web project settings destructive action deletes the same project and returns the operator to the projects inventory
+
+### AC-PROJ-OBJECTS: Durable cleanup after deletion
+
+A rolled-back deletion creates no cleanup record. A committed deletion records
+the exact project origins and, if the user row is deleted, the avatar namespace.
+A new writer cannot acquire a permit after deletion. The cleanup worker waits for
+earlier permits and verifies empty namespaces using bounded relists. Partial
+object-store errors remain retryable and never produce a completion receipt.
+Report artifacts retain their independent deletion ledger. Other tenants and
+surviving users keep their objects.
 
 ### AC-PROJ-02: Project Deletion Authorization and Missing State
 
@@ -2647,6 +2740,26 @@ Mapped requirements: FR-PJS-01/04. Explicit roots, secret-free manifest/diff, re
   API/CLI/ordinary MCP agree; restricted catalogues and generation budgets stay
   unchanged. Bundle modals retain the background controls and list state.
 
+### AC-WEB-07a, AC-WEB-07b and AC-WEB-07c: Project links, loading and internal navigation
+
+- An authorised member can open a UUID or previously named project deep link. The current name appears in the URL and the existing subpage, query and fragment survive the redirect. Page-view telemetry replaces the complete project key with its parameter template.
+- Project page actions share the project tab toolbar. Analytics time and scope controls share the analytics tab toolbar. Each action group wraps beneath the tabs when they no longer fit side by side. On phones, Analytics filters have extra space below the tab row and fill the content width below the small breakpoint.
+- Signed-in pages use the Dashboard’s phone padding. Tab rows scroll to the viewport edges on phones. Header titles and breadcrumbs stay on one scrollable line and keep the current page visible on navigation.
+- The Product analytics settings fragment expands its card and moves focus to the disclosure. The document scrolls to the expanded card once the settings form or load error is rendered.
+- A quick tab read displays the destination without rendering a skeleton. A read still pending at 300 ms displays its skeleton within the reserved panel. The header and sidebar keep their DOM position. A late response from a prior project cannot replace the current project.
+- A short divider precedes Documentation and Access tokens. These entries use the same full-width sidebar rows as the main links. Documentation opens in a new tab. The account menu contains Billing and offers access to the Billing page.
+- An operator sees Internal only after a section grants access or requires email verification. Each tab uses its own access decision. A GitHub-authenticated operator can verify by email in place before the tab reads private content. Legacy operator bookmarks select their section.
+- Project Health initially shows up to eight daily rows. A centered, keyboard-operable disclosure shows the remaining count with a down chevron. The additional rows appear above the disclosure, which shows an up chevron while expanded. Selecting a different check starts with a collapsed disclosure.
+
+### AC-ANL-29a: Overview charts
+
+- Project Overview keeps Active incidents, Incidents today, Health status today and Regressed incidents, with project-scoped weekly comparisons where covered. Health history reuses the retained check data. Only projects with enabled analytics request the compact sessions series. The incident and session charts share one row on wider screens and appear above the uptime strip. Each card links to its corresponding project view.
+- Project Overview uses the Dashboard’s spacing between sections. Analytics Overview displays its totals and loading placeholders in two columns on phones.
+- Analytics Overview requests bounded time buckets together with the existing summary. Switching metric uses the loaded series. Traffic, Top routes and Devices use separate cards. Device shares use the full filtered session total. The shared time-window controls are right-aligned and the selector has an accessible name. Pointer and keyboard inspection mark the selected date with a vertical guide and place the exact values beside it within the chart bounds. The supported service, environment, route and segment filters apply to the chart, and unavailable buckets stay empty.
+- The Dashboard and Project Overview health cards use a green dot alongside the passing caption and a yellow dot alongside the failing caption. Paused, unknown and unconfigured states show their text without a dot.
+- Traffic charts plot the selected range, including in the local preview. Traffic dots remain visible. Vertical guides appear only while inspecting a point with the pointer or keyboard. Count charts retain their zero baseline and omit its tick label.
+- Project and retained-origin authorization apply when reading both analytics and incident series. Existing clients that omit the summary opt-in receive the original shape.
+
 ### AC-WEB-09: List Pagination and Action Alignment
 
 - Returning to a visible dashboard refreshes its summary cards and incident
@@ -2669,7 +2782,8 @@ Mapped requirements: FR-PJS-01/04. Explicit roots, secret-free manifest/diff, re
   obtained under the previous permissions.
 
 - Access-token navigation, setup links and both dashboard routers use `/access-tokens`; there is no legacy `/member-tokens` route or dedicated redirect.
-- Page actions sit in the PageHeader description row rather than the shell header, align right/centre on desktop, wrap on mobile and use the shared default button size.
+- Workspace page actions sit in their PageHeader description row. Project page actions use the project tab toolbar. Both placements align actions on wider screens, wrap at narrow widths and use the shared default button size.
+- Pending project invites use the same compact avatar and email layout as people with access. The invite avatar derives its initials from the invite email.
 - Incident inventory, Improvement inventory, Project inventory and Analytics opportunities show exact filtered totals inline as `(x)`. The total remains stable across cursor navigation and updates on refresh/filter changes; missing/failed reads do not invent a count, while known empty lists show `(0)`.
 - Disabled weekly reviews with an empty inventory show Enable weekly review only to eligible Owners with known settings. It opens the existing project-selection/consent form and performs no write or generation until explicit save.
 - Alert rules expose no row-limit or page-size controls, read up to the API maximum of 100 automatically and preserve save/scope reconciliation. Grouped deliveries place a reusable `Rows per page` selector below the group/member table, aligned right with responsive wrapping and any navigation beside it. Choices are 10/20/50/100, default 20, and apply immediately without a separate button or numeric input. Changing grouped page size resets both cursor chains and page indexes, preserves the inspected group and ignores stale reads. The selector has an accessible name, supports keyboard selection and is disabled during pending reads.
@@ -2686,14 +2800,16 @@ Mapped requirements: FR-PJS-01/04. Explicit roots, secret-free manifest/diff, re
 - **And** refreshing a later page resets to the refreshed first page if its continuation cursor changed, so cached pages cannot skip rows across the new boundary; a stable cursor preserves the current page
 - **And** analytics totals are opt-in so installed clients retain their existing strict response shape
 - **And** report history remains a horizontally scrollable table with column headers on phones; saved-report actions wrap below the title with left alignment and next delivery on its own line
+- **And** incident, improvement and Debug bundle tables size timestamp columns to the complete value with consistent right alignment and padding. Tables that need extra width scroll within the shared table container.
+- **And** table row commands are available through a keyboard-operable ellipsis menu in the last column. Each command shows a descriptive label and matching icon. Permissions, disabled states and explicit destructive-action confirmations still apply. Entity links remain accessible in their data cells.
+- **And** Webhook endpoints and Delivery status use the shared rows-per-page footer, anchored to the bottom of each card. The browser loads the bounded endpoint inventory and reads up to 100 recent attempts for endpoints on the visible page. The endpoint’s test action opens a dialog where the user selects the event type and explicitly sends its signed synthetic test.
 - **And** unselected toggle choices do not reserve checkmark space; selected choices alone display the icon
 - **And** text actions use the shared Button primitive with their icons centered beside labels
-- **And** table Edit/Delete actions use shared icon buttons with accessible names and hover/keyboard tooltips; their handlers, disabled states and confirmation dialogs remain functional
-- **And** capture-rule Pause/Enable controls use pause/play icons with the same accessible labels, tooltips and disabled states
+- **And** capture-rule Pause/Enable menu items use pause/play icons with accessible labels and disabled states
 - **And** GitHub rule cards retain text actions with both pencil and trash icons
 - **And** Slack weekly report Edit/Delete text actions share the ghost variant
 - **And** enabled off-state switches provide at least 3:1 track contrast against their surrounding surface in both themes, remain distinguishable from disabled controls, and preserve keyboard operation and accessible state
-- **And** the analytics-disabled settings action sits at the right of its callout title row and wraps accessibly on narrow screens
+- **And** the analytics-disabled settings action sits at the right of its callout title row, wraps accessibly on narrow screens, and opens, focuses and scrolls to Product analytics in Settings
 - **And** section status/category badges follow the heading inline to its right, wrapping below it when needed without clipping or horizontal page overflow in either theme
 - **And** legacy member tokens offer `Create replacement` in the row's Actions column; opening it prepares the scoped creation form without changing either token, and explains that the existing token remains active until separately revoked after updating the CLI or MCP connection
 
@@ -3313,3 +3429,10 @@ wait remains the default, with only the audited grant described below.
   the landing can still apply the offer without recording a visit.
   A failed telemetry request cannot block offer selection or signup. On an
   installed database, readiness requires the additive visit migration.
+
+
+### AC-WEB-04a · Incident dashboard trends
+
+- The incident list remains usable while the aggregate request is pending or unavailable. The selector sits in the dashboard header. Switching periods updates the line’s date range and the comparison using the existing response. The project breakdown appears below the summary cards and above the incident list at phone and desktop widths.
+- A project label or segment filters the entire paginated local-day list. Clearing the filter returns to all projects. Project shares include resolved incidents opened today.
+- Activity counts each incident once per local date. Missing collection history is unknown. Compare historical backlog at the same local clock time, and compare daily activity through that time. Free project scope excludes monthly results in the API.

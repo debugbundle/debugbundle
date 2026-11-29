@@ -25,6 +25,52 @@ Pricing amounts and tier definitions live in `/spec/product.md` section 13 (sour
 
 GitHub Marketplace listing support is related but distinct. In the current model, GitHub Marketplace webhook events are tracked for listing-originated purchase/subscription state and install attribution, while Stripe remains the authoritative source of truth for paid DebugBundle entitlements.
 
+The monthly remote-activation summary counts account receipts that outlive the
+activation and project. The forward migration backfills retained activations and
+installs a compatibility trigger for the previous API writer. With
+`PROBE_MONTHLY_ATOMIC_ADMISSION_ENABLED` enabled, the API serialises admission
+across the owning account and commits the receipt and activation together. The
+authoritative billing window owns the charge when the paid renewal is still
+pending. Apply the migration before starting the new API and enable the switch
+after every activation writer runs the new version.
+
+Lifecycle, improvement and synthetic test webhook intents share one account
+meter. The forward migration retains a usage receipt for each stored intent
+and captures writes from existing runtimes during rollout. With
+`WEBHOOK_MONTHLY_ATOMIC_ADMISSION_ENABLED` enabled, intent creation checks
+and charges the account under its billing lock. Lifecycle replays use their
+existing delivery identity. Enable the switch for API and worker together
+after all intent writers run the new version.
+
+Incident and improvement bundle requests share one monthly meter. The
+retained-bundle cap continues to count retained owners separately. When
+`BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED` is enabled on every bundle
+writer, the worker admits a new generation and charges its account in the same
+transaction. The charge represents the accepted request and persists through
+later build failure or retention. Replaying the generation's source event
+reuses its charge. Migration backfill preserves the window of existing generation
+requests.
+
+Direct alerts, notification groups and Smart Report emails share the monthly
+alert meter. `ALERT_MONTHLY_ATOMIC_ADMISSION_ENABLED` moves the check into
+each alert admission transaction. Appends to admitted groups and transfers
+keep the original charge. Existing report email holds and provider settlement
+keep their established charge rules.
+
+`RAW_INGESTION_MONTHLY_ATOMIC_ADMISSION_ENABLED` checks the billing window and
+reserves eligible events in input order before raw storage. A confirmed raw
+write commits the normalization job and project usage together. During
+reconciliation, a matching protected object completes the enqueue and an
+absent write releases the hold. The worker retries a storage read with an
+unknown outcome. The three-minute hold leaves room for the bounded write.
+
+`ANALYTICS_MONTHLY_ATOMIC_ADMISSION_ENABLED` commits event and session claims
+with the durable aggregation job, public-flow claims with their flow mutation,
+and bundle generation claims with the generation and its job. The worker
+reclaims expired unfinished event/session holds. Journey samples require a
+claim while artifact metadata is pending and preserve their charge when a lost
+write acknowledgement can be matched to the retained artifact.
+
 ---
 
 ## 2. Stripe Product Catalog
@@ -467,7 +513,7 @@ included_capacity_units + additional_capacity_units
 
 The same value expands pooled monthly allowance capacity (each capacity unit carries a full allowance bucket), including the separately metered monthly analytics event, session, retained-journey-sample, and generated-analytics-bundle allowances on paid tiers. Free receives a fixed, non-expandable preview of 5,000 analytics events, 1,000 sessions, 100 retained journey samples, 3 generated analytics bundles, and 1 saved funnel. Fixed tier capabilities such as saved funnels, custom dimensions, retention windows, and feature availability do not multiply with capacity units. Controlled custom-dimension caps are 1 on Free, 3 on Solo, 8 on Team, and 20 on self-host.
 
-Allowance boundaries are inclusive of the defined limit: work that changes usage from `limit - 1` to `limit` is permitted, while only subsequent units are rejected or suppressed. Batched and fan-out paths must consume at most the exact remaining whole units in deterministic order rather than rejecting the entire batch and stranding available capacity. Meters backed by a durable reservation claim must enforce that boundary atomically. For counters derived from durable accepted records, simultaneous requests must not be handled with a conservative under-admission margin; a small concurrency overage is preferable to rejecting while the authoritative usage snapshot remains below the advertised limit, and that overage must remain visible in actual usage. Operational limit-reached notifications must use actual post-admission usage and must not be queued while `used < limit`.
+Allowance boundaries are inclusive. A unit that moves usage from `limit - 1` to `limit` is eligible. Batched and fan-out work consumes the exact remaining whole units in deterministic order. With atomic admission enabled for all writers of a meter, concurrent work shares a single authoritative capacity check. During the legacy rollout period, writers admit up to the advertised limit and report any simultaneous overage in actual usage. Operational limit-reached notifications report actual post-admission usage at or above the limit.
 
 ### 6.3 Recurring Billing Rule
 

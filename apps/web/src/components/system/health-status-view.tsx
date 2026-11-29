@@ -55,6 +55,7 @@ export function HealthStatusProjectRow({
                 `${project.checks.length} health check${project.checks.length === 1 ? "" : "s"}`}
             </p>
             {showVerifiedAt ? <VerifiedAt value={project.last_verified_at} /> : null}
+            <MaintenanceStatus state={project} />
           </div>
         </div>
         <StatusHistoryStrip
@@ -83,6 +84,7 @@ export function HealthStatusProjectRow({
                   </p>
                 ) : null}
                 {showVerifiedAt ? <VerifiedAt value={check.last_verified_at} /> : null}
+                <MaintenanceStatus state={check} />
               </div>
               <StatusHistoryStrip
                 days={check.days}
@@ -136,6 +138,16 @@ export function StatusHistoryStrip({
       </div>
     </div>
   );
+}
+function MaintenanceStatus({
+  state
+}: {
+  state: Pick<PublicStatusProject, "maintenance_active" | "maintenance_verification_pending">;
+}): JSX.Element | null {
+  if (!state.maintenance_active && !state.maintenance_verification_pending) return null;
+  return <p className="text-xs text-muted-foreground">
+    {state.maintenance_active ? "Platform maintenance in progress" : "Awaiting verified checks after maintenance"}
+  </p>;
 }
 function StatusBadge({ state }: { state: State }): JSX.Element {
   const variant =

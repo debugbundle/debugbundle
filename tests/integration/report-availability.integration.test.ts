@@ -207,8 +207,14 @@ runIntegration("report availability numeric history", () => {
     await pool.query(
       "ALTER TABLE availability_check_daily_rollups DISABLE TRIGGER availability_rollups_report_capture"
     );
-    await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
-      "report_availability_schema_incomplete"
-    );
+    try {
+      await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
+        "report_availability_schema_incomplete"
+      );
+    } finally {
+      await pool.query(
+        "ALTER TABLE availability_check_daily_rollups ENABLE TRIGGER availability_rollups_report_capture"
+      );
+    }
   });
 });

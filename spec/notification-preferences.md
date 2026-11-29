@@ -62,6 +62,19 @@ while notification delivery is paused. Existing rules and delivery defaults rema
   deletion, queue cleanup, retries, rescheduling and coalescing. It contains no
   email address or telemetry and is removed with the project/account.
 
+Ordinary alert rules with an explicit environment filter require a current match
+for admission, and when direct and email deliveries are prepared for dispatch.
+Mixed digests and daily batches exclude individual members outside the current
+filter. Direct burst grouping already keys on the event environment. Completed
+provider sends retain their existing receipt. Filter edits do not enqueue history
+or change allowance accounting.
+
+Migration `202611270001_add_alert_rule_environments` must run before the runtime
+uses the filter. Hosted composition defaults nonempty writes off. Enable
+`ALERT_ENVIRONMENT_WRITES_ENABLED=true` only after the active and retained
+rollback API/worker pairs enforce it. A runtime that predates environment
+matching cannot serve as rollback while filtered rules exist.
+
 ## Interfaces and design
 
 GET/PATCH account and project notification preferences plus pause/resume operations

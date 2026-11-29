@@ -16,10 +16,12 @@ import {
   AnalyticsOpportunityResponseSchema,
   AnalyticsReferrerMetricsResponseSchema,
   AnalyticsRouteMetricsResponseSchema,
+  AnalyticsUsageSeriesSchema,
   AnalyticsUsageSummaryResponseSchema,
   getTierCapabilities
 } from "../../../../packages/shared-types/src/index.js";
 import { buildAnalyticsBundleInputFingerprint } from "../../../../packages/storage/src/index.js";
+import { AnalyticsMonthlyAllowanceError } from "../../../../packages/storage/src/analytics-usage-store.js";
 import type { ApiDependencies } from "../api-types.js";
 import {
   claimAnalyticsBundleGenerationQuota,
@@ -267,17 +269,20 @@ export function registerAnalyticsRoutes(app: FastifyInstance, dependencies: ApiD
       },
       opportunityContext
     );
-    const quota = await claimAnalyticsBundleGenerationQuota({
-      dependencies,
-      organization_id: auth.access.organization_id,
-      organization_plan: auth.access.organization_plan,
-      now: new Date(),
-      claim_key: `${bundleRequest.project_id}:${buildAnalyticsBundleInputFingerprint({
-        opportunity_id: bundleRequest.opportunity_id ?? null,
-        analysis_kind: bundleRequest.analysis_kind,
-        analysis_spec: analysisSpec
-      })}`
-    });
+    const quota: Awaited<ReturnType<typeof claimAnalyticsBundleGenerationQuota>> = dependencies
+      .analyticsBundles.enforcesMonthlyAllowance
+      ? { allowed: true }
+      : await claimAnalyticsBundleGenerationQuota({
+          dependencies,
+          organization_id: auth.access.organization_id,
+          organization_plan: auth.access.organization_plan,
+          now: new Date(),
+          claim_key: `${bundleRequest.project_id}:${buildAnalyticsBundleInputFingerprint({
+            opportunity_id: bundleRequest.opportunity_id ?? null,
+            analysis_kind: bundleRequest.analysis_kind,
+            analysis_spec: analysisSpec
+          })}`
+        });
     if (!quota.allowed) {
       return reply
         .header("Retry-After", toRetryAfterSeconds(quota.retry_after_ms))
@@ -301,6 +306,13 @@ export function registerAnalyticsRoutes(app: FastifyInstance, dependencies: ApiD
         analysis_spec: analysisSpec
       });
     } catch (error) {
+      if (error instanceof AnalyticsMonthlyAllowanceError) {
+        const retryAfterMs = Math.max(1000, Date.parse(error.window.ends_at) - Date.now());
+        return reply.header("Retry-After", toRetryAfterSeconds(retryAfterMs)).status(429).send({
+          error: "analytics_quota_exceeded",
+          retry_after_ms: retryAfterMs
+        });
+      }
       await releaseAnalyticsQuotaClaimBestEffort({
         dependencies,
         release: quota.allowed ? quota.release : undefined
@@ -413,16 +425,37 @@ export function registerAnalyticsRoutes(app: FastifyInstance, dependencies: ApiD
   });
 
   app.get("/v1/analytics/summary", async (request, reply) => {
-    const input = await requireAnalyticsMetricsQuery(request, reply, dependencies);
+    const input = await requireAnalyticsMetricsQuery(request, reply, dependencies, {
+      acceptSeries: true
+    });
     if (input === null) {
       return;
     }
 
-    const summary = await dependencies.analyticsMetrics!.getUsageSummaryForProject(
-      toMetricsInput(input)
-    );
+    const summary = await dependencies.analyticsMetrics!.getUsageSummaryForProject({
+      ...toMetricsInput(input),
+      ...(input.include_series
+        ? {
+            include_series: true,
+            ...(input.origin_project_ids ? { origin_project_ids: input.origin_project_ids } : {})
+          }
+        : {})
+    });
 
     return sendProjectedAnalyticsRead(reply, summary, AnalyticsUsageSummaryResponseSchema);
+  });
+
+  app.get("/v1/analytics/series", async (request, reply) => {
+    const input = await requireAnalyticsMetricsQuery(request, reply, dependencies);
+    if (input === null) return;
+    const metrics = dependencies.analyticsMetrics;
+    if (!metrics?.getUsageSeriesForProject)
+      return reply.status(503).send({ error: "analytics_series_unavailable" });
+    const series = await metrics.getUsageSeriesForProject({
+      ...toMetricsInput(input),
+      ...(input.origin_project_ids ? { origin_project_ids: input.origin_project_ids } : {})
+    });
+    return sendProjectedAnalyticsRead(reply, series, AnalyticsUsageSeriesSchema);
   });
 
   app.get("/v1/analytics/routes", async (request, reply) => {

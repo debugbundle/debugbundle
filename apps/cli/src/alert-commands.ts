@@ -1,3 +1,4 @@
+import type { AlertCoverageQuery } from "../../../packages/shared-types/src/alert-coverage.js";
 import { AlertApiError } from "../../../packages/alert-client/src/index.js";
 import type {
   AlertChannel,
@@ -28,6 +29,47 @@ function mapErrorToExitCode(error: unknown): number {
   return 1;
 }
 
+export function getAlertCoverageWithAuthCommand(
+  input: AlertCoverageQuery & { projectId: string; authFilePath?: string; json?: boolean }
+): Promise<CliCommandResult> {
+  return runAuthenticatedCliCommand(input, {
+    createApi: createAuthenticatedAlertApi,
+    dependencies: undefined,
+    runCommand: async (authState, api) => {
+      const { projectId, service, environment, severity, availability, json } = input;
+      try {
+        const coverage = await api.getAlertCoverage({
+          projectId,
+          service,
+          environment,
+          severity,
+          ...(availability === undefined ? {} : { availability }),
+          bearerToken: authState.bearer_token
+        });
+        return {
+          exitCode: 0,
+          output: json
+            ? JSON.stringify({ coverage })
+            : [
+                ...(coverage.complete ? [] : ["Some rules could not be verified."]),
+                ...(["new_incident", "incident_regressed"] as const).map(
+                  (event) =>
+                    `${event}: ${Object.entries(coverage[event])
+                      .map(([channel, state]) => `${channel}=${state}`)
+                      .join(", ")}`
+                )
+              ].join("\n")
+        };
+      } catch (error) {
+        return {
+          exitCode: mapErrorToExitCode(error),
+          output: error instanceof Error ? error.message : String(error)
+        };
+      }
+    }
+  });
+}
+
 function formatAlertTable(alerts: AlertRecord[]): string {
   if (alerts.length === 0) {
     return "No alerts found.";
@@ -36,7 +78,7 @@ function formatAlertTable(alerts: AlertRecord[]): string {
   return alerts
     .map(
       (alert) =>
-        `${alert.alert_id} | ${alert.is_enabled ? "enabled" : "disabled"} | ${alert.condition_type} | ${alert.channel} | cooldown=${alert.cooldown_seconds}s | project=${alert.project_id}`
+        `${alert.alert_id} | ${alert.is_enabled ? "enabled" : "disabled"} | ${alert.condition_type} | ${alert.channel} | cooldown=${alert.cooldown_seconds}s | project=${alert.project_id}${alert.environments === undefined ? "" : ` | environments=${alert.environments.join(", ") || "all"}`}`
     )
     .join("\n");
 }
@@ -47,6 +89,7 @@ export async function listAlertsCommand(
     projectId: string;
     limit?: number;
     includeScope?: boolean;
+    includeEnvironments?: boolean;
     json?: boolean;
   },
   api: {
@@ -55,6 +98,7 @@ export async function listAlertsCommand(
       projectId: string;
       limit?: number;
       includeScope?: boolean;
+      includeEnvironments?: boolean;
     }): Promise<AlertRecord[]>;
   }
 ): Promise<CliCommandResult> {
@@ -64,6 +108,7 @@ export async function listAlertsCommand(
       projectId: string;
       limit?: number;
       includeScope?: boolean;
+      includeEnvironments?: boolean;
     } = {
       bearerToken: input.bearerToken,
       projectId: input.projectId
@@ -72,6 +117,8 @@ export async function listAlertsCommand(
       requestInput.limit = input.limit;
     }
 
+    if (input.includeEnvironments !== undefined)
+      requestInput.includeEnvironments = input.includeEnvironments;
     if (input.includeScope !== undefined) requestInput.includeScope = input.includeScope;
     const alerts = await api.listAlerts(requestInput);
     return {
@@ -92,6 +139,7 @@ export async function listAlertsWithAuthCommand(
     projectId: string;
     limit?: number;
     includeScope?: boolean;
+    includeEnvironments?: boolean;
     json?: boolean;
   },
   dependencies?: Parameters<typeof createAuthenticatedAlertApi>[1]
@@ -105,6 +153,7 @@ export async function listAlertsWithAuthCommand(
         projectId: string;
         limit?: number;
         includeScope?: boolean;
+        includeEnvironments?: boolean;
         json?: boolean;
       } = {
         bearerToken: authState.bearer_token,
@@ -113,6 +162,8 @@ export async function listAlertsWithAuthCommand(
       if (input.limit !== undefined) {
         commandInput.limit = input.limit;
       }
+      if (input.includeEnvironments !== undefined)
+        commandInput.includeEnvironments = input.includeEnvironments;
       if (input.includeScope !== undefined) commandInput.includeScope = input.includeScope;
       if (input.json !== undefined) {
         commandInput.json = input.json;
@@ -283,6 +334,7 @@ export async function createAlertCommand(
     bearerToken: string;
     projectId: string;
     serviceId?: string;
+    environments?: string[];
     channel: AlertChannel;
     conditionType: AlertConditionType;
     severityMin?: "low" | "medium" | "high" | "critical";
@@ -297,6 +349,7 @@ export async function createAlertCommand(
       bearerToken: string;
       projectId: string;
       serviceId?: string;
+      environments?: string[];
       channel: AlertChannel;
       conditionType: AlertConditionType;
       severityMin?: "low" | "medium" | "high" | "critical";
@@ -312,6 +365,7 @@ export async function createAlertCommand(
       bearerToken: string;
       projectId: string;
       serviceId?: string;
+      environments?: string[];
       channel: AlertChannel;
       conditionType: AlertConditionType;
       severityMin?: "low" | "medium" | "high" | "critical";
@@ -326,6 +380,7 @@ export async function createAlertCommand(
       conditionType: input.conditionType,
       config: input.config
     };
+    if (input.environments !== undefined) requestInput.environments = input.environments;
     if (input.serviceId !== undefined) {
       requestInput.serviceId = input.serviceId;
     }
@@ -367,6 +422,7 @@ export async function createAlertWithAuthCommand(
     authFilePath?: string;
     projectId: string;
     serviceId?: string;
+    environments?: string[];
     channel: AlertChannel;
     conditionType: AlertConditionType;
     severityMin?: "low" | "medium" | "high" | "critical";
@@ -386,6 +442,7 @@ export async function createAlertWithAuthCommand(
         bearerToken: string;
         projectId: string;
         serviceId?: string;
+        environments?: string[];
         channel: AlertChannel;
         conditionType: AlertConditionType;
         severityMin?: "low" | "medium" | "high" | "critical";
@@ -401,6 +458,7 @@ export async function createAlertWithAuthCommand(
         conditionType: input.conditionType,
         config: input.config
       };
+      if (input.environments !== undefined) commandInput.environments = input.environments;
       if (input.serviceId !== undefined) {
         commandInput.serviceId = input.serviceId;
       }
@@ -434,6 +492,7 @@ export async function updateAlertCommand(
     projectScope?: "current_project";
     alertId: string;
     serviceId?: string | null;
+    environments?: string[];
     channel?: AlertChannel;
     conditionType?: AlertConditionType;
     severityMin?: "low" | "medium" | "high" | "critical" | null;
@@ -451,6 +510,7 @@ export async function updateAlertCommand(
       projectScope?: "current_project";
       alertId: string;
       serviceId?: string | null;
+      environments?: string[];
       channel?: AlertChannel;
       conditionType?: AlertConditionType;
       severityMin?: "low" | "medium" | "high" | "critical" | null;
@@ -469,6 +529,7 @@ export async function updateAlertCommand(
       projectScope?: "current_project";
       alertId: string;
       serviceId?: string | null;
+      environments?: string[];
       channel?: AlertChannel;
       conditionType?: AlertConditionType;
       severityMin?: "low" | "medium" | "high" | "critical" | null;
@@ -484,6 +545,7 @@ export async function updateAlertCommand(
     };
     if (input.projectScope) requestInput.projectScope = input.projectScope;
 
+    if (input.environments !== undefined) requestInput.environments = input.environments;
     if (input.serviceId !== undefined) {
       requestInput.serviceId = input.serviceId;
     }
@@ -539,6 +601,7 @@ export async function updateAlertWithAuthCommand(
     projectScope?: "current_project";
     alertId: string;
     serviceId?: string | null;
+    environments?: string[];
     channel?: AlertChannel;
     conditionType?: AlertConditionType;
     severityMin?: "low" | "medium" | "high" | "critical" | null;
@@ -561,6 +624,7 @@ export async function updateAlertWithAuthCommand(
         projectScope?: "current_project";
         alertId: string;
         serviceId?: string | null;
+        environments?: string[];
         channel?: AlertChannel;
         conditionType?: AlertConditionType;
         severityMin?: "low" | "medium" | "high" | "critical" | null;
@@ -577,6 +641,7 @@ export async function updateAlertWithAuthCommand(
       };
       if (input.projectScope) commandInput.projectScope = input.projectScope;
 
+      if (input.environments !== undefined) commandInput.environments = input.environments;
       if (input.serviceId !== undefined) {
         commandInput.serviceId = input.serviceId;
       }

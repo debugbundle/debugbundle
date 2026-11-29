@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { parseRequestBody } from "./helpers/request-body.js";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
@@ -60,7 +61,7 @@ it.each([false, true])(
       </MemoryRouter>
     );
     await user.click(screen.getByRole("button", { name: /^capture rules$/i }));
-    await user.click(await screen.findByRole("button", { name: /^delete$/i }));
+    await selectRowAction(user, /^Actions for capture rule /, "Delete");
     expect(screen.getByRole("alertdialog")).toHaveTextContent(rule.name);
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
     await user.click(screen.getByRole("button", { name: /^delete rule$/i }));
@@ -68,9 +69,11 @@ it.each([false, true])(
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(true)
     );
     if (failed) {
-      await waitFor(() => expect(screen.getByRole("button", { name: /^delete$/i })).toBeEnabled());
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /^Actions for capture rule / })).toBeEnabled()
+      );
       expect(screen.getByText(rule.name)).toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: /^delete$/i }));
+      await selectRowAction(user, /^Actions for capture rule /, "Delete");
       expect(screen.getByRole("alertdialog")).toHaveTextContent(rule.name);
     } else await waitFor(() => expect(screen.queryByText(rule.name)).not.toBeInTheDocument());
   }
@@ -103,7 +106,7 @@ it("reuses create/edit action and sampling controls while preserving the full ma
     </MemoryRouter>
   );
   await user.click(screen.getByRole("button", { name: /^capture rules$/i }));
-  await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for capture rule /, "Edit");
   expect(screen.getByLabelText(/^action$/i)).toHaveTextContent("Sample matching events");
   expect(screen.getByLabelText(/^matcher json$/i)).toHaveValue(
     JSON.stringify(rule.matcher, null, 2)
@@ -133,7 +136,7 @@ it("clears expiry explicitly and rejects invalid matcher JSON before HTTP", asyn
     </MemoryRouter>
   );
   await user.click(screen.getByRole("button", { name: /^capture rules$/i }));
-  await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for capture rule /, "Edit");
   fireEvent.change(screen.getByLabelText(/^expires at$/i), { target: { value: "" } });
   fireEvent.change(screen.getByLabelText(/^matcher json$/i), {
     target: { value: '{"unknown":true}' }
@@ -181,7 +184,7 @@ it("discards an old project's pending capture-rule edit after the context change
   const user = userEvent.setup();
   const view = render(tree("proj_123"));
   await user.click(screen.getByRole("button", { name: /^capture rules$/i }));
-  await user.click(await screen.findByRole("button", { name: /^edit$/i }));
+  await selectRowAction(user, /^Actions for capture rule /, "Edit");
   fireEvent.change(screen.getByLabelText("Rule name"), {
     target: { value: "Delayed old project rule" }
   });
@@ -276,8 +279,8 @@ it("displays threshold, allow, and multi-URL rules and saves edited threshold se
     )
   ).toBeInTheDocument();
 
-  const editButtons = screen.getAllByRole("button", { name: /^edit$/i });
-  await user.click(editButtons[1]!);
+  const threshold = screen.getByRole("row", { name: /10× \/ 1h · resource/ });
+  await selectRowAction(user, threshold, "Edit");
   const countInput = screen.getByLabelText(/^occurrences before opening$/i);
   expect(countInput).toHaveValue(10);
   await user.clear(countInput);

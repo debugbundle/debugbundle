@@ -122,6 +122,17 @@ export const MCP_TOOL_CATALOG_FOUNDATION = [
     })
   },
   {
+    name: "get_incident_trends",
+    group: "retrieval",
+    description:
+      "Read workspace or project daily incident counts and comparisons in an IANA time zone. Missing history is null.",
+    inputSchema: z.object({
+      bearerToken: optionalBearerTokenSchema,
+      timezone: z.string().max(80).optional(),
+      projectId: z.string().guid().optional()
+    })
+  },
+  {
     name: "list_incidents",
     group: "retrieval",
     description:

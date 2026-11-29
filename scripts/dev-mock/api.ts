@@ -1,7 +1,8 @@
+import { mockIncidentTrends } from "./incident-trends.js";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 
-import { createDevMockFixtures, type MockRecord } from "./fixtures.js";
+import { createDemoIncidentClock, createDevMockFixtures, type MockRecord } from "./fixtures.js";
 import {
   buildIncidentContextRecord,
   type IncidentContextIncidentRecord
@@ -9,14 +10,18 @@ import {
 import { base } from "./base.js";
 import syntheticBundle from "./bundle.json" with { type: "json" };
 import { createManagementMocks } from "./management.js";
-import { createAnalyticsMocks } from "./analytics.js";
+import { resolveAnalyticsTimeRange } from "../../packages/shared-types/src/analytics-query.js";
+import { createAnalyticsMocks, mockUsageSeries } from "./analytics.js";
 import { createBillingMocks } from "./billing.js";
 import { createPublicStatusMocks } from "./public-status.js";
 import { createNotificationMocks } from "./notifications.js";
+import { demoService } from "./alert-coverage.js";
 import { createReportMocks } from "./reports.js";
 import { createImprovementReviewMocks } from "./improvement-reviews.js";
 import { createReferralOfferMocks } from "./referral-offers.js";
 import { createAdminAnalyticsMocks } from "./admin-analytics.js";
+import { createMockMaintenance } from "./availability-maintenance.js";
+import { createMockCapturePolicy } from "./capture-policy.js";
 import {
   buildMockBrowserResourceBundle,
   buildMockCaptureRuleSuggestions,
@@ -41,21 +46,22 @@ const missing = (): MockResponse => reply({ error: "mock_record_not_found" }, 40
 /** This is a UI simulator, never a proxy or an alternative production API. */
 export function createDevMockApi() {
   const data = createDevMockFixtures();
+  const refreshIncidentClock = createDemoIncidentClock(data.incidents);
   const management = createManagementMocks(data);
   const referralOffers = createReferralOfferMocks(management.isSignedIn);
   const adminAnalytics = createAdminAnalyticsMocks(management.isSignedIn);
   const analytics = createAnalyticsMocks(data);
   const billing = createBillingMocks(data);
   const publicStatus = createPublicStatusMocks(data, management.isSignedIn);
-  const notifications = createNotificationMocks(data, management.isSignedIn);
+  const notifications = createNotificationMocks(
+    data,
+    management.isSignedIn,
+    management.hasSlackDestination
+  );
   const reports = createReportMocks(data, management.isSignedIn);
   const improvementReviews = createImprovementReviewMocks(data, management.isSignedIn);
-  const capturePolicies = new Map(
-    data.projects.map((project) => [
-      String(project["project_id"]),
-      structuredClone(data.capturePolicy)
-    ])
-  );
+  const maintenance = createMockMaintenance(data.session.user_id, management.isSignedIn);
+  const capturePolicy = createMockCapturePolicy(data.projects, management.isSignedIn);
   const improvementSettings = new Map(
     data.projects.map((project) => [
       String(project["project_id"]),
@@ -176,10 +182,15 @@ export function createDevMockApi() {
     const projectId = projectMatch?.[1] ?? query.get("project_id");
     const route = path.replace(/^\/v1\/projects\/[^/]+/, "/v1");
     const read = method === "GET";
+    if (path === "/v1/projects" || route.startsWith("/v1/incidents")) refreshIncidentClock();
     const offer = referralOffers.handle(method, path, query, payload);
     if (offer) return offer;
     const admin = adminAnalytics.handle(method, path);
     if (admin) return admin;
+    const maintenanceResponse = maintenance(method, path, query, payload);
+    if (maintenanceResponse) return maintenanceResponse;
+    const capture = capturePolicy(method, route, projectId, payload);
+    if (capture) return capture;
     const review = improvementReviews.handle(method, path, query, payload);
     if (review) return review;
     const report = reports.handle(method, path, query, payload);
@@ -195,6 +206,23 @@ export function createDevMockApi() {
     if (analyzed) return analyzed;
     const billed = billing.handle(method, path, payload, origin);
     if (billed) return billed;
+    if (read && path === "/v1/incidents/trends") {
+      if (!management.isSignedIn()) return reply({ error: "unauthorized" }, 401);
+      try {
+        return reply(
+          mockIncidentTrends(
+            data.incidents.filter(
+              (incident) =>
+                !query.has("project_id") || incident["project_id"] === query.get("project_id")
+            ),
+            query.get("timezone") ?? "UTC",
+            new Date()
+          )
+        );
+      } catch {
+        return reply({ error: "invalid_query" }, 400);
+      }
+    }
     if (read && path === "/v1/projects")
       return reply({
         projects: data.projects.map((project) => {
@@ -209,7 +237,13 @@ export function createDevMockApi() {
               ...base.projects.metrics,
               open_incidents: open,
               regressed_incidents: regressed,
-              attention_incidents_today: open + regressed,
+              attention_incidents_today: incidents.filter((row) =>
+                [row["first_seen_at"], row["regressed_at"]].some(
+                  (at) =>
+                    typeof at === "string" &&
+                    at.slice(0, 10) === new Date().toISOString().slice(0, 10)
+                )
+              ).length,
               opened_incidents_today: incidents.length,
               opened_incidents_month: incidents.length,
               retained_bundles: incidents.length
@@ -221,12 +255,10 @@ export function createDevMockApi() {
       return reply({
         services: [
           {
-            service_id: "svc_123",
+            ...demoService,
             project_id: projectId ?? "00000000-0000-4000-8000-000000000001",
-            name: "saycheese-frontend",
             runtime: "browser",
-            framework: null,
-            environment: "production"
+            framework: null
           }
         ]
       });
@@ -538,30 +570,29 @@ export function createDevMockApi() {
       } else if (!read) return reply({ error: "mock_method_not_supported" }, 405);
       return reply(settings);
     }
-    if (route === "/v1/capture-policy" || route === "/v1/improvement-settings") {
-      const records = route.endsWith("capture-policy") ? capturePolicies : improvementSettings;
+    if (route === "/v1/improvement-settings") {
       const id = projectId ?? "00000000-0000-4000-8000-000000000001";
       if (!data.projects.some((project) => project["project_id"] === id)) return missing();
-      const record =
-        records.get(id) ??
-        structuredClone(
-          route.endsWith("capture-policy") ? data.capturePolicy : data.improvementSettings
-        );
-      records.set(id, record);
+      const record = improvementSettings.get(id) ?? structuredClone(data.improvementSettings);
+      improvementSettings.set(id, record);
       if (method === "PATCH") {
         const parsed = objectSchema.safeParse(payload);
         if (!parsed.success) return reply({ error: "invalid_mock_payload" }, 400);
         Object.assign(record, parsed.data);
       } else if (!read) return reply({ error: "mock_method_not_supported" }, 405);
-      return route.endsWith("capture-policy")
-        ? reply({ access_mode: "manage", policy: record, overrides: {} })
-        : reply({ access_mode: "manage", cloud_automation_available: true, settings: record });
+      return reply({ access_mode: "manage", cloud_automation_available: true, settings: record });
     }
+    const range = resolveAnalyticsTimeRange({
+      last: query.get("last") ?? undefined,
+      from: query.get("from") ?? undefined,
+      to: query.get("to") ?? undefined
+    });
+    if (range === null) return reply({ error: "invalid_query" }, 400);
+    const granularity: "day" | "hour" = query.get("granularity") === "hour" ? "hour" : "day";
     const window = {
       project_id: projectId ?? "00000000-0000-4000-8000-000000000001",
-      from: new Date(Date.now() - 30 * 86400000).toISOString(),
-      to: new Date().toISOString(),
-      granularity: "day",
+      ...range,
+      granularity,
       service: null,
       environment: "production"
     };
@@ -597,6 +628,7 @@ export function createDevMockApi() {
       { value: "direct", sessions: 300, pageviews: 900 },
       { value: "search", sessions: 200, pageviews: 520 }
     ];
+    if (read && route === "/v1/analytics/series") return reply(mockUsageSeries(window));
     if (read && route === "/v1/analytics/summary")
       return reply({
         summary: {
@@ -609,6 +641,7 @@ export function createDevMockApi() {
           exits: 490,
           conversions: 82
         },
+        ...(query.get("include_series") === "true" ? { series: mockUsageSeries(window) } : {}),
         breakdowns: {
           ...devices,
           referrers,

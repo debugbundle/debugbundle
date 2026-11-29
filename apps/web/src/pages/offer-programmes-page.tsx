@@ -1,15 +1,10 @@
+import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 import { OfferPerformanceReport } from "../components/system/offer-performance-report.js";
 import { OfferOperatorInventory } from "../components/system/offer-operator-inventory.js";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
 import type { ProgrammeVersion } from "../../../../packages/referrals/src/programme-policy.js";
 import { offerApi, offerErrorMessage } from "../lib/offer-api.js";
-import { getOfferOperatorAccess } from "../lib/offer-operator-api.js";
-import { ApiRequestError } from "../lib/api-client.js";
-import { useSession } from "../lib/session.js";
-import { OfferApiError } from "../../../../packages/referral-client/src/offer-api.js";
 import { PageHeader } from "../components/system/page-header.js";
-import { OperatorEmailGate } from "../components/system/operator-email-gate.js";
 import { OfferProgrammeEditor } from "../components/system/offer-programme-editor.js";
 import { OfferProgrammeGroup } from "../components/system/offer-programme-group.js";
 import { OfferProgrammeDetails } from "../components/system/offer-programme-details.js";
@@ -20,11 +15,7 @@ import { Skeleton } from "../components/ui/skeleton.js";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs.js";
 
 export function OfferProgrammesPage(): JSX.Element {
-  const { session, setSession } = useSession(),
-    navigate = useNavigate();
-  const [status, setStatus] = useState<"loading" | "ready" | "email_auth_required" | "error">(
-      "loading"
-    ),
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading"),
     [versions, setVersions] = useState<ProgrammeVersion[]>([]),
     [editor, setEditor] = useState<ProgrammeVersion | null | undefined>(undefined),
     [revision, setRevision] = useState(0),
@@ -34,6 +25,7 @@ export function OfferProgrammesPage(): JSX.Element {
   const [claimsEnabled, setClaimsEnabled] = useState(false);
   const [activeTab, setActiveTab] = useState("programmes");
   const generation = useRef(0);
+  const showLoading = useDelayedVisibility(status === "loading");
   useEffect(() => {
     const current = ++generation.current;
     setStatus("loading");
@@ -41,12 +33,6 @@ export function OfferProgrammesPage(): JSX.Element {
     setError(null);
     void (async () => {
       try {
-        const access = await getOfferOperatorAccess();
-        if (current !== generation.current) return;
-        if (access.status === "email_auth_required") {
-          setStatus("email_auth_required");
-          return;
-        }
         const [result, capabilities] = await Promise.all([
           offerApi.execute("operator_programmes", { limit: 25 }),
           offerApi.execute("capabilities", {})
@@ -56,22 +42,15 @@ export function OfferProgrammesPage(): JSX.Element {
         setVersions(result.programmes);
         setMore(result.programmes.length === 25);
         setStatus("ready");
-      } catch (reason) {
+      } catch {
         if (current !== generation.current) return;
-        if (
-          (reason instanceof ApiRequestError || reason instanceof OfferApiError) &&
-          reason.status === 404
-        ) {
-          void navigate("/", { replace: true });
-          return;
-        }
         setStatus("error");
       }
     })();
     return () => {
       generation.current++;
     };
-  }, [session?.user_id, session?.organization_id, revision, navigate]);
+  }, [revision]);
   const reload = (): void => setRevision((value) => value + 1);
   const groups = new Map<string, ProgrammeVersion[]>();
   for (const version of versions) {
@@ -121,14 +100,7 @@ export function OfferProgrammesPage(): JSX.Element {
   };
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        description="Define referral agreements and introductory offers. Existing customer promises and earned balances retain their recorded terms."
-        actions={
-          <Button asChild variant="outline">
-            <Link to="/analytics">Internal Analytics</Link>
-          </Button>
-        }
-      />
+      <PageHeader description="Define referral agreements and introductory offers. Existing customer promises and earned balances retain their recorded terms." />
       {import.meta.env.DEV && import.meta.env.VITE_DEBUGBUNDLE_DEV_MOCK === "true" ? (
         <Notice title="Local programme preview">
           Synthetic data only. Edits reset when the preview restarts. Coupon bindings and activation
@@ -136,16 +108,9 @@ export function OfferProgrammesPage(): JSX.Element {
         </Notice>
       ) : null}
       {status === "loading" ? (
-        <Skeleton className="h-40 w-full" />
-      ) : status === "email_auth_required" ? (
-        <OperatorEmailGate
-          resourceLabel="Programmes & offers"
-          email={session?.email ?? ""}
-          onVerified={(next) => {
-            setSession(next);
-            reload();
-          }}
-        />
+        <div className="min-h-40" aria-busy="true">
+          {showLoading && <Skeleton className="h-40 w-full" />}
+        </div>
       ) : status === "error" ? (
         <Notice tone="warning" title="Programmes could not be loaded">
           <Button variant="outline" onClick={reload}>

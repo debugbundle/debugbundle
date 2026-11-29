@@ -1,9 +1,12 @@
+import { AlertCoverageQuerySchema } from "../../../packages/shared-types/src/alert-coverage.js";
+import { AlertEnvironmentsSchema } from "../../../packages/shared-types/src/alert-environments.js";
 import {
   createAlertWithAuthCommand as defaultCreateAlertCommand,
   deleteAlertWithAuthCommand as defaultDeleteAlertCommand,
   listAlertsWithAuthCommand as defaultListAlertsCommand,
   listAlertGroupsWithAuthCommand as defaultListAlertGroupsCommand,
   getAlertGroupWithAuthCommand as defaultGetAlertGroupCommand,
+  getAlertCoverageWithAuthCommand,
   updateAlertWithAuthCommand as defaultUpdateAlertCommand
 } from "./alert-commands.js";
 import {
@@ -75,13 +78,29 @@ export async function handleAlertCommand(
     );
   }
 
+  if (action === "coverage") {
+    expectNoUnknownOptions(parsedArgv, ["auth-file", "json", "project-id", "service", "environment", "severity", "availability"]);
+    ensureNoExtraPositionals(parsedArgv, 2);
+    const projectId = readStringOption(parsedArgv, "project-id");
+    if (projectId === undefined) throw new CliInputError("Missing required option --project-id.");
+    const query = AlertCoverageQuerySchema.safeParse({
+      service: readStringOption(parsedArgv, "service"),
+      environment: readStringOption(parsedArgv, "environment"),
+      severity: readStringOption(parsedArgv, "severity"),
+      availability: readBooleanStringOption(parsedArgv, "availability") === true ? "true" : undefined
+    });
+    if (!query.success) throw new CliInputError("Provide --service, --environment and a valid --severity.");
+    return getAlertCoverageWithAuthCommand(appendCommonAuthOptions(parsedArgv, { projectId, ...query.data }));
+  }
+
   if (action === "list") {
     expectNoUnknownOptions(parsedArgv, [
       "auth-file",
       "json",
       "project-id",
       "limit",
-      "include-scope"
+      "include-scope",
+      "include-environments"
     ]);
     ensureNoExtraPositionals(parsedArgv, 2);
 
@@ -96,6 +115,7 @@ export async function handleAlertCommand(
       projectId: string;
       limit?: number;
       includeScope?: boolean;
+      includeEnvironments?: boolean;
       authFilePath?: string;
       json?: boolean;
     });
@@ -105,6 +125,8 @@ export async function handleAlertCommand(
     }
 
     const includeScope = readBooleanStringOption(parsedArgv, "include-scope");
+    const includeEnvironments = readBooleanStringOption(parsedArgv, "include-environments");
+    if (includeEnvironments !== undefined) input.includeEnvironments = includeEnvironments;
     if (includeScope !== undefined) input.includeScope = includeScope;
     return await (dependencies.listAlertsCommand ?? defaultListAlertsCommand)(input);
   }
@@ -115,6 +137,7 @@ export async function handleAlertCommand(
       "json",
       "project-id",
       "service-id",
+      "environments-json",
       "channel",
       "condition",
       "severity-min",
@@ -145,6 +168,7 @@ export async function handleAlertCommand(
     } as {
       projectId: string;
       serviceId?: string;
+      environments?: string[];
       channel: string;
       conditionType: string;
       severityMin?: string;
@@ -156,6 +180,12 @@ export async function handleAlertCommand(
       json?: boolean;
     });
 
+    const environments = readJsonOption(parsedArgv, "environments-json");
+    if (environments !== undefined) {
+      const checked = AlertEnvironmentsSchema.safeParse(environments);
+      if (!checked.success) throw new CliInputError("--environments-json must be a JSON array of environment names.");
+      input.environments = checked.data;
+    }
     const serviceId = readStringOption(parsedArgv, "service-id");
     if (serviceId !== undefined) {
       input.serviceId = serviceId;
@@ -194,6 +224,7 @@ export async function handleAlertCommand(
       "json",
       "project-id",
       "service-id",
+      "environments-json",
       "channel",
       "condition",
       "severity-min",
@@ -217,6 +248,7 @@ export async function handleAlertCommand(
       projectScope?: "current_project";
       alertId: string;
       serviceId?: string | null;
+      environments?: string[];
       channel?: string;
       conditionType?: string;
       severityMin?: string | null;
@@ -234,6 +266,12 @@ export async function handleAlertCommand(
       if (projectScope !== "current_project")
         throw new CliInputError("Invalid value for --project-scope.");
       input.projectScope = projectScope;
+    }
+    const environments = readJsonOption(parsedArgv, "environments-json");
+    if (environments !== undefined) {
+      const checked = AlertEnvironmentsSchema.safeParse(environments);
+      if (!checked.success) throw new CliInputError("--environments-json must be a JSON array of environment names.");
+      input.environments = checked.data;
     }
     const serviceId = readStringOption(parsedArgv, "service-id");
     if (serviceId !== undefined) {
@@ -274,6 +312,7 @@ export async function handleAlertCommand(
 
     if (
       input.serviceId === undefined &&
+      input.environments === undefined &&
       input.channel === undefined &&
       input.conditionType === undefined &&
       input.severityMin === undefined &&

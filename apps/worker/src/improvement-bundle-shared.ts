@@ -12,11 +12,12 @@ import type { ProjectJobAuthorization } from "../../../packages/storage/src/proj
 
 export type ImprovementWebhookStore = Pick<
   WebhookDeliveryStore,
-  "listMatchingWebhooks" | "createDeliveryIntent"
+  "listMatchingWebhooks" | "createDeliveryIntent" | "enforcesMonthlyAllowance"
 >;
 
 export interface ImprovementBundleWorkerDependencies extends WorkerAccountAnalyticsDependencies {
   projectJobAuthorization?: ProjectJobAuthorization;
+  atomicMonthlyBundleAdmission?: boolean;
   scheduleBuild?: (
     job: import("../../../packages/storage/src/improvement-bundle-jobs.js").BuildImprovementBundleJob
   ) => Promise<void>;

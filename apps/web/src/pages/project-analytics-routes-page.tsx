@@ -1,3 +1,4 @@
+import { PendingContent } from "../components/system/pending-content.js";
 import { WaypointsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
@@ -70,7 +71,11 @@ export function ProjectAnalyticsRoutesPage(): JSX.Element {
         onRefresh={() => setAttempt((current) => current + 1)}
       />
 
-      {isLoading && response === null ? <Skeleton className="h-64 w-full" /> : null}
+      {isLoading && response === null ? (
+        <PendingContent className="min-h-64">
+          <Skeleton className="h-64 w-full" />
+        </PendingContent>
+      ) : null}
 
       {hasError ? (
         <Notice title="Could not load route analytics" tone="destructive">

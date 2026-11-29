@@ -162,9 +162,6 @@ function resolveTracePropagationTargets(env: WebDogfoodingEnv): string[] | undef
 
 function analyticsRouteParameterName(segments: string[], index: number): string | null {
   const previous = segments[index - 1];
-  if (index === 1 && segments[0] === "projects") {
-    return "projectId";
-  }
   if (previous === "incidents") {
     return "incidentId";
   }
@@ -185,7 +182,7 @@ function analyticsRouteParameterName(segments: string[], index: number): string 
 }
 
 /**
- * Converts app-owned UUID routes into stable templates before AnalyticsBundle sees them.
+ * Converts app-owned resource routes into stable templates before AnalyticsBundle sees them.
  * Unknown identifier-shaped routes fail closed so newly added detail pages cannot silently
  * create high-cardinality analytics keys or retain internal resource identifiers.
  */
@@ -199,6 +196,10 @@ export function normalizeWebDogfoodingAnalyticsPath(path: string): string | null
 
   const segments = pathname.split("/").filter((segment) => segment.length > 0);
   for (const [index, segment] of segments.entries()) {
+    if (index === 1 && segments[0] === "projects") {
+      segments[index] = ":projectId";
+      continue;
+    }
     if (!UUID_ROUTE_SEGMENT.test(segment)) {
       continue;
     }
@@ -211,6 +212,25 @@ export function normalizeWebDogfoodingAnalyticsPath(path: string): string | null
   }
 
   return segments.length === 0 ? "/" : `/${segments.join("/")}`;
+}
+
+// The SDK hands beforeSend a JSON clone. Also protect project paths in route
+// breadcrumbs, browser event URLs and rendered link excerpts in debug payloads.
+function maskNamedProjectPaths(value: object): void {
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof item === "string") {
+      Reflect.set(
+        value,
+        key,
+        item.replace(
+          /\/projects\/[a-z0-9-]{1,60}-[a-z0-9]{12}-[a-z0-9]{13}(?![a-z0-9-])/g,
+          "/projects/:projectId"
+        )
+      );
+    } else if (item !== null && typeof item === "object") {
+      maskNamedProjectPaths(item);
+    }
+  }
 }
 
 export function trackWebDogfoodingPageView(
@@ -306,6 +326,11 @@ export function initializeWebDogfooding(
 
     sdk.init({
       redactFields: [...REFERRAL_PAYOUT_REDACT_FIELDS],
+      beforeSend: (event) => {
+        maskNamedProjectPaths(event.payload);
+        if (event.context) maskNamedProjectPaths(event.context);
+        return event;
+      },
       ...(config.projectToken === null || isRelayEndpoint(config.endpoint)
         ? {}
         : { projectToken: config.projectToken }),

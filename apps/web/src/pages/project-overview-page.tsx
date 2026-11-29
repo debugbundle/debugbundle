@@ -1,6 +1,7 @@
+import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
+import { getLocalDayWindow } from "../lib/incidents-today.js";
 import { IncidentTable } from "../components/system/project-incident-table.js";
 import {
-  formatDate,
   formatServiceName,
   severityVariantMap,
   statusVariantMap,
@@ -10,10 +11,14 @@ export { IncidentTable } from "../components/system/project-incident-table.js";
 export { ProjectOverviewPage } from "./project-overview-summary.js";
 import { DownloadIcon, PackageIcon, SirenIcon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useOutletContext } from "react-router-dom";
+import { useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
 
 import { CursorPaginationControls } from "../components/system/cursor-pagination-controls.js";
 import { TableListFooter } from "../components/system/table-list-footer.js";
+import {
+  TableTimestampCell,
+  tableTimestampHeadClassName
+} from "../components/system/table-timestamp-cell.js";
 import { inventoryTitle } from "../lib/inventory-title.js";
 import { BoundedTableTitle } from "../components/system/bounded-table-title.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
@@ -55,14 +60,7 @@ import {
   SelectValue
 } from "../components/ui/select.js";
 import { Skeleton } from "../components/ui/skeleton.js";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from "../components/ui/table.js";
+import { Table, TableBody, TableCell, TableHeader, TableRow } from "../components/ui/table.js";
 import {
   bulkReopenIncidents,
   bulkResolveIncidents,
@@ -76,7 +74,22 @@ import { useCursorPagination } from "../lib/use-cursor-pagination.js";
 export function ProjectIncidentsPage(): JSX.Element {
   const navigate = useNavigate();
   const { projectId } = useOutletContext<ProjectContext>();
-  const [statusFilter, setStatusFilter] = useState<ProjectIncidentStatusFilter>("active");
+  const [search, setSearch] = useSearchParams();
+  const attentionAfter =
+    search.get("attention") === "today" ? getLocalDayWindow().startsAtIso : undefined;
+  const filterParam = search.get("status");
+  const statusFilter =
+    INCIDENT_STATUS_FILTER_OPTIONS.find(({ value }) => value === filterParam)?.value ?? "active";
+  function setStatusFilter(status: ProjectIncidentStatusFilter): void {
+    setSearch(
+      (params) => {
+        if (status === "active") params.delete("status");
+        else params.set("status", status);
+        return params;
+      },
+      { replace: true }
+    );
+  }
   const [pageSize, setPageSize] = useState(20);
   const [sort, setSort] = useState<SortState<ProjectIncidentSortField>>({
     field: "last_seen_at",
@@ -99,7 +112,8 @@ export function ProjectIncidentsPage(): JSX.Element {
         projectId,
         pageSize,
         cursor ?? undefined,
-        statusFilter === "all" ? undefined : statusFilter
+        statusFilter === "all" ? undefined : statusFilter,
+        { attentionAfter }
       );
       return {
         items: response.incidents,
@@ -108,7 +122,7 @@ export function ProjectIncidentsPage(): JSX.Element {
         totalCount: response.totalCount
       };
     },
-    [projectId, statusFilter, pageSize]
+    [projectId, statusFilter, pageSize, attentionAfter]
   );
   const sortedIncidents = useMemo(() => sortProjectIncidents(incidents, sort), [incidents, sort]);
   const emptyState = getProjectIncidentEmptyState(statusFilter);
@@ -162,6 +176,23 @@ export function ProjectIncidentsPage(): JSX.Element {
                 {inventoryTitle("Project incidents", totalCount)}
               </CardTitle>
               <CardDescription>Grouped failures for this project.</CardDescription>
+              {attentionAfter && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setSearch(
+                      (params) => {
+                        params.delete("attention");
+                        return params;
+                      },
+                      { replace: true }
+                    )
+                  }
+                >
+                  Today · Show all dates
+                </Button>
+              )}
             </div>
             <TableRefreshButton
               isLoading={isLoading}
@@ -478,8 +509,10 @@ export function ProjectBundlesPage(): JSX.Element {
                         field="last_seen_at"
                         sort={sort}
                         onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                        className={tableTimestampHeadClassName}
+                        align="right"
                       />
-                      <TableHead className="text-right">Actions</TableHead>
+                      <TableActionsHead />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -501,27 +534,22 @@ export function ProjectBundlesPage(): JSX.Element {
                             {incident.status}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {formatDate(incident.last_seen_at)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
-                            <Button asChild variant="ghost" size="sm">
-                              <Link
-                                to={`/projects/${incident.project_id}/bundles/${incident.incident_id}`}
-                              >
-                                View bundle
-                              </Link>
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => downloadBundle(incident.incident_id)}
-                            >
-                              <DownloadIcon className="size-4" />
-                            </Button>
-                          </div>
-                        </TableCell>
+                        <TableTimestampCell value={incident.last_seen_at} />
+                        <TableRowActions
+                          label={`Actions for ${incident.title}`}
+                          actions={[
+                            {
+                              label: "View bundle",
+                              icon: PackageIcon,
+                              to: `/projects/${incident.project_id}/bundles/${incident.incident_id}`
+                            },
+                            {
+                              label: "Download bundle",
+                              icon: DownloadIcon,
+                              onSelect: () => downloadBundle(incident.incident_id)
+                            }
+                          ]}
+                        />
                       </TableRow>
                     ))}
                   </TableBody>

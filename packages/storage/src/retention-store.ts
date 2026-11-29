@@ -1,10 +1,12 @@
 import { pruneOfferTransientState } from "./offer-transient-retention.js";
+import { pruneRequestRouteEvidence } from "./request-route-evidence-store.js";
 import { createPostgresCaptureRuleThresholdStore } from "./capture-rule-threshold-store.js";
 import { createReportHealthStore } from "./report-health-store.js";
 import { createReportLifecycleStore } from "./report-lifecycle-store.js";
 import { createReportSourceTextStore } from "./report-source-text-store.js";
 import { createReportAvailabilityStore } from "./report-availability-store.js";
 import { TIER_CAPABILITIES } from "../../shared-types/src/index.js";
+import { pruneIncidentTrends } from "./incident-trends.js";
 import { pruneExpiredOrganizationCredentials } from "./organization-credential-retention.js";
 import {
   createEvidenceContextRetentionStore,
@@ -114,6 +116,8 @@ export function createPostgresRetentionStore(db: Queryable): RetentionStore {
   const captureRuleThreshold = createPostgresCaptureRuleThresholdStore(db);
   return {
     ...createEvidenceContextRetentionStore(db),
+    pruneExpiredIncidentTrends: (input) => pruneIncidentTrends(db, input),
+    pruneExpiredRequestRouteEvidence: (input) => pruneRequestRouteEvidence(db, input),
     pruneExpiredCaptureRuleThresholdEvents: (input) =>
       captureRuleThreshold.pruneExpiredCaptureRuleThresholdEvents(input),
     pruneOfferTransientState: (input) => pruneOfferTransientState(db, input),
@@ -558,6 +562,8 @@ export function createRetentionCleanupService(input: {
       let reportFactsHaveMore = false;
       for (const method of [
         "pruneExpiredCaptureRuleThresholdEvents",
+        "pruneExpiredIncidentTrends",
+        "pruneExpiredRequestRouteEvidence",
         "pruneExpiredReportLifecycleFacts",
         "pruneExpiredReportAvailability",
         "pruneExpiredReportSourceText",

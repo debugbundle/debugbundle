@@ -1,3 +1,4 @@
+import { defaultAvailabilityIncidentSeverity } from "../../shared-types/src/availability-severity.js";
 import { resolveHealthService } from "./project-health-service.js";
 import { getRequiredStringField } from "./helpers.js";
 import { ruleActorAllowedSql } from "./project-rule-access.js";
@@ -128,6 +129,7 @@ export function createAvailabilityCheckManagementStore(
         if (service === "service_scope_conflict")
           throw new Error("health_service_resolution_failed");
         const checkId = randomUUID();
+        const environment = input.environment ?? project.environment_default;
         await tx.query(
           `
             INSERT INTO availability_checks (
@@ -149,6 +151,7 @@ export function createAvailabilityCheckManagementStore(
               status,
               next_check_at,
               service_definition_id,
+              incident_severity,
               created_at,
               updated_at
             )
@@ -171,6 +174,7 @@ export function createAvailabilityCheckManagementStore(
               'unknown',
               $16::timestamptz,
               $17::uuid,
+              $18,
               now(),
               now()
             )
@@ -188,11 +192,12 @@ export function createAvailabilityCheckManagementStore(
             input.interval_seconds,
             input.failure_threshold,
             input.recovery_threshold,
-            input.environment ?? project.environment_default,
+            environment,
             service.service_name,
             input.enabled,
             input.now,
-            service.service_definition_id
+            service.service_definition_id,
+            input.incident_severity ?? defaultAvailabilityIncidentSeverity(environment)
           ]
         );
 
@@ -299,6 +304,7 @@ export function createAvailabilityCheckManagementStore(
               failure_threshold = COALESCE($11, c.failure_threshold),
               recovery_threshold = COALESCE($12, c.recovery_threshold),
               environment = COALESCE($13, c.environment),
+              incident_severity = COALESCE($19, c.incident_severity),
               service_name = CASE
                 WHEN $14::boolean THEN $15
                 ELSE c.service_name
@@ -335,7 +341,8 @@ export function createAvailabilityCheckManagementStore(
             service?.service_name ?? null,
             input.enabled ?? null,
             input.now,
-            service?.service_definition_id ?? null
+            service?.service_definition_id ?? null,
+            input.incident_severity ?? null
           ]
         );
 
@@ -392,7 +399,8 @@ export function createAvailabilityCheckManagementStore(
             r.error_message,
             r.redirect_count,
             r.checked_url_host,
-            r.final_url
+            r.final_url,
+            r.maintenance_window_id::text
           FROM availability_check_results r
           JOIN availability_checks c ON c.id = r.check_id
           JOIN projects p ON p.id = debugbundle_canonical_project(c.project_id)
@@ -424,7 +432,9 @@ export function createAvailabilityCheckManagementStore(
         }
       }
 
-      return result.rows;
+      return result.rows.map(({ maintenance_window_id, ...row }) =>
+        maintenance_window_id ? { ...row, maintenance_window_id } : row
+      );
     },
 
     async listDailyRollupsForCheckInOrganization(input) {
@@ -444,6 +454,7 @@ export function createAvailabilityCheckManagementStore(
             d.successful_checks,
             d.failed_checks,
             d.degraded_checks,
+            d.maintenance_checks,
             d.avg_duration_ms,
             d.first_checked_at::text AS first_checked_at,
             d.last_checked_at::text AS last_checked_at,

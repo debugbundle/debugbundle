@@ -224,8 +224,7 @@ Apache-2.0.
 route. It requires the active organization's owner and removes repository assignments
 for all its projects, including cleanup after downgrade. It does not uninstall the
 App on GitHub. Install/reconnect uses the dashboard browser flow to retain the signed
-state cookie. The ordinary/local-auth catalog now contains 134 tools;
-the hosted 23-tool and restricted five-tool profiles remain unchanged.
+state cookie. The [ordinary MCP catalog](https://debugbundle.com/docs/v1/reference/mcp-tools/) lists the tools and arguments for the published version. The [OpenAI integration](https://debugbundle.com/docs/mcp/openai-plugin/) has its own read-only catalog.
 
 `test_webhook_event` accepts all eight supported webhook events through the existing
 scoped test service. The legacy `test_webhook` schema remains verification-only.

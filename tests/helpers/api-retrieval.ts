@@ -24,6 +24,7 @@ function createTokenManagementDependency(): TokenManagementDependency {
 function createServer(
   overrides: {
     authRateLimiter?: Partial<AuthRateLimiterDependency>;
+    readTrends?: NonNullable<ApiServerDependencies["incidentRetrieval"]["readTrends"]>;
     countIncidentsForOrganization?: () => Promise<number>;
   } = {}
 ): ReturnType<typeof createApiServer> {
@@ -102,6 +103,7 @@ function createServer(
     },
     tokenManagement: createTokenManagementDependency(),
     incidentRetrieval: {
+      ...(overrides.readTrends ? { readTrends: overrides.readTrends } : {}),
       listIncidentsForOrganization,
       ...(overrides.countIncidentsForOrganization === undefined
         ? {}

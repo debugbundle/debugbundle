@@ -46,6 +46,7 @@ export async function getSession(): Promise<SessionRecord | null> {
   const snapshot = getBrowserSessionSnapshot();
   const response = await fetch(`${API_BASE}/v1/auth/session`, {
     credentials: "include",
+    headers: { Accept: "application/json; profile=debugbundle-internal" },
     cache: "no-store"
   });
   const nextSession =
@@ -92,7 +93,8 @@ export async function verifyEmailCode(payload: {
       method: "POST",
       credentials: "include",
       headers: {
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        Accept: "application/json; profile=debugbundle-internal"
       },
       body: JSON.stringify(payload)
     })

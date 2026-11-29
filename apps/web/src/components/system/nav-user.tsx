@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  BookMarkedIcon,
   ChevronsUpDownIcon,
   CreditCardIcon,
   GiftIcon,
@@ -13,7 +12,6 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
-import { resolveDocumentationUrl } from "../../lib/external-links.js";
 import { useTheme } from "../../lib/theme.js";
 import { UserAvatar } from "./user-avatar.js";
 import {
@@ -48,7 +46,6 @@ export function NavUser({
   const { isMobile, setOpenMobile } = useSidebar();
   const navigate = useNavigate();
   const { resolvedTheme, setTheme } = useTheme();
-  const documentationUrl = resolveDocumentationUrl();
 
   function handleToggleTheme(): void {
     setTheme(resolvedTheme === "dark" ? "light" : "dark");
@@ -154,12 +151,6 @@ export function NavUser({
               >
                 <GiftIcon />
                 Referrals
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild className="py-2">
-                <a href={documentationUrl} target="_blank" rel="noreferrer">
-                  <BookMarkedIcon />
-                  Documentation
-                </a>
               </DropdownMenuItem>
               <DropdownMenuItem
                 className="py-2"

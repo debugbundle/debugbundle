@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { openRowMenu } from "./web-table-menu-helpers.js";
 import { render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -116,12 +117,16 @@ describe("web app — billing usage", () => {
       name: /view raw ingested events breakdown/i
     });
     expect(detailsButton).toHaveAttribute("data-variant", "outline");
-    expect(detailsButton.parentElement).toHaveClass("flex", "h-full", "flex-col", "items-end", "gap-3");
-    expect(screen.getByText("Accepted event volume counting against the shared allowance.").parentElement).toHaveClass(
+    expect(detailsButton.parentElement).toHaveClass(
       "flex",
-      "min-w-0",
-      "flex-col"
+      "h-full",
+      "flex-col",
+      "items-end",
+      "gap-3"
     );
+    expect(
+      screen.getByText("Accepted event volume counting against the shared allowance.").parentElement
+    ).toHaveClass("flex", "min-w-0", "flex-col");
 
     await user.click(detailsButton);
 
@@ -144,9 +149,10 @@ describe("web app — billing usage", () => {
     expect(within(dialog).getByText("74%")).toBeInTheDocument();
     expect(within(dialog).getByText(/api/i)).toBeInTheDocument();
     expect(within(dialog).queryByText(/external shared app/i)).toBeNull();
-    expect(within(dialog).getAllByRole("link", { name: /open settings/i })[0]).toHaveAttribute(
-      "href",
-      "/projects/proj_high/settings"
-    );
+    expect(
+      within(await openRowMenu(user, "Actions for Patients SPA")).getByRole("menuitem", {
+        name: /open settings/i
+      })
+    ).toHaveAttribute("href", "/projects/proj_high/settings");
   });
 });

@@ -90,7 +90,8 @@ function DashboardSetupController({
   const returnFocus = useRef<HTMLElement | null>(null);
   const progress = dashboardSetupProgress({
     ...(facts ?? emptyDashboardSetupFacts(session)),
-    ...(preferences.incidentReceived ? { incident: true } : {})
+    ...(preferences.incidentReceived ? { incident: true } : {}),
+    notificationSuggestionsHidden: preferences.notificationSuggestionsHidden
   });
 
   const updatePreferences = useCallback(
@@ -233,6 +234,8 @@ function DashboardSetupController({
           setMode("guide");
           void refresh(true);
         }}
+        notificationSuggestionsHidden={preferences.notificationSuggestionsHidden === true}
+        onToggleNotificationSuggestions={(hidden) => updatePreferences({ notificationSuggestionsHidden: hidden })}
         onRefresh={() => {
           invalidateDashboardReads("/v1/projects");
           invalidateDashboardReads("/v1/member/tokens");

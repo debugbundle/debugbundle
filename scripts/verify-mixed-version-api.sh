@@ -13,9 +13,11 @@ owned_network=0
 owned_containers=()
 
 cleanup() {
-  local status=$? name owner
+  local status=$? name owner index
   trap - EXIT INT TERM
-  for name in "${owned_containers[@]}"; do
+  # Bash 3 treats an empty array expansion as unset during early setup failures.
+  for ((index=0; index<${#owned_containers[@]}; index++)); do
+    name="${owned_containers[index]}"
     if ! docker inspect "$name" >/dev/null 2>&1; then continue; fi
     owner="$(docker inspect --format '{{ index .Config.Labels "com.debugbundle.test-owner" }}' "$name")"
     if [[ "$owner" != "$prefix" ]]; then
@@ -39,7 +41,13 @@ trap 'exit 143' TERM
 
 mkdir -p "$scratch/previous"
 git -C "$repo_root" archive "$previous_revision" | tar -xf - -C "$scratch/previous"
-docker network create --label "com.debugbundle.test-owner=$prefix" "$network" >/dev/null
+# An explicit local subnet permits isolated qualification when Docker's default
+# address pools are already allocated; Docker validates overlap before creation.
+if [[ -n "${MIXED_API_SUBNET:-}" ]]; then
+  docker network create --subnet "$MIXED_API_SUBNET" --label "com.debugbundle.test-owner=$prefix" "$network" >/dev/null
+else
+  docker network create --label "com.debugbundle.test-owner=$prefix" "$network" >/dev/null
+fi
 owned_network=1
 docker run -d --name "${prefix}-postgres" --network "$network" \
   --label "com.debugbundle.test-owner=$prefix" \

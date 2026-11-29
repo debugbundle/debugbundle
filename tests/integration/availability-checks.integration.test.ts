@@ -3,9 +3,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
 import { createPostgresAvailabilityCheckStore } from "../../packages/storage/src/availability-check-store.js";
+import { createPostgresMetadataStore } from "../../packages/storage/src/index.js";
 import type { AvailabilityCheckExecutionResult } from "../../packages/storage/src/availability-check-executor.js";
 import { bootstrapStorageSchema } from "../../packages/storage/src/migrations.js";
-import { migrateStorageSchema } from "../../packages/storage/src/schema-migrations.js";
+import {
+  assertStorageSchemaMigrationsApplied,
+  migrateStorageSchema
+} from "../../packages/storage/src/schema-migrations.js";
+import { AVAILABILITY_SEVERITY_MIGRATION } from "../../packages/storage/src/availability-severity-schema.js";
 import {
   createIntegrationPool,
   createQueryable,
@@ -64,6 +69,7 @@ runIntegration("availability checks integration", () => {
     if (typeof created === "string") {
       throw new Error(`availability_check_create_failed:${created}`);
     }
+    expect(created.incident_severity).toBe("critical");
 
     // Production may contain Team rows created when 30-second polling was allowed.
     await pool.query("UPDATE availability_checks SET interval_seconds = 30 WHERE id = $1::uuid", [
@@ -80,6 +86,7 @@ runIntegration("availability checks integration", () => {
         project_id: projectId,
         organization_id: organizationId,
         service_name: "debugbundle-app",
+        incident_severity: "critical",
         prior_status: "unknown",
         interval_seconds: 60
       })
@@ -219,6 +226,53 @@ runIntegration("availability checks integration", () => {
     expect(retainedRollups).toEqual([
       expect.objectContaining({ total_checks: 1, successful_checks: 1, failed_checks: 0 })
     ]);
+  });
+
+  it("preserves current outage severity until a check opens a subsequent episode", async () => {
+    const organizationId = randomUUID();
+    const projectId = randomUUID();
+    await seedOwnedProject({
+      pool,
+      organizationId,
+      projectId,
+      organizationName: "Availability episodes",
+      organizationSlug: `availability-episodes-${organizationId}`,
+      projectName: "Production app",
+      projectSlug: `availability-app-${projectId}`,
+      organizationPlan: "team"
+    });
+    const metadata = createPostgresMetadataStore(createQueryable(pool));
+    const observation = {
+      project_id: projectId,
+      event_type: "request_event" as const,
+      environment: "production",
+      service_name: "api",
+      fingerprint: randomUUID(),
+      fingerprint_version: "availability-v1",
+      title: "Availability check failed"
+    };
+    const observe = (severity: "critical" | "medium", occurred_at: string) =>
+      metadata.upsertIncident({ ...observation, severity, occurred_at, event_id: randomUUID() });
+
+    const opened = await observe("critical", "2026-11-27T10:00:00Z");
+    const repeated = await observe("medium", "2026-11-27T10:01:00Z");
+    expect(repeated.incident_id).toBe(opened.incident_id);
+    expect(repeated.availability_episode_severity).toBe("critical");
+    await pool.query(
+      "UPDATE incidents SET status = 'resolved', resolved_at = '2026-11-27T10:02:00Z' WHERE id = $1",
+      [opened.incident_id]
+    );
+    const regressed = await observe("medium", "2026-11-27T10:03:00Z");
+    expect(regressed).toMatchObject({
+      incident_id: opened.incident_id,
+      regressed_now: true,
+      availability_episode_severity: "medium"
+    });
+    const result = await pool.query(
+      "SELECT severity, status FROM incidents WHERE id = $1",
+      [opened.incident_id]
+    );
+    expect(result.rows[0]).toEqual({ severity: "medium", status: "regressed" });
   });
 
   it("retains threshold-backed outage history across midnight and recovery without duplicate incident references", async () => {
@@ -602,4 +656,55 @@ runIntegration("availability checks integration", () => {
       }
     }
   );
+  it("upgrades an installed check to high and refuses to start on a missing migration", async () => {
+    const organizationId = randomUUID();
+    const projectId = randomUUID();
+    const { ownerUserId } = await seedOwnedProject({
+      pool,
+      organizationId,
+      projectId,
+      organizationName: "Previously installed checks",
+      organizationSlug: `installed-checks-${organizationId}`,
+      projectName: "Production app",
+      projectSlug: `installed-app-${projectId}`,
+      organizationPlan: "team"
+    });
+    const db = createQueryable(pool);
+    const check = await createPostgresAvailabilityCheckStore(db)
+      .createCheckForProjectInOrganization({
+        organization_id: organizationId,
+        project_id: projectId,
+        created_by_user_id: ownerUserId,
+        name: "Installed check",
+        url: "https://app.example.com",
+        method: "GET",
+        expected_status_min: 200,
+        expected_status_max: 299,
+        timeout_ms: 2000,
+        interval_seconds: 60,
+        failure_threshold: 3,
+        recovery_threshold: 2,
+        environment: "production",
+        enabled: false,
+        now: "2026-11-27T10:00:00Z"
+      });
+    if (typeof check === "string") throw new Error(check);
+    await pool.query("ALTER TABLE availability_checks DROP COLUMN incident_severity");
+    await pool.query("DELETE FROM storage_migration_ledger WHERE id = $1", [
+      AVAILABILITY_SEVERITY_MIGRATION.id
+    ]);
+    await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
+      AVAILABILITY_SEVERITY_MIGRATION.id
+    );
+    const migrated = await migrateStorageSchema(db);
+    expect(migrated.applied).toEqual([AVAILABILITY_SEVERITY_MIGRATION.id]);
+    const record = await pool.query(
+      "SELECT incident_severity FROM availability_checks WHERE id = $1",
+      [check.check_id]
+    );
+    expect(record.rows[0]).toEqual({ incident_severity: "high" });
+    await expect(assertStorageSchemaMigrationsApplied(db)).resolves.toBeUndefined();
+  });
+
+
 });

@@ -1,10 +1,20 @@
+import { AnalyticsUsageChart } from "../components/system/analytics-usage-chart.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import {
   formatAnalyticsLabel,
   formatAnalyticsDimensionValue
 } from "../lib/analytics-presentation.js";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
-import { BarChart3Icon, LightbulbIcon, MonitorSmartphoneIcon, RouteIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  BarChart3Icon,
+  LightbulbIcon,
+  MonitorIcon,
+  MonitorSmartphoneIcon,
+  RouteIcon,
+  SmartphoneIcon,
+  TabletIcon
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 
 import { opportunityDetailPath } from "../components/system/analytics-opportunities-table.js";
@@ -54,6 +64,17 @@ interface AnalyticsOverviewData {
 }
 
 const INTEGER_FORMAT = new Intl.NumberFormat();
+const METRIC_GRID = "grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4";
+const PERCENT_FORMAT = new Intl.NumberFormat(undefined, {
+  style: "percent",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1
+});
+const DEVICE_ICONS = new Map([
+  ["desktop", MonitorIcon],
+  ["mobile", SmartphoneIcon],
+  ["tablet", TabletIcon]
+]);
 
 export function ProjectAnalyticsPage(): JSX.Element {
   const { projectId, query } = useOutletContext<ProjectAnalyticsContext>();
@@ -62,14 +83,20 @@ export function ProjectAnalyticsPage(): JSX.Element {
   const [overviewAttempt, setOverviewAttempt] = useState(0);
   const [isOverviewLoading, setIsOverviewLoading] = useState(false);
   const queryKey = JSON.stringify(query);
+  const lastRefresh = useRef(0);
 
   useEffect(() => {
     let active = true;
     setIsOverviewLoading(true);
     setOverviewError(false);
+    const refresh = overviewAttempt !== lastRefresh.current;
+    lastRefresh.current = overviewAttempt;
 
     void Promise.allSettled([
-      getProjectAnalyticsSummary(projectId, query),
+      getProjectAnalyticsSummary(projectId, query, {
+        includeSeries: true,
+        refresh
+      }),
       getProjectAnalyticsRoutes(projectId, query),
       listProjectAnalyticsOpportunities(projectId, 5, query)
     ])
@@ -125,7 +152,11 @@ export function ProjectAnalyticsPage(): JSX.Element {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
-        {isOverviewLoading && overview === null ? <AnalyticsOverviewSkeleton /> : null}
+        {isOverviewLoading && overview === null ? (
+          <PendingContent className="min-h-44">
+            <AnalyticsOverviewSkeleton />
+          </PendingContent>
+        ) : null}
 
         {overviewError ? (
           <Notice title="Could not load analytics overview" tone="destructive">
@@ -160,20 +191,32 @@ export function ProjectAnalyticsPage(): JSX.Element {
             </EmptyHeader>
             <EmptyContent>
               <Button asChild type="button" variant="outline" size="sm">
-                <Link to={`/projects/${projectId}/settings`}>Review analytics settings</Link>
+                <Link to={`/projects/${projectId}/settings#analytics-settings`}>
+                  Review analytics settings
+                </Link>
               </Button>
             </EmptyContent>
           </Empty>
         ) : null}
 
-        {overview !== null && !isEmpty ? <AnalyticsOverviewContent overview={overview} /> : null}
+        {overview !== null && !isEmpty ? (
+          <AnalyticsOverviewContent overview={overview} routeFiltered={query.route !== undefined} />
+        ) : null}
       </CardContent>
     </Card>
   );
 }
 
-function AnalyticsOverviewContent({ overview }: { overview: AnalyticsOverviewData }): JSX.Element {
+function AnalyticsOverviewContent({
+  overview,
+  routeFiltered
+}: {
+  overview: AnalyticsOverviewData;
+  routeFiltered: boolean;
+}): JSX.Element {
   const summary = overview.summary.summary;
+  const topRoutes = overview.routes?.routes.slice(0, 5) ?? [];
+  const peak = Math.max(1, ...topRoutes.map((route) => route.unique_sessions));
   const isPartial = overview.routes === null || overview.opportunities === null;
   return (
     <>
@@ -184,14 +227,20 @@ function AnalyticsOverviewContent({ overview }: { overview: AnalyticsOverviewDat
         </Notice>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className={METRIC_GRID}>
         <MetricCard label="Sessions" value={summary.sessions} />
         <MetricCard label="Active visitors" value={summary.active_visitors} />
         <MetricCard label="Page views" value={summary.pageviews} />
         <MetricCard label="Conversions" value={summary.conversions} />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <AnalyticsUsageChart
+        series={overview.summary.series}
+        chooseMetric
+        routeFiltered={routeFiltered}
+      />
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <MetricTableSection title="Top routes" id="analytics-top-routes-title">
           {overview.routes === null ? (
             <p className="text-sm text-muted-foreground">Route preview unavailable.</p>
@@ -202,25 +251,37 @@ function AnalyticsOverviewContent({ overview }: { overview: AnalyticsOverviewDat
               description="Captured routes matching the selected period and filters will appear here."
             />
           ) : (
-            <Table>
+            <Table className="table-fixed">
+              <caption className="sr-only">
+                Routes ranked by page views, with session counts
+              </caption>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Route</TableHead>
-                  <TableHead className="text-right">Sessions</TableHead>
-                  <TableHead className="text-right">Views</TableHead>
+                  <TableHead className="h-9 w-2/5">Route</TableHead>
+                  <TableHead className="h-9 text-right">Sessions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {overview.routes.routes.map((route) => (
+                {topRoutes.map((route) => (
                   <TableRow key={route.route_key}>
-                    <TableCell className="max-w-64 truncate font-mono text-xs">
+                    <TableCell className="truncate font-mono text-xs" title={route.route_key}>
                       {route.route_key}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {INTEGER_FORMAT.format(route.unique_sessions)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {INTEGER_FORMAT.format(route.pageviews)}
+                    <TableCell className="tabular-nums">
+                      <div className="flex items-center gap-5">
+                        <div
+                          className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-sm bg-muted"
+                          aria-hidden="true"
+                        >
+                          <div
+                            className="h-full rounded-sm bg-chart-2"
+                            style={{ width: `${(100 * route.unique_sessions) / peak}%` }}
+                          />
+                        </div>
+                        <span className="shrink-0 min-w-14 text-right">
+                          {INTEGER_FORMAT.format(route.unique_sessions)}
+                        </span>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -229,7 +290,7 @@ function AnalyticsOverviewContent({ overview }: { overview: AnalyticsOverviewDat
           )}
         </MetricTableSection>
 
-        <MetricTableSection title="Top devices" id="analytics-top-devices-title">
+        <MetricTableSection title="Devices" id="analytics-top-devices-title">
           {overview.summary.breakdowns.device_types.length === 0 ? (
             <ResourceEmptyState
               icon={MonitorSmartphoneIcon}
@@ -237,7 +298,10 @@ function AnalyticsOverviewContent({ overview }: { overview: AnalyticsOverviewDat
               description="Device breakdowns appear when eligible analytics events match the selected period and filters."
             />
           ) : (
-            <SegmentTable segments={overview.summary.breakdowns.device_types} />
+            <SegmentTable
+              segments={overview.summary.breakdowns.device_types}
+              totalSessions={summary.sessions}
+            />
           )}
         </MetricTableSection>
       </div>
@@ -316,44 +380,54 @@ function MetricTableSection({
   action?: React.ReactNode;
 }): JSX.Element {
   return (
-    <section className="flex min-w-0 flex-col gap-3" aria-labelledby={id}>
-      <div className="flex items-center justify-between gap-3">
-        <h3 id={id} className="text-base font-medium">
-          {title}
-        </h3>
-        {action}
-      </div>
-      {children}
-    </section>
+    <Card role="region" aria-labelledby={id} className="bg-background/60">
+      <CardHeader>
+        <CardTitle id={id}>{title}</CardTitle>
+        {action && <CardAction>{action}</CardAction>}
+      </CardHeader>
+      <CardContent className="[&>[data-slot=table-container]]:rounded-none [&>[data-slot=table-container]]:border-0 [&>[data-slot=table-container]]:bg-transparent">
+        {children}
+      </CardContent>
+    </Card>
   );
 }
 
 function SegmentTable({
-  segments
+  segments,
+  totalSessions
 }: {
   segments: ProjectAnalyticsUsageSummaryResponse["breakdowns"]["device_types"];
+  totalSessions: number;
 }): JSX.Element {
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Device</TableHead>
-          <TableHead className="text-right">Sessions</TableHead>
-          <TableHead className="text-right">Views</TableHead>
+          <TableHead className="h-9">Device</TableHead>
+          <TableHead className="h-9 text-right">Sessions</TableHead>
+          <TableHead className="h-9 text-right">% of total</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        {segments.map((segment) => (
-          <TableRow key={segment.value}>
-            <TableCell>{formatAnalyticsDimensionValue("device_type", segment.value)}</TableCell>
-            <TableCell className="text-right tabular-nums">
-              {INTEGER_FORMAT.format(segment.sessions)}
-            </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {INTEGER_FORMAT.format(segment.pageviews)}
-            </TableCell>
-          </TableRow>
-        ))}
+        {segments.map((segment) => {
+          const Icon = DEVICE_ICONS.get(segment.value.toLowerCase()) ?? MonitorSmartphoneIcon;
+          return (
+            <TableRow key={segment.value}>
+              <TableCell>
+                <span className="flex items-center gap-2">
+                  <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                  {formatAnalyticsDimensionValue("device_type", segment.value)}
+                </span>
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {INTEGER_FORMAT.format(segment.sessions)}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {totalSessions > 0 ? PERCENT_FORMAT.format(segment.sessions / totalSessions) : "—"}
+              </TableCell>
+            </TableRow>
+          );
+        })}
       </TableBody>
     </Table>
   );
@@ -361,9 +435,9 @@ function SegmentTable({
 
 function MetricCard({ label, value }: { label: string; value: number }): JSX.Element {
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border/80 bg-background/60 px-4 py-3">
+    <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border/80 bg-background/60 p-3 sm:px-4">
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="text-2xl font-medium tabular-nums text-foreground">
+      <p className="text-xl font-medium tabular-nums text-foreground sm:text-2xl">
         {INTEGER_FORMAT.format(value)}
       </p>
     </div>
@@ -372,10 +446,7 @@ function MetricCard({ label, value }: { label: string; value: number }): JSX.Ele
 
 function AnalyticsOverviewSkeleton(): JSX.Element {
   return (
-    <div
-      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-      aria-label="Loading analytics overview"
-    >
+    <div className={METRIC_GRID} aria-label="Loading analytics overview">
       {Array.from({ length: 4 }, (_, index) => (
         <Skeleton key={index} className="h-24 w-full" />
       ))}

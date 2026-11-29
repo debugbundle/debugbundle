@@ -1,10 +1,12 @@
-import { resolveBillingUsageWindow } from "./billing-allowance-window.js";
+import { readMonthlyAlertDeliveryUsage } from "./alert-delivery-admission.js";
+import { readBillingUsageContext } from "./billing-usage-context.js";
+import { readWebhookDeliveryUsage } from "./webhook-delivery-admission.js";
+import { readBundleRequestUsage } from "./bundle-request-admission.js";
+import { readProbeActivationUsage } from "./probe-activation-usage-schema.js";
 import { randomUUID } from "node:crypto";
 
 import {
-  getTierCapabilities,
   normalizeTierName,
-  type BillingInterval,
   type TierName
 } from "../../shared-types/src/index.js";
 
@@ -353,69 +355,13 @@ export function createPostgresBillingStore(
     organization_id: string;
     now: string;
   }): Promise<BillingSummaryRecord | null> {
-    const organizationResult = await db.query<{
-      plan: string;
-      billing_state: string | null;
-      stripe_customer_id: string | null;
-      stripe_subscription_id: string | null;
-      additional_capacity_units: number | null;
-      billing_period_starts_at: string | null;
-      billing_period_ends_at: string | null;
-      billing_interval?: BillingInterval | null;
-      billing_allowance_anchor_at?: string | null;
-      trial_plan: string | null;
-      trial_started_at: string | null;
-      trial_ends_at: string | null;
-      trial_used_at: string | null;
-      trial_converted_at: string | null;
-      trial_expired_at: string | null;
-    }>(
-      `
-          SELECT
-            COALESCE(plan, 'free') AS plan,
-            to_jsonb(organizations) ->> 'billing_state' AS billing_state,
-            stripe_customer_id,
-            to_jsonb(organizations) ->> 'stripe_subscription_id' AS stripe_subscription_id,
-            COALESCE((to_jsonb(organizations) ->> 'additional_capacity_units')::int, 0)::int AS additional_capacity_units,
-            to_jsonb(organizations) ->> 'billing_period_starts_at' AS billing_period_starts_at,
-            to_jsonb(organizations) ->> 'billing_period_ends_at' AS billing_period_ends_at,
-            to_jsonb(organizations) ->> 'billing_interval' AS billing_interval,
-            to_jsonb(organizations) ->> 'billing_allowance_anchor_at' AS billing_allowance_anchor_at,
-            to_jsonb(organizations) ->> 'trial_plan' AS trial_plan,
-            to_jsonb(organizations) ->> 'trial_started_at' AS trial_started_at,
-            to_jsonb(organizations) ->> 'trial_ends_at' AS trial_ends_at,
-            to_jsonb(organizations) ->> 'trial_used_at' AS trial_used_at,
-            to_jsonb(organizations) ->> 'trial_converted_at' AS trial_converted_at,
-            to_jsonb(organizations) ->> 'trial_expired_at' AS trial_expired_at
-          FROM organizations
-          WHERE id = $1
-          LIMIT 1
-        `,
-      [input.organization_id]
-    );
-
-    const organization = organizationResult.rows[0];
-    if (organization === undefined) {
-      return null;
-    }
-
-    const plan = normalizePlan(organization.plan);
+    const now = new Date(input.now);
+    const context = await readBillingUsageContext(db, { ...input, now });
+    if (context === null) return null;
+    const { organization, plan, capabilities, usageWindow, additionalPurchased, totalCapacityUnits } =
+      context;
     const billingState = normalizeBillingState(organization.billing_state);
     const stripeSubscriptionId = organization.stripe_subscription_id ?? null;
-    const billingPeriodStartsAt = organization.billing_period_starts_at ?? null;
-    const billingPeriodEndsAt = organization.billing_period_ends_at ?? null;
-    const now = new Date(input.now);
-    const capabilities = getTierCapabilities(plan);
-    const usageWindow = resolveBillingUsageWindow({
-      now,
-      plan,
-      billing_period_starts_at: billingPeriodStartsAt,
-      billing_period_ends_at: billingPeriodEndsAt,
-      billing_interval: organization.billing_interval === "year" ? "year" : "month",
-      billing_allowance_anchor_at: organization.billing_allowance_anchor_at ?? null
-    });
-    const additionalPurchased = Math.max(0, organization.additional_capacity_units ?? 0);
-    const totalCapacityUnits = capabilities.included_capacity_units + additionalPurchased;
     const monthlyRawIngestedEventsPredicate = buildBillableIncidentEventsPredicateSql({
       planSql: toSqlStringLiteral(plan),
       eventClassSql: "ie.event_class"
@@ -427,11 +373,6 @@ export function createPostgresBillingStore(
       monthlyRawIngestedEvents,
       retainedBundles,
       monthlyRemoteActivations,
-      alertDeliveriesTablePresent,
-      alertEmailDigestsTablePresent,
-      dailyNotificationsTablePresent,
-      reportEmailsTablePresent,
-      webhookDeliveriesTablePresent,
       usageCountersTablePresent
     ] = await Promise.all([
       readCount(
@@ -443,18 +384,7 @@ export function createPostgresBillingStore(
           `,
         [input.organization_id]
       ),
-      readCount(
-        db,
-        `
-            SELECT COUNT(*)::int AS count
-            FROM bundle_generations bg
-            JOIN projects p ON p.id = bg.project_id
-            WHERE p.organization_id = $1
-              AND bg.created_at >= $2::timestamptz
-              AND bg.created_at < $3::timestamptz
-          `,
-        [input.organization_id, usageWindow.starts_at, usageWindow.ends_at]
-      ),
+      readBundleRequestUsage(db, input.organization_id, usageWindow),
       readCount(
         db,
         `
@@ -479,86 +409,21 @@ export function createPostgresBillingStore(
           `,
         [input.organization_id]
       ),
-      readCount(
-        db,
-        `
-            SELECT COUNT(*)::int AS count
-            FROM probe_activations pa
-            JOIN projects p ON p.id = pa.project_id
-            WHERE p.organization_id = $1
-              AND pa.created_at >= $2::timestamptz
-              AND pa.created_at < $3::timestamptz
-          `,
-        [input.organization_id, usageWindow.starts_at, usageWindow.ends_at]
-      ),
-      tableExists(db, "alert_deliveries"),
-      tableExists(db, "alert_email_digests"),
-      tableExists(db, "notification_daily_allowance_usage"),
-      tableExists(db, "report_email_deliveries"),
-      tableExists(db, "webhook_deliveries"),
+      readProbeActivationUsage(db, input.organization_id, usageWindow),
       tableExists(db, "org_usage_counters")
     ]);
 
-    const legacyMonthlyAlertDeliveries =
-      alertDeliveriesTablePresent || alertEmailDigestsTablePresent || dailyNotificationsTablePresent
-        ? await readCount(
-            db,
-            `
-              SELECT COUNT(*)::int AS count
-              FROM (
-                ${[
-                  alertDeliveriesTablePresent
-                    ? `
-                        SELECT ad.project_id, ad.created_at
-                        FROM alert_deliveries ad
-                      `
-                    : null,
-                  alertEmailDigestsTablePresent
-                    ? `
-                        SELECT dig.project_id, dig.created_at
-                        FROM alert_email_digests dig
-                      `
-                    : null,
-                  dailyNotificationsTablePresent
-                    ? `SELECT project_id, created_at FROM notification_daily_allowance_usage WHERE billable`
-                    : null
-                ]
-                  .filter((part): part is string => part !== null)
-                  .join("\nUNION ALL\n")}
-              ) deliveries
-              JOIN projects p ON p.id = deliveries.project_id
-              WHERE p.organization_id = $1
-                AND deliveries.created_at >= $2::timestamptz
-                AND deliveries.created_at < $3::timestamptz
-            `,
-            [input.organization_id, usageWindow.starts_at, usageWindow.ends_at]
-          )
-        : 0;
+    const monthlyAlertDeliveries = await readMonthlyAlertDeliveryUsage(
+      db,
+      input.organization_id,
+      usageWindow
+    );
 
-    const monthlyReportEmails = reportEmailsTablePresent
-      ? await readCount(
-          db,
-          `SELECT COUNT(*)::int AS count FROM report_email_deliveries WHERE organization_id=$1
-        AND allowance_state IN ('held','charged') AND allowance_window_starts_at=$2::timestamptz AND allowance_window_ends_at=$3::timestamptz`,
-          [input.organization_id, usageWindow.starts_at, usageWindow.ends_at]
-        )
-      : 0;
-    const monthlyAlertDeliveries = legacyMonthlyAlertDeliveries + monthlyReportEmails;
-
-    const monthlyWebhookDeliveries = webhookDeliveriesTablePresent
-      ? await readCount(
-          db,
-          `
-              SELECT COUNT(*)::int AS count
-              FROM webhook_deliveries wd
-              JOIN projects p ON p.id = wd.project_id
-              WHERE p.organization_id = $1
-                AND wd.created_at >= $2::timestamptz
-                AND wd.created_at < $3::timestamptz
-            `,
-          [input.organization_id, usageWindow.starts_at, usageWindow.ends_at]
-        )
-      : 0;
+    const monthlyWebhookDeliveries = await readWebhookDeliveryUsage(
+      db,
+      input.organization_id,
+      usageWindow
+    );
 
     const usageCounterValue = usageCountersTablePresent
       ? await readCount(

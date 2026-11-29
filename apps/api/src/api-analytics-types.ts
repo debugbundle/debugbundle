@@ -24,6 +24,7 @@ import type {
   AnalyticsSavedFunnel,
   AnalyticsSavedFunnelCreate,
   AnalyticsSavedFunnelUpdate,
+  AnalyticsUsageSeries,
   AnalyticsUsageSummaryResponse
 } from "../../../packages/shared-types/src/index.js";
 import type {
@@ -45,6 +46,7 @@ export interface ApiAnalyticsDependencies {
       }
     | undefined;
   analyticsFlows?: AnalyticsFlowStore | undefined;
+  analyticsFlowAdmission?: import("../../../packages/storage/src/analytics-flow-admission.js").AnalyticsFlowAdmission;
   analyticsSavedFunnels?:
     | {
         listSavedFunnelsForProject(input: {
@@ -89,8 +91,14 @@ export interface ApiAnalyticsDependencies {
   analyticsMetrics?:
     | {
         getUsageSummaryForProject(
-          input: AnalyticsMetricsQueryInput
+          input: AnalyticsMetricsQueryInput & {
+            include_series?: boolean;
+            origin_project_ids?: string[];
+          }
         ): Promise<AnalyticsUsageSummaryResponse>;
+        getUsageSeriesForProject?(
+          input: AnalyticsMetricsQueryInput & { origin_project_ids?: string[] }
+        ): Promise<AnalyticsUsageSeries>;
         getRouteMetricsForProject(
           input: AnalyticsMetricsQueryInput
         ): Promise<AnalyticsRouteMetricsResponse>;
@@ -183,6 +191,7 @@ export interface ApiAnalyticsDependencies {
     | undefined;
   analyticsUsage?:
     | {
+        claimCurrentAnalyticsUsage?: import("../../../packages/storage/src/analytics-usage-store.js").AnalyticsUsageStore["claimCurrentAnalyticsUsage"];
         getAnalyticsUsageForOrganization(input: {
           organization_id: string;
           period_starts_at: string;
@@ -195,6 +204,7 @@ export interface ApiAnalyticsDependencies {
     | undefined;
   analyticsBundles?:
     | {
+        enforcesMonthlyAllowance?: boolean;
         listAnalyticsBundleGenerationsForProject(input: {
           organization_id: string;
           project_id: string;

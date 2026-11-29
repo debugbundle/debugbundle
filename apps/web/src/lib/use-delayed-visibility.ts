@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-const DEFAULT_DELAY_MS = 150;
+const DEFAULT_DELAY_MS = 300;
 
 export function useDelayedVisibility(isVisible: boolean, delayMs = DEFAULT_DELAY_MS): boolean {
   const [isDelayedVisible, setIsDelayedVisible] = useState(false);
@@ -20,5 +20,5 @@ export function useDelayedVisibility(isVisible: boolean, delayMs = DEFAULT_DELAY
     };
   }, [delayMs, isVisible]);
 
-  return isDelayedVisible;
+  return isVisible && isDelayedVisible;
 }

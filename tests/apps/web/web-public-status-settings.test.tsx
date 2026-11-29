@@ -493,7 +493,7 @@ it("publishes explicit multi-project selections, copies the URL, previews and un
             ? { projects: [options.projects[0]], next_cursor: null }
             : options
         );
-      if (path.endsWith("/preview")) return jsonResponse(200, statusPageFixture());
+      if (path.endsWith("/preview?include_maintenance=true")) return jsonResponse(200, statusPageFixture());
       if (init?.method === "PUT") {
         if (typeof init.body !== "string") throw new Error("Expected a JSON settings body");
         const settings = JSON.parse(init.body);
@@ -586,7 +586,7 @@ it("loads all selected projects/checks for review and preserves saved publicatio
     "fetch",
     vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
       const path = requestUrl(url);
-      if (init?.method === "PUT" || path.endsWith("/preview"))
+      if (init?.method === "PUT" || path.endsWith("/preview?include_maintenance=true"))
         return jsonResponse(503, { error: "unavailable" });
       if (path.includes(`check_cursor=${secondCheck}`))
         return jsonResponse(200, { projects: [options.projects[1]], next_cursor: null });

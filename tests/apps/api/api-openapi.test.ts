@@ -167,6 +167,11 @@ describe("api openapi spec", () => {
       "listAvailabilityChecks"
     );
     expect(
+      document.paths?.["/v1/projects/{id}/availability-checks/{checkId}"]?.["get"]?.parameters
+    ).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "include_maintenance", in: "query" })])
+    );
+    expect(
       document.paths?.["/v1/projects/{id}/availability-checks/{checkId}"]?.["patch"]?.operationId
     ).toBe("updateAvailabilityCheck");
     expect(

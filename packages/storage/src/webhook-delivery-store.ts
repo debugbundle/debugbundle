@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createWebhookManagementStore } from "./webhook-management-store.js";
+import { findLifecycleDeliveryReplay, reserveWebhookDelivery } from "./webhook-delivery-admission.js";
+import { runInTransaction } from "./transaction.js";
 
 import type {
   CreateWebhookDeliveryIntentInput,
@@ -25,9 +27,41 @@ const SEVERITY_RANK: Record<"low" | "medium" | "high" | "critical", number> = {
   critical: 4
 };
 
-export function createPostgresWebhookDeliveryStore(db: Queryable): WebhookDeliveryStore {
+async function insertLifecycleDelivery(
+  db: Queryable,
+  input: CreateWebhookDeliveryIntentInput,
+  deliveryId: string,
+  webhookId: string | null,
+  admittedAt: string | null
+): Promise<void> {
+  await db.query(
+    `INSERT INTO webhook_deliveries (
+      id,webhook_id,project_id,incident_id,event_type,target_url,signing_secret,
+      status,attempt_count,occurred_at,payload,created_at,updated_at
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',0,$8::timestamptz,$9::jsonb,
+      COALESCE($10::timestamptz,now()),COALESCE($10::timestamptz,now()))`,
+    [
+      deliveryId,
+      webhookId,
+      input.project_id,
+      input.incident_id,
+      input.event_type,
+      input.target_url,
+      input.signing_secret,
+      input.occurred_at,
+      JSON.stringify(input.payload),
+      admittedAt
+    ]
+  );
+}
+
+export function createPostgresWebhookDeliveryStore(
+  db: Queryable,
+  { enforceMonthlyAllowance = false }: { enforceMonthlyAllowance?: boolean } = {}
+): WebhookDeliveryStore {
   return {
-    ...createWebhookManagementStore(db),
+    ...createWebhookManagementStore(db, enforceMonthlyAllowance),
+    enforcesMonthlyAllowance: enforceMonthlyAllowance,
     async listMatchingWebhooks(input: MatchingWebhookInput): Promise<MatchingWebhook[]> {
       const result = await db.query<{
         webhook_id: string;
@@ -112,52 +146,54 @@ export function createPostgresWebhookDeliveryStore(db: Queryable): WebhookDelive
       });
     },
 
-    async createDeliveryIntent(
-      input: CreateWebhookDeliveryIntentInput
-    ): Promise<{ delivery_id: string }> {
+    async createDeliveryIntent(input) {
       const deliveryId = randomUUID();
-
-      await db.query(
-        `
-          INSERT INTO webhook_deliveries (
-            id,
-            webhook_id,
-            project_id,
-            incident_id,
-            event_type,
-            target_url,
-            signing_secret,
-            status,
-            attempt_count,
-            occurred_at,
-            payload,
-            created_at,
-            updated_at
-          )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', 0, $8::timestamptz, $9::jsonb, now(), now())
-        `,
-        [
+      const webhookId = input.webhook_id === `fallback-${input.project_id}` ? null : input.webhook_id;
+      if (!enforceMonthlyAllowance) {
+        await insertLifecycleDelivery(db, input, deliveryId, webhookId, null);
+        return { delivery_id: deliveryId };
+      }
+      return runInTransaction(db, async (tx) => {
+        const account = await tx.query<{ id: string }>(
+          `SELECT id FROM organizations
+            WHERE id=(SELECT organization_id FROM projects WHERE id=$1)
+            FOR NO KEY UPDATE`,
+          [input.project_id]
+        );
+        const organizationId = account.rows[0]?.id;
+        if (organizationId === undefined) throw new Error("webhook_admission_billing_unavailable");
+        const scopedProject = await tx.query<{ id: string }>(
+          "SELECT id FROM projects WHERE id=$1 AND organization_id=$2 FOR KEY SHARE",
+          [input.project_id, organizationId]
+        );
+        if (scopedProject.rows[0] === undefined) throw new Error("webhook_admission_project_missing");
+        const { operationKey, previousDeliveryId } = await findLifecycleDeliveryReplay(
+          tx,
+          organizationId,
+          input,
+          webhookId
+        );
+        if (previousDeliveryId !== undefined) {
+          return { delivery_id: previousDeliveryId, created: false };
+        }
+        const reservation = await reserveWebhookDelivery(tx, {
+          organizationId,
           deliveryId,
-          input.webhook_id,
-          input.project_id,
-          input.incident_id,
-          input.event_type,
-          input.target_url,
-          input.signing_secret,
-          input.occurred_at,
-          JSON.stringify(input.payload)
-        ]
-      );
-
-      return {
-        delivery_id: deliveryId
-      };
+          operationKey
+        });
+        await insertLifecycleDelivery(tx, input, deliveryId, webhookId, reservation.admittedAt);
+        return {
+          delivery_id: deliveryId,
+          created: true,
+          monthly_allowance: reservation.allowance
+        };
+      });
     },
 
     async getDeliveryIntent(deliveryId: string): Promise<WebhookDeliveryIntent | null> {
       const result = await db.query<{
         delivery_id: string;
-        webhook_id: string;
+        webhook_id: string | null;
         project_id: string;
         incident_id: string | null;
         event_type: WebhookEventType;
@@ -384,7 +420,7 @@ export function createPostgresWebhookDeliveryStore(db: Queryable): WebhookDelive
         };
       }
 
-      const failedResult = await db.query<{ webhook_id: string }>(
+      const failedResult = await db.query<{ webhook_id: string | null }>(
         `
           UPDATE webhook_deliveries
           SET status = 'failed',
@@ -401,7 +437,7 @@ export function createPostgresWebhookDeliveryStore(db: Queryable): WebhookDelive
       );
 
       const webhookId = failedResult.rows[0]?.webhook_id;
-      if (webhookId !== undefined) {
+      if (webhookId != null) {
         const statuses = await db.query<{ status: WebhookDeliveryStatus }>(
           `
             SELECT status

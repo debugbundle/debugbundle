@@ -1,5 +1,6 @@
 import type { ProjectReadScope } from "./project-read-scope.js";
 import type { BundleBuildContextStore } from "./bundle-types.js";
+import type { RawIngestionAdmissionStore, RawIngestionHold } from "./raw-ingestion-admission.js";
 export type {
   BundleBuildContext,
   BundleBuildContextStore,
@@ -145,6 +146,15 @@ export type {
 } from "./retention-types.js";
 
 export interface IngestionPersistenceService {
+  rawAdmission?: {
+    reserve: RawIngestionAdmissionStore["reserve"];
+    prepare: (
+      event: EventEnvelope,
+      projectId: string,
+      options?: RawEventPersistenceOptions
+    ) => Promise<PreparedRawEvent>;
+    persist: (prepared: PreparedRawEvent, hold?: RawIngestionHold) => Promise<boolean>;
+  };
   claimEvidenceReceipt?(
     event: EventEnvelope,
     projectId: string,
@@ -153,14 +163,22 @@ export interface IngestionPersistenceService {
   persistAndEnqueue(
     event: EventEnvelope,
     projectId: string,
-    options?: {
-      receivedAt?: string;
-      capturePreset?: CapturePreset;
-      immediateClientErrorStatuses?: number[];
-      immediateClientErrorPathRules?: ImmediateClientErrorPathRule[];
-      captureRule?: CaptureRuleEvaluationResult;
-    }
+    options?: RawEventPersistenceOptions
   ): Promise<{ object_key: string }>;
+}
+
+export interface RawEventPersistenceOptions {
+  receivedAt?: string;
+  capturePreset?: CapturePreset;
+  requestRouteEvidence?: true;
+  immediateClientErrorStatuses?: number[];
+  immediateClientErrorPathRules?: ImmediateClientErrorPathRule[];
+  captureRule?: CaptureRuleEvaluationResult;
+}
+
+export interface PreparedRawEvent {
+  body: Buffer;
+  job: import("./queue-types.js").NormalizeEventsJob;
 }
 
 export interface ResolveProjectResult {
@@ -402,11 +420,13 @@ export interface ProbeManagementStore {
     environment: string;
     expires_at: string;
     trigger_expires_at: string;
+    enforce_monthly_allowance?: true;
   }): Promise<{
     organization_plan: TierName;
     activation: ProbeActivationRecord;
     trigger_token: string;
     concurrent_limit_exceeded?: boolean;
+    monthly_allowance?: import("./project-probe-errors.js").ProbeMonthlyAllowance;
     runtime_project_id?: string;
     runtime_scope_origin_ids?: string[];
     runtime_service?: string;
@@ -568,6 +588,7 @@ export interface UpsertIncidentResult {
   occurrence_count: number;
   duplicate_event?: boolean;
   severity_escalated?: boolean;
+  availability_episode_severity?: UpsertIncidentInput["severity"];
   new_context_type_added?: boolean;
   reproduction_confidence_changed?: boolean;
   regression_deploy?: RegressionDeployCorrelation | null;

@@ -1,3 +1,4 @@
+import type { AvailabilityIncidentSeverity } from "../../../packages/shared-types/src/availability-severity.js";
 export type HealthCheckHttpRequest = {
   method: "GET" | "POST" | "PATCH" | "DELETE";
   path: string;
@@ -35,6 +36,8 @@ export interface AvailabilityCheckLimits {
 }
 
 export interface AvailabilityCheckRecord {
+  maintenance_active?: true;
+  maintenance_verification_pending?: true;
   check_id: string;
   project_id: string;
   name: string;
@@ -47,6 +50,7 @@ export interface AvailabilityCheckRecord {
   failure_threshold: number;
   recovery_threshold: number;
   environment: string;
+  incident_severity?: AvailabilityIncidentSeverity;
   service_name: string | null;
   enabled: boolean;
   status: AvailabilityCheckHealthStatus;
@@ -68,6 +72,7 @@ export interface AvailabilityCheckRecord {
 }
 
 export interface AvailabilityCheckResultRecord {
+  maintenance_window_id?: string;
   result_id: string;
   check_id: string;
   project_id: string;
@@ -84,6 +89,7 @@ export interface AvailabilityCheckResultRecord {
 }
 
 export interface AvailabilityCheckDailyRollupRecord {
+  maintenance_checks?: number;
   check_id: string;
   project_id: string;
   day: string;
@@ -128,6 +134,7 @@ export type CreateHealthCheckInput = {
   failureThreshold?: number;
   recoveryThreshold: number;
   environment?: string;
+  incidentSeverity?: AvailabilityIncidentSeverity;
   serviceName?: string | null;
   enabled: boolean;
   json?: boolean;
@@ -147,6 +154,7 @@ export type UpdateHealthCheckInput = {
   failureThreshold?: number;
   recoveryThreshold?: number;
   environment?: string;
+  incidentSeverity?: AvailabilityIncidentSeverity;
   serviceName?: string | null;
   enabled?: boolean;
   json?: boolean;

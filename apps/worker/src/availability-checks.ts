@@ -1,4 +1,5 @@
 import { gzipSync } from "node:zlib";
+import type { createAvailabilityNetworkVerifier } from "../../../packages/storage/src/availability-network-verification.js";
 
 import type { RuntimeLogger } from "../../../packages/runtime-logger/src/index.js";
 import {
@@ -11,10 +12,15 @@ import {
   buildSeverityThresholdDedupeKey,
   executeAvailabilityCheck,
   type AvailabilityCheckStore,
+  type BuildBundleJob,
   type ClaimedAvailabilityCheck,
   type IncidentLifecycleService,
   type MetadataStore
 } from "../../../packages/storage/src/index.js";
+import {
+  runAvailabilityCheckTasks,
+  type WaitForVerification
+} from "./availability-check-concurrency.js";
 import {
   captureWorkerDogfoodingAvailabilityMonitorError,
   captureWorkerDogfoodingCapacityWarning
@@ -51,17 +57,7 @@ type AvailabilityAlertQueue = {
       } | null;
     }
   ): Promise<void>;
-  enqueue(
-    jobName: "build-bundle",
-    payload: {
-      project_id: string;
-      incident_id: string;
-      event_id: string;
-      occurred_at: string;
-      occurrence_count: number;
-      trigger: "occurrence_threshold" | "regression_reopen";
-    }
-  ): Promise<void>;
+  enqueue(jobName: "build-bundle", payload: BuildBundleJob): Promise<void>;
 };
 
 type AvailabilityObjectStore = {
@@ -121,6 +117,7 @@ type AvailabilityIncidentStore = Pick<
 
 export interface ProcessAvailabilityChecksInput {
   availabilityCheckStore: AvailabilityCheckStore;
+  verifyNetworkResult?: ReturnType<typeof createAvailabilityNetworkVerifier>;
   incidentStore: AvailabilityIncidentStore;
   incidentLifecycle: Pick<IncidentLifecycleService, "resolveIncidentForOrganization">;
   queue: AvailabilityAlertQueue;
@@ -322,7 +319,7 @@ async function recordAvailabilityIncident(input: {
   const title = buildAvailabilityIncidentTitle(input.check);
   const serviceName = buildAvailabilityServiceName(input.check);
   const fingerprint = buildAvailabilityFingerprint(input.check);
-  const severity = "high" as const;
+  const configuredSeverity = input.check.incident_severity ?? "high";
 
   const incident = await input.incidentStore.upsertIncident({
     event_id: input.event_id,
@@ -334,9 +331,10 @@ async function recordAvailabilityIncident(input: {
     fingerprint_version: "availability-v1",
     matched_fields: ["availability_check", input.check.check_id],
     title,
-    severity,
+    severity: configuredSeverity,
     occurred_at: input.occurred_at
   });
+  const severity = incident.availability_episode_severity ?? configuredSeverity;
 
   if (incident.duplicate_event === true) {
     await input.incidentStore.insertIncidentEvent({
@@ -388,6 +386,7 @@ async function recordAvailabilityIncident(input: {
     await input.queue.enqueue("build-bundle", {
       project_id: input.check.project_id,
       incident_id: incident.incident_id,
+      availability_episode_severity: severity,
       event_id: input.event_id,
       occurred_at: input.occurred_at,
       occurrence_count: incident.occurrence_count,
@@ -535,41 +534,17 @@ async function recordAvailabilityIncident(input: {
   }
 }
 
-async function runWithConcurrency<Item, Result>(
-  items: Item[],
-  concurrency: number,
-  worker: (item: Item) => Promise<Result>
-): Promise<Result[]> {
-  const results: Result[] = [];
-  let nextIndex = 0;
-  const workerCount = Math.min(Math.max(1, concurrency), items.length);
-
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      for (;;) {
-        const index = nextIndex;
-        nextIndex += 1;
-        const item = items[index];
-        if (item === undefined) {
-          return;
-        }
-
-        results[index] = await worker(item);
-      }
-    })
-  );
-
-  return results;
-}
-
 async function processClaimedAvailabilityCheck(
   input: ProcessAvailabilityChecksInput & {
     check: ClaimedAvailabilityCheck;
+    waitForVerification: WaitForVerification;
   }
 ): Promise<ClaimedCheckProcessResult> {
   const startedAt = new Date().toISOString();
-  const result = await executeAvailabilityCheck(input.check);
+  const observation = await executeAvailabilityCheck(input.check);
   const completedAt = new Date().toISOString();
+  const verified = input.verifyNetworkResult?.(observation) ?? observation;
+  const result = verified instanceof Promise ? await input.waitForVerification(verified) : verified;
   const recorded = await input.availabilityCheckStore.recordCheckExecution({
     check_id: input.check.check_id,
     claimed_at: input.check.claimed_at,
@@ -700,24 +675,29 @@ export async function processAvailabilityCheckBatch(
     return { processed: false, reason: "no_checks_due" };
   }
 
-  const results = await runWithConcurrency(claimed, concurrency, async (check) => {
-    try {
-      return await processClaimedAvailabilityCheck({
-        ...input,
-        check
-      });
-    } catch (error) {
-      input.logger?.error(
-        {
-          error_message: error instanceof Error ? error.message : "availability_check_failed",
-          check_id: check.check_id,
-          project_id: check.project_id
-        },
-        "availability_check_failed"
-      );
-      return { completed: false, reason: "check_failed" as const };
+  const results = await runAvailabilityCheckTasks(
+    claimed,
+    concurrency,
+    async (check, waitForVerification) => {
+      try {
+        return await processClaimedAvailabilityCheck({
+          ...input,
+          check,
+          waitForVerification
+        });
+      } catch (error) {
+        input.logger?.error(
+          {
+            error_message: error instanceof Error ? error.message : "availability_check_failed",
+            check_id: check.check_id,
+            project_id: check.project_id
+          },
+          "availability_check_failed"
+        );
+        return { completed: false, reason: "check_failed" as const };
+      }
     }
-  });
+  );
 
   const summary = summarizeAvailabilityCapacity({
     now,

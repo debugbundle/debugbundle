@@ -1,17 +1,26 @@
 // @vitest-environment jsdom
 
+import { selectRowAction } from "./web-table-menu-helpers.js";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../../../apps/web/src/app.tsx";
+import { AvailabilityHistory } from "../../../apps/web/src/components/system/availability-history.js";
 import {
   resetBrowserSessionClientState,
   type AvailabilityCheckDailyRollupRecord,
   type AvailabilityCheckRecord,
   type AvailabilityCheckResultRecord
 } from "../../../apps/web/src/lib/api.ts";
-import { createProject, createSession, jsonResponse, requestUrl } from "./web-test-helpers.js";
+import {
+  createAlert,
+  createProject,
+  createSession,
+  jsonResponse,
+  requestUrl
+} from "./web-test-helpers.js";
+import { parseRequestBody } from "./helpers/request-body.js";
 
 if (typeof HTMLElement !== "undefined") {
   HTMLElement.prototype.hasPointerCapture ??= () => false;
@@ -87,7 +96,7 @@ const resultFixture: AvailabilityCheckResultRecord = {
 const rollupFixture: AvailabilityCheckDailyRollupRecord = {
   check_id: "chk_1",
   project_id: "proj_123",
-  day: "2026-06-15",
+  day: new Date().toISOString().slice(0, 10),
   state: "operational",
   total_checks: 1440,
   successful_checks: 1438,
@@ -115,6 +124,20 @@ afterEach(() => {
 });
 
 describe("web app — project health page", () => {
+  it("keeps the original daily cards and marks excluded checks beside the counts", () => {
+    render(
+      <AvailabilityHistory
+        rollups={[{ ...rollupFixture, maintenance_checks: 3 }]}
+        failureThreshold={3}
+      />
+    );
+    expect(screen.getByText("1440 checks • 1438 healthy • 2 failed")).toBeInTheDocument();
+    expect(screen.getByText("Average duration: 185ms")).toBeInTheDocument();
+    expect(screen.getByText("3 excluded during maintenance")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
   it("renders checks, retained history, and manages a health check from the project tab", async () => {
     const user = userEvent.setup();
     const project = createProject({
@@ -128,9 +151,11 @@ describe("web app — project health page", () => {
       check_id: "chk_2",
       name: "Checkout app",
       url: "https://checkout.example.com/health",
-      service_name: "checkout"
+      service_name: "checkout",
+      incident_severity: "medium"
     });
     const checks = [savedCheck];
+    const alertWrites: unknown[] = [];
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = requestUrl(input);
 
@@ -140,22 +165,58 @@ describe("web app — project health page", () => {
       if (url.endsWith("/v1/projects") && init?.method === undefined) {
         return jsonResponse(200, { projects: [project] });
       }
-      if (url.endsWith("/v1/projects/proj_123/availability-checks?limit=50")) {
+      if (
+        url.endsWith(
+          "/v1/projects/proj_123/availability-checks?limit=50&include_incident_severity=true&include_maintenance=true"
+        )
+      ) {
         return jsonResponse(200, {
           checks,
-          limits: teamLimits
+          limits: { ...teamLimits, incident_severity_configurable: true }
         });
       }
-      if (url.endsWith("/v1/projects/proj_123/availability-checks/chk_1/results?limit=20")) {
+      if (url.includes("/alert-coverage?")) {
+        const states = {
+          email: "unconfigured",
+          slack: "unconfigured",
+          discord: "unconfigured",
+          webhook: "unconfigured"
+        };
+        return jsonResponse(200, {
+          coverage: { complete: true, new_incident: states, incident_regressed: states }
+        });
+      }
+      if (url.startsWith("/v1/alerts?")) return jsonResponse(200, { alerts: [] });
+      if (url.endsWith("/v1/alerts") && init?.method === "POST") {
+        alertWrites.push(parseRequestBody(init.body));
+        return jsonResponse(201, { alert: createAlert({ environments: ["production"] }) });
+      }
+      if (
+        url.endsWith(
+          "/v1/projects/proj_123/availability-checks/chk_1/results?limit=20&include_maintenance=true"
+        )
+      ) {
         return jsonResponse(200, { results: [resultFixture] });
       }
-      if (url.endsWith("/v1/projects/proj_123/availability-checks/chk_1/daily-rollups?limit=30")) {
+      if (
+        url.endsWith(
+          "/v1/projects/proj_123/availability-checks/chk_1/daily-rollups?limit=30&include_maintenance=true"
+        )
+      ) {
         return jsonResponse(200, { rollups: [rollupFixture] });
       }
-      if (url.endsWith("/v1/projects/proj_123/availability-checks/chk_2/results?limit=20")) {
+      if (
+        url.endsWith(
+          "/v1/projects/proj_123/availability-checks/chk_2/results?limit=20&include_maintenance=true"
+        )
+      ) {
         return jsonResponse(200, { results: [] });
       }
-      if (url.endsWith("/v1/projects/proj_123/availability-checks/chk_2/daily-rollups?limit=30")) {
+      if (
+        url.endsWith(
+          "/v1/projects/proj_123/availability-checks/chk_2/daily-rollups?limit=30&include_maintenance=true"
+        )
+      ) {
         return jsonResponse(200, { rollups: [] });
       }
       if (url.endsWith("/v1/projects/proj_123/availability-checks/test")) {
@@ -210,10 +271,10 @@ describe("web app — project health page", () => {
     expect((await screen.findAllByText("https://app.example.com/health")).length).toBeGreaterThan(
       0
     );
-    expect(screen.getByText(/1440 checks/)).toBeInTheDocument();
+    expect(await screen.findByText(/1440 checks • 1438 healthy • 2 failed/)).toBeInTheDocument();
     expect(screen.getByText(/30-day daily history/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^edit$/i }));
+    await selectRowAction(user, "Actions for Primary app", "Edit");
     expect(await screen.findByDisplayValue("Primary app")).toBeInTheDocument();
     expect(screen.getByDisplayValue("https://app.example.com/health")).toBeInTheDocument();
     expect(screen.getByDisplayValue("60")).toBeInTheDocument();
@@ -221,6 +282,18 @@ describe("web app — project health page", () => {
     await user.click(screen.getByRole("button", { name: /^close$/i }));
 
     await user.click(screen.getByRole("button", { name: /create health check/i }));
+    const notifications = screen.getByRole("button", { name: "Notifications", expanded: false });
+    await waitFor(() =>
+      expect(notifications).toHaveAccessibleDescription("No rules match this check")
+    );
+    notifications.focus();
+    await user.keyboard("{Enter}");
+    expect(notifications).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("heading", { name: "New outages" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Repeat outages" })).toBeVisible();
+    await user.keyboard(" ");
+    expect(notifications).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("heading", { name: "New outages" })).toBeNull();
     expect(screen.getByLabelText(/interval/i)).toHaveValue(60);
     expect(screen.getByLabelText(/failure threshold/i)).toHaveValue(2);
     expect(screen.getByText(/use 1 only for especially critical endpoints/i)).toBeInTheDocument();
@@ -229,6 +302,7 @@ describe("web app — project health page", () => {
     await user.type(screen.getByLabelText(/check url/i), "https://checkout.example.com/health");
     await chooseSelectOption(user, "Service", "Custom service");
     await user.type(screen.getByRole("textbox", { name: "Custom service" }), "checkout");
+    await chooseSelectOption(user, "Incident severity", "Medium");
 
     await user.click(screen.getByRole("button", { name: /test endpoint/i }));
     expect(
@@ -246,8 +320,28 @@ describe("web app — project health page", () => {
       ).toBe(true);
     });
     expect(await screen.findByText("Checkout app")).toBeInTheDocument();
+    expect(alertWrites).toHaveLength(0);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Notifications",
+        description: "No rules match this check",
+        expanded: false
+      })
+    );
+    await user.click(await screen.findByRole("button", { name: "Create alert rule" }));
+    await user.click(await screen.findByRole("button", { name: /^Create alert rule$/ }));
+    await waitFor(() =>
+      expect(alertWrites).toEqual([
+        expect.objectContaining({
+          condition_type: "severity_threshold",
+          severity_min: "medium",
+          severity_lifecycle_scope: "both",
+          environments: ["production"]
+        })
+      ])
+    );
 
-    await user.click(screen.getAllByRole("button", { name: /^delete$/i })[0]!);
+    await selectRowAction(user, "Actions for Primary app", "Delete");
     await user.click(await screen.findByRole("button", { name: /delete check/i }));
     await waitFor(() => {
       expect(
@@ -286,17 +380,27 @@ describe("web app — project health page", () => {
         if (url.endsWith("/v1/projects") && init?.method === undefined) {
           return jsonResponse(200, { projects: [project] });
         }
-        if (url.endsWith("/v1/projects/proj_123/availability-checks?limit=50")) {
+        if (
+          url.endsWith(
+            "/v1/projects/proj_123/availability-checks?limit=50&include_incident_severity=true&include_maintenance=true"
+          )
+        ) {
           return jsonResponse(200, {
             checks,
             limits: teamLimits
           });
         }
-        if (url.endsWith("/v1/projects/proj_123/availability-checks/chk_1/results?limit=20")) {
+        if (
+          url.endsWith(
+            "/v1/projects/proj_123/availability-checks/chk_1/results?limit=20&include_maintenance=true"
+          )
+        ) {
           return jsonResponse(200, { results: [] });
         }
         if (
-          url.endsWith("/v1/projects/proj_123/availability-checks/chk_1/daily-rollups?limit=30")
+          url.endsWith(
+            "/v1/projects/proj_123/availability-checks/chk_1/daily-rollups?limit=30&include_maintenance=true"
+          )
         ) {
           return jsonResponse(200, { rollups: [] });
         }

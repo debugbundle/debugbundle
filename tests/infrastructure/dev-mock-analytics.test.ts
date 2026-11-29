@@ -4,11 +4,29 @@ import {
   AnalyticsFlowReportSchema,
   AnalyticsFlowsResponseSchema,
   AnalyticsSavedFunnelsResponseSchema,
+  AnalyticsUsageSeriesSchema,
   ANALYTICS_BUNDLE_GENERATION_ID_HEADER
 } from "../../packages/shared-types/src/index.js";
 import { createDevMockApi } from "../../scripts/dev-mock/api.js";
 
 describe("populated analytics preview", () => {
+  it.each([7, 30, 90])("honors the selected %i-day traffic series window", (days) => {
+    const api = createDevMockApi();
+    const projectId = "00000000-0000-4000-8000-000000000001";
+    const query = `project_id=${projectId}&last=${days}d&to=2026-11-29T12:00:00.000Z`;
+    const summary = api.handle("GET", `/v1/analytics/summary?${query}&include_series=true`);
+    const overview = api.handle("GET", `/v1/analytics/series?${query}`);
+    expect(summary.status).toBe(200);
+    const { series } = summary.body as { series: unknown };
+    expect(overview.body).toEqual(series);
+    const parsed = AnalyticsUsageSeriesSchema.parse(series);
+    expect(parsed.points.length).toBeLessThanOrEqual(90);
+    expect(parsed.points.length).toBeGreaterThanOrEqual(days > 89 ? 45 : days);
+    const firstDay = Date.parse(parsed.points[0]!.starts_at);
+    const lastDay = Date.parse(parsed.points.at(-1)!.starts_at);
+    expect(lastDay - firstDay).toBeGreaterThanOrEqual((days - 2) * 86_400_000);
+  });
+
   it.each([
     ["/v1/projects/00000000-0000-4000-8000-000000000001/analytics/flows", "flows"],
     ["/v1/projects/00000000-0000-4000-8000-000000000001/analytics/saved-funnels", "funnels"],

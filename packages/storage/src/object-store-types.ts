@@ -18,6 +18,8 @@ export interface ObjectStoreClient {
 
 export interface ObjectStorePrefixDeleter {
   deleteObjectsByPrefix(prefix: string): Promise<void>;
+  /** Delete one bounded page, returning true only when the listing is empty. */
+  deletePrefixPage?(prefix: string): Promise<boolean>;
 }
 
 export interface ObjectStoreReadInput {

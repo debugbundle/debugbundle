@@ -1,4 +1,5 @@
 export { buildProjectId } from "./project-id.js";
+export { LogRecordDecoder } from "./record-decoder.js";
 export { formatAcceptedLogFormats, parseAcceptedLogFormat, parseLogFile } from "./registry.js";
 export {
   ACCEPTED_LOG_FORMATS,

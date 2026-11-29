@@ -25,7 +25,7 @@ import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { CalloutCard } from "../components/system/callout-card.js";
 import { ConnectedSlackDestinationField } from "../components/system/connected-slack-destination-field.js";
 import { ProjectResourceEmptyState } from "../components/system/project-resource-empty-state.js";
-import type { ProjectContext } from "../components/system/project-layout.js";
+import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { Button } from "../components/ui/button.js";
 import {
   Card,
@@ -68,7 +68,11 @@ import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 
 const ALERT_RULE_LIST_LIMIT = 100;
 
-export function ProjectAlertsPage(): JSX.Element {
+export function ProjectAlertsPage({
+  healthCheckNotification
+}: {
+  healthCheckNotification?: { environment: string; severity: "medium" | "high" | "critical" };
+} = {}): JSX.Element {
   const { project, projectId } = useOutletContext<ProjectContext>();
   const { session } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -89,6 +93,7 @@ export function ProjectAlertsPage(): JSX.Element {
   const [editingAlertId, setEditingAlertId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [serviceId, setServiceId] = useState("");
+  const [environments, setEnvironments] = useState<string[] | undefined>();
   const [enabled, setEnabled] = useState(true);
   const [digestWindow, setDigestWindow] = useState("");
   const [cooldownScope, setCooldownScope] = useState("");
@@ -120,7 +125,10 @@ export function ProjectAlertsPage(): JSX.Element {
     deletedAlertIds.current = new Set();
     setAlerts(null);
     setAlertsError(false);
-    void listProjectAlerts(projectId, ALERT_RULE_LIST_LIMIT, { includeScope: true }).then(
+    void listProjectAlerts(projectId, ALERT_RULE_LIST_LIMIT, {
+      includeScope: true,
+      includeEnvironments: true
+    }).then(
       (records) => {
         if (!active || alertsLoaded.current) return;
         alertsLoaded.current = true;
@@ -160,7 +168,8 @@ export function ProjectAlertsPage(): JSX.Element {
     const readGeneration = ++alertsReadGeneration.current;
     try {
       const records = await listProjectAlerts(projectId, ALERT_RULE_LIST_LIMIT, {
-        includeScope: true
+        includeScope: true,
+        includeEnvironments: true
       });
       if (
         generation !== projectGeneration.current ||
@@ -217,14 +226,15 @@ export function ProjectAlertsPage(): JSX.Element {
   function resetAlertForm(nextChannel: AlertChannel = "email"): void {
     setChannel(nextChannel);
     setServiceId("");
+    setEnvironments(healthCheckNotification ? [healthCheckNotification.environment] : undefined);
     setEnabled(true);
     setDigestWindow("");
     setCooldownScope("");
     setSigningRequested(false);
     setSlackDirect(false);
-    setConditionType("new_incident");
+    setConditionType(healthCheckNotification ? "severity_threshold" : "new_incident");
     setSeverityLifecycleScope(ALERT_SEVERITY_LIFECYCLE_DEFAULT);
-    setSeverityMin("");
+    setSeverityMin(healthCheckNotification?.severity ?? "");
     setCooldown(durationFromSeconds(Number(getDefaultCooldownDays(nextChannel)) * SECONDS_PER_DAY));
     setIsCooldownPristine(true);
     setEmailRecipient(session?.email ?? "");
@@ -361,6 +371,7 @@ export function ProjectAlertsPage(): JSX.Element {
   function populateAlertForm(alert: AlertRecord): void {
     setChannel(alert.channel);
     setServiceId(alert.service_id ?? "");
+    setEnvironments(undefined);
     setEnabled(alert.is_enabled);
     setDigestWindow(
       typeof alert.config["aggregation_window_seconds"] === "number"
@@ -411,9 +422,11 @@ export function ProjectAlertsPage(): JSX.Element {
     setIsCreateOpen(true);
   }
 
-  function buildAlertDraft(): ReturnType<typeof buildAlertRulePayload> | null {
+  function buildAlertDraft():
+    | (ReturnType<typeof buildAlertRulePayload> & { environments?: string[] })
+    | null {
     try {
-      return buildAlertRulePayload({
+      const draft = buildAlertRulePayload({
         channel,
         conditionType,
         severityLifecycleScope,
@@ -432,6 +445,7 @@ export function ProjectAlertsPage(): JSX.Element {
           (alert) => alert.alert_id === editingAlertId && alert.channel === channel
         )?.config
       });
+      return { ...draft, ...(environments === undefined ? {} : { environments }) };
     } catch (error) {
       showErrorToast(error instanceof Error ? error.message : "Could not validate alert rule.");
       return null;
@@ -468,8 +482,13 @@ export function ProjectAlertsPage(): JSX.Element {
       resetAlertForm();
       setIsCreateOpen(false);
       showSuccessToast("Alert rule created successfully.");
-    } catch {
-      if (generation === projectGeneration.current) showErrorToast("Could not create alert rule.");
+    } catch (error) {
+      if (generation === projectGeneration.current)
+        showErrorToast(
+          error instanceof Error && error.message === "alert_environment_writes_disabled"
+            ? "Environment filter editing is temporarily unavailable."
+            : "Could not create alert rule."
+        );
     } finally {
       if (generation === projectGeneration.current) setIsSaving(false);
     }
@@ -506,14 +525,25 @@ export function ProjectAlertsPage(): JSX.Element {
       setSigningSecret(signing_secret ?? null);
       setAlerts((current) => [
         ...(current ?? []).filter((alert) => alert.alert_id !== updated.alert_id),
-        { ...updated, scope: null }
+        {
+          ...(editingAlert?.environments === undefined
+            ? {}
+            : { environments: editingAlert.environments }),
+          ...updated,
+          scope: null
+        }
       ]);
       void refreshAlertScopes();
       setIsCreateOpen(false);
       setEditingAlertId(null);
       showSuccessToast("Alert rule updated successfully.");
-    } catch {
-      if (generation === projectGeneration.current) showErrorToast("Could not update alert rule.");
+    } catch (error) {
+      if (generation === projectGeneration.current)
+        showErrorToast(
+          error instanceof Error && error.message === "alert_environment_writes_disabled"
+            ? "Environment filter editing is temporarily unavailable."
+            : "Could not update alert rule."
+        );
     } finally {
       if (generation === projectGeneration.current) setIsSaving(false);
     }
@@ -588,99 +618,119 @@ export function ProjectAlertsPage(): JSX.Element {
       </Field>
     );
 
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div />
-        <Dialog open={isCreateOpen} onOpenChange={handleCreateOpenChange}>
-          <DialogTrigger asChild>
-            <Button type="button">
-              <PlusIcon data-icon="inline-start" />
-              Create alert rule
-            </Button>
-          </DialogTrigger>
-          <DialogFormContent
-            title={editingAlertId === null ? "Create alert rule" : "Edit alert rule"}
-            description={
-              editingAlertId === null
-                ? "Add a project-scoped delivery rule for incident lifecycle changes."
-                : "Update this project-scoped delivery rule for incident lifecycle changes."
-            }
-            size="lg"
-            footer={
-              <PendingButton
-                pending={isSaving}
-                type="submit"
-                disabled={
-                  isSaving ||
-                  (channel === "slack" &&
-                    !slackDirect &&
-                    (!slackEnabled || selectedSlackDestinationId.length === 0))
-                }
-              >
-                {isSaving
-                  ? "Saving..."
-                  : editingAlertId === null
-                    ? "Create alert rule"
-                    : "Save changes"}
-              </PendingButton>
-            }
-            onSubmit={(event) =>
-              void (editingAlertId === null ? handleCreateAlert(event) : handleUpdateAlert(event))
+  const editor = (
+    <Dialog open={isCreateOpen} onOpenChange={handleCreateOpenChange}>
+      <DialogTrigger asChild>
+        <Button
+          type="button"
+          variant={healthCheckNotification ? "outline" : "default"}
+          size={healthCheckNotification ? "sm" : "default"}
+        >
+          <PlusIcon data-icon="inline-start" />
+          Create alert rule
+        </Button>
+      </DialogTrigger>
+      <DialogFormContent
+        title={editingAlertId === null ? "Create alert rule" : "Edit alert rule"}
+        description={
+          editingAlertId === null
+            ? healthCheckNotification
+              ? "This rule can also notify on application incidents that match its scope and severity."
+              : "Add a project-scoped delivery rule for incident lifecycle changes."
+            : "Update this project-scoped delivery rule for incident lifecycle changes."
+        }
+        size="lg"
+        footer={
+          <PendingButton
+            pending={isSaving}
+            type="submit"
+            disabled={
+              isSaving ||
+              (channel === "slack" &&
+                !slackDirect &&
+                (!slackEnabled || selectedSlackDestinationId.length === 0))
             }
           >
-            <AlertRuleFields
+            {isSaving
+              ? "Saving..."
+              : editingAlertId === null
+                ? "Create alert rule"
+                : "Save changes"}
+          </PendingButton>
+        }
+        onSubmit={(event) =>
+          void (editingAlertId === null ? handleCreateAlert(event) : handleUpdateAlert(event))
+        }
+      >
+        <AlertRuleFields
+          channel={channel}
+          setChannel={setChannel}
+          channelOptions={channelOptions}
+          conditionType={conditionType}
+          setConditionType={setConditionType}
+          severityLifecycleScope={severityLifecycleScope}
+          setSeverityLifecycleScope={setSeverityLifecycleScope}
+          severityMin={severityMin}
+          setSeverityMin={setSeverityMin}
+          cooldown={cooldown}
+          onCooldownChange={(value) => {
+            setCooldown(value);
+            setIsCooldownPristine(false);
+          }}
+          destinationFields={destinationFields}
+          advancedFields={
+            <AlertDeliveryFields
+              projectId={projectId}
+              serviceId={serviceId}
+              setServiceId={setServiceId}
+              environmentDefault={project.environment_default}
+              environments={environments}
+              setEnvironments={setEnvironments}
+              enabled={enabled}
+              setEnabled={setEnabled}
+              digestWindow={digestWindow}
+              setDigestWindow={setDigestWindow}
+              cooldownScope={cooldownScope}
+              setCooldownScope={setCooldownScope}
+              signingRequested={signingRequested}
+              setSigningRequested={setSigningRequested}
+              editingAlertId={editingAlertId}
+              editingAlert={alerts?.find((alert) => alert.alert_id === editingAlertId) ?? null}
               channel={channel}
-              setChannel={setChannel}
-              channelOptions={channelOptions}
-              conditionType={conditionType}
-              setConditionType={setConditionType}
-              severityLifecycleScope={severityLifecycleScope}
-              setSeverityLifecycleScope={setSeverityLifecycleScope}
-              severityMin={severityMin}
-              setSeverityMin={setSeverityMin}
-              cooldown={cooldown}
-              onCooldownChange={(value) => {
-                setCooldown(value);
-                setIsCooldownPristine(false);
-              }}
-              destinationFields={destinationFields}
-              advancedFields={
-                <AlertDeliveryFields
-                  projectId={projectId}
-                  serviceId={serviceId}
-                  setServiceId={setServiceId}
-                  enabled={enabled}
-                  setEnabled={setEnabled}
-                  digestWindow={digestWindow}
-                  setDigestWindow={setDigestWindow}
-                  cooldownScope={cooldownScope}
-                  setCooldownScope={setCooldownScope}
-                  signingRequested={signingRequested}
-                  setSigningRequested={setSigningRequested}
-                  editingAlertId={editingAlertId}
-                  editingAlert={alerts?.find((alert) => alert.alert_id === editingAlertId) ?? null}
-                  channel={channel}
-                />
-              }
             />
-          </DialogFormContent>
-        </Dialog>
+          }
+        />
+      </DialogFormContent>
+    </Dialog>
+  );
+  const signingReveal =
+    signingSecret === null ? null : (
+      <div className="flex flex-col gap-3">
+        <PlaintextTokenReveal
+          value={signingSecret}
+          title="New alert signing secret"
+          regionLabel="New alert signing secret"
+          description="This verification key is shown once. Copy it into your receiver now."
+        />
+        <Button type="button" variant="outline" onClick={() => setSigningSecret(null)}>
+          Dismiss secret
+        </Button>
       </div>
+    );
 
-      {signingSecret === null ? null : (
-        <div className="flex flex-col gap-3">
-          <PlaintextTokenReveal
-            value={signingSecret}
-            title="New alert signing secret"
-            regionLabel="New alert signing secret"
-            description="This verification key is shown once. Copy it into your receiver now."
-          />
-          <Button type="button" variant="outline" onClick={() => setSigningSecret(null)}>
-            Dismiss secret
-          </Button>
-        </div>
-      )}
+  if (healthCheckNotification) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        {editor}
+        {signingReveal}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <ProjectTabActions>{editor}</ProjectTabActions>
+      {signingReveal}
       <div className="flex flex-col gap-4">
         <Card>
           <CardHeader>

@@ -5,6 +5,7 @@ import type {
 import type { DeliverAlertEmailDigestJob } from "./queue-types.js";
 import type { EventClass, EventEnvelope } from "../../shared-types/src/index.js";
 import type { AlertScope } from "../../shared-types/src/alert-scope.js";
+import type { AlertMonthlyAllowance } from "./alert-delivery-admission.js";
 
 export type AlertChannel = "email" | "slack" | "discord" | "webhook";
 
@@ -21,6 +22,7 @@ export interface AlertRuleRecord extends Record<string, unknown> {
   project_id: string;
   created_by_user_id: string;
   service_id: string | null;
+  environments?: string[];
   channel: AlertChannel;
   condition_type: AlertConditionType;
   severity_min: "low" | "medium" | "high" | "critical" | null;
@@ -54,6 +56,7 @@ export interface AlertManagementStore {
     project_id: string;
     created_by_user_id: string;
     service_id?: string | null;
+    environments?: string[];
     channel: AlertChannel;
     condition_type: AlertConditionType;
     severity_min?: "low" | "medium" | "high" | "critical" | null;
@@ -71,6 +74,7 @@ export interface AlertManagementStore {
     actor_user_id?: string;
     actor_role?: "owner" | "admin" | "member" | "viewer";
     service_id?: string | null;
+    environments?: string[];
     channel?: AlertChannel;
     condition_type?: AlertConditionType;
     severity_min?: "low" | "medium" | "high" | "critical" | null;
@@ -157,6 +161,7 @@ export interface AlertEmailDigestItemRecord extends Record<string, unknown> {
 }
 
 export interface CreateAlertDeliveryIntentInput {
+  enforce_monthly_allowance?: boolean;
   evaluation_job_id?: string | null;
   coalescing_key?: string;
   coalescing_window_seconds?: number;
@@ -179,6 +184,7 @@ export interface MarkAlertDeliveryResultInput {
 }
 
 export interface QueueAlertEmailDigestItemInput {
+  enforce_monthly_allowance?: boolean;
   alert_id: string;
   project_id: string;
   incident_id: string;
@@ -201,9 +207,10 @@ export interface AlertDeliveryStore {
     severity: "low" | "medium" | "high" | "critical";
     lifecycle_event?: AlertSeverityLifecycleEvent;
   }): Promise<AlertRuleForDelivery[]>;
+  canDispatchDirectAlert?(input: { alert_id: string; project_id: string; environment: string }): Promise<boolean>;
   createAlertDeliveryIntent(
     input: CreateAlertDeliveryIntentInput
-  ): Promise<{ delivery_id: string | null; created: boolean }>;
+  ): Promise<{ delivery_id: string | null; created: boolean; monthly_allowance?: AlertMonthlyAllowance }>;
   markAlertDeliveryResult(
     input: MarkAlertDeliveryResultInput
   ): Promise<{ status: "delivered" | "failed" }>;
@@ -211,6 +218,7 @@ export interface AlertDeliveryStore {
     digest_id: string | null;
     created: boolean;
     created_digest: boolean;
+    monthly_allowance?: AlertMonthlyAllowance;
   }>;
   claimDueAlertEmailDigests(limit: number): Promise<DeliverAlertEmailDigestJob[]>;
   getAlertEmailDigest(digestId: string): Promise<{

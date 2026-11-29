@@ -1,11 +1,19 @@
 import type { Queryable } from "./types.js";
 import { runInTransaction } from "./transaction.js";
+import type { BillingUsageWindow } from "./billing-allowance-window.js";
+import { readBillingUsageContext } from "./billing-usage-context.js";
 
 export interface AnalyticsAllowanceUsageSummary {
   monthly_analytics_events: number;
   monthly_analytics_sessions: number;
   monthly_analytics_journey_samples: number;
   monthly_analytics_bundle_generations: number;
+}
+
+export class AnalyticsMonthlyAllowanceError extends Error {
+  constructor(readonly window: BillingUsageWindow) {
+    super("analytics_quota_exceeded");
+  }
 }
 
 export interface AnalyticsAllowanceClaimInput {
@@ -17,6 +25,8 @@ export interface AnalyticsAllowanceClaimInput {
   analytics_bundle_generations: number;
   limits: AnalyticsAllowanceUsageSummary;
   claims?: AnalyticsAllowanceIdempotencyClaim[] | undefined;
+  hold_for_ingestion?: boolean;
+  dedupe_prior_committed?: boolean;
 }
 
 export type AnalyticsAllowanceClaimMetric =
@@ -38,6 +48,8 @@ export interface AnalyticsAllowanceReleaseInput {
   analytics_journey_samples: number;
   analytics_bundle_generations: number;
   claim_keys?: string[] | undefined;
+  only_held_ingestion?: boolean;
+  only_expired_ingestion?: boolean;
 }
 
 export type AnalyticsAllowanceMetric =
@@ -61,6 +73,11 @@ export type AnalyticsAllowanceClaimResult =
     };
 
 export interface AnalyticsUsageStore {
+  claimCurrentAnalyticsUsage?(input: {
+    organization_id: string;
+    claims: AnalyticsAllowanceIdempotencyClaim[];
+    hold_for_ingestion?: boolean;
+  }): Promise<{ claim: AnalyticsAllowanceClaimResult; window: BillingUsageWindow }>;
   getAnalyticsUsageForOrganization(input: {
     organization_id: string;
     period_starts_at: string;
@@ -98,49 +115,26 @@ function toUsageSummary(row: AnalyticsUsageCounterRow | undefined): AnalyticsAll
 
 function findExceededMetric(input: {
   usage: AnalyticsAllowanceUsageSummary;
+  requested: AnalyticsAllowanceUsageSummary;
   limits: AnalyticsAllowanceUsageSummary;
 }): Exclude<AnalyticsAllowanceClaimResult, { allowed: true }> | null {
-  if (input.usage.monthly_analytics_events > input.limits.monthly_analytics_events) {
-    return {
-      allowed: false,
-      metric: "monthly_analytics_events",
-      used: input.usage.monthly_analytics_events,
-      limit: input.limits.monthly_analytics_events,
-      usage: input.usage
-    };
-  }
-  if (input.usage.monthly_analytics_sessions > input.limits.monthly_analytics_sessions) {
-    return {
-      allowed: false,
-      metric: "monthly_analytics_sessions",
-      used: input.usage.monthly_analytics_sessions,
-      limit: input.limits.monthly_analytics_sessions,
-      usage: input.usage
-    };
-  }
-  if (
-    input.usage.monthly_analytics_journey_samples >
-    input.limits.monthly_analytics_journey_samples
-  ) {
-    return {
-      allowed: false,
-      metric: "monthly_analytics_journey_samples",
-      used: input.usage.monthly_analytics_journey_samples,
-      limit: input.limits.monthly_analytics_journey_samples,
-      usage: input.usage
-    };
-  }
-  if (
-    input.usage.monthly_analytics_bundle_generations >
-    input.limits.monthly_analytics_bundle_generations
-  ) {
-    return {
-      allowed: false,
-      metric: "monthly_analytics_bundle_generations",
-      used: input.usage.monthly_analytics_bundle_generations,
-      limit: input.limits.monthly_analytics_bundle_generations,
-      usage: input.usage
-    };
+  // Capacity changes can leave an unrelated meter over its new limit.
+  const metrics: readonly AnalyticsAllowanceMetric[] = [
+    "monthly_analytics_events",
+    "monthly_analytics_sessions",
+    "monthly_analytics_journey_samples",
+    "monthly_analytics_bundle_generations"
+  ];
+  for (const metric of metrics) {
+    if (input.requested[metric] > 0 && input.usage[metric] > input.limits[metric]) {
+      return {
+        allowed: false,
+        metric,
+        used: input.usage[metric],
+        limit: input.limits[metric],
+        usage: input.usage
+      };
+    }
   }
 
   return null;
@@ -178,6 +172,14 @@ export function createPostgresAnalyticsUsageStore(db: Queryable): AnalyticsUsage
   }
 
   return {
+    async claimCurrentAnalyticsUsage(input) {
+      return runInTransaction(db, async (tx) => {
+        await tx.query("SELECT id FROM organizations WHERE id=$1 FOR NO KEY UPDATE", [
+          input.organization_id
+        ]);
+        return claimHostedAnalyticsUsage(tx, input);
+      });
+    },
     getAnalyticsUsageForOrganization,
 
     async claimAnalyticsUsageForOrganization(input) {
@@ -187,6 +189,7 @@ export function createPostgresAnalyticsUsageStore(db: Queryable): AnalyticsUsage
       const requested = buildRequestedUsage(input);
       const requestedExceeded = findExceededMetric({
         usage: requested,
+        requested,
         limits: input.limits
       });
       if (requestedExceeded !== null) {
@@ -226,10 +229,10 @@ export function createPostgresAnalyticsUsageStore(db: Queryable): AnalyticsUsage
             analytics_bundle_generations =
               analytics_usage_counters.analytics_bundle_generations + EXCLUDED.analytics_bundle_generations,
             updated_at = now()
-          WHERE analytics_usage_counters.analytics_events + EXCLUDED.analytics_events <= $7
-            AND analytics_usage_counters.analytics_sessions + EXCLUDED.analytics_sessions <= $8
-            AND analytics_usage_counters.analytics_journey_samples + EXCLUDED.analytics_journey_samples <= $9
-            AND analytics_usage_counters.analytics_bundle_generations + EXCLUDED.analytics_bundle_generations <= $10
+          WHERE (EXCLUDED.analytics_events = 0 OR analytics_usage_counters.analytics_events + EXCLUDED.analytics_events <= $7)
+            AND (EXCLUDED.analytics_sessions = 0 OR analytics_usage_counters.analytics_sessions + EXCLUDED.analytics_sessions <= $8)
+            AND (EXCLUDED.analytics_journey_samples = 0 OR analytics_usage_counters.analytics_journey_samples + EXCLUDED.analytics_journey_samples <= $9)
+            AND (EXCLUDED.analytics_bundle_generations = 0 OR analytics_usage_counters.analytics_bundle_generations + EXCLUDED.analytics_bundle_generations <= $10)
           RETURNING analytics_events, analytics_sessions, analytics_journey_samples, analytics_bundle_generations
         `,
         [
@@ -254,14 +257,8 @@ export function createPostgresAnalyticsUsageStore(db: Queryable): AnalyticsUsage
 
       const currentUsage = await getAnalyticsUsageForOrganization(input);
       const exceeded = findExceededMetric({
-        usage: {
-          monthly_analytics_events: currentUsage.monthly_analytics_events + requested.monthly_analytics_events,
-          monthly_analytics_sessions: currentUsage.monthly_analytics_sessions + requested.monthly_analytics_sessions,
-          monthly_analytics_journey_samples:
-            currentUsage.monthly_analytics_journey_samples + requested.monthly_analytics_journey_samples,
-          monthly_analytics_bundle_generations:
-            currentUsage.monthly_analytics_bundle_generations + requested.monthly_analytics_bundle_generations
-        },
+        usage: addUsage(currentUsage, requested),
+        requested,
         limits: input.limits
       });
       return exceeded ?? {
@@ -274,6 +271,7 @@ export function createPostgresAnalyticsUsageStore(db: Queryable): AnalyticsUsage
     },
 
     async releaseAnalyticsUsageForOrganization(input) {
+      if (input.only_held_ingestion && input.claim_keys === undefined) return;
       if (input.claim_keys !== undefined) {
         if (input.claim_keys.length === 0) {
           return;
@@ -308,10 +306,11 @@ export function createPostgresAnalyticsUsageStore(db: Queryable): AnalyticsUsage
 
 async function claimIdempotentAnalyticsUsage(
   db: Queryable,
-  input: AnalyticsAllowanceClaimInput
+  input: AnalyticsAllowanceClaimInput,
+  transactionOpen = false
 ): Promise<AnalyticsAllowanceClaimResult> {
   const claims = normalizeIdempotencyClaims(input.claims ?? []);
-  return runInTransaction(db, async (tx) => {
+  const claim = async (tx: Queryable): Promise<AnalyticsAllowanceClaimResult> => {
     await tx.query(
       `
         INSERT INTO analytics_usage_counters (organization_id, period_starts_at)
@@ -341,7 +340,8 @@ async function claimIdempotentAnalyticsUsage(
         SELECT claim_key
         FROM analytics_usage_claims
         WHERE organization_id = $1::uuid
-          AND period_starts_at = $2::timestamptz
+          AND (period_starts_at = $2::timestamptz
+            ${input.hold_for_ingestion || input.dedupe_prior_committed ? "OR ingestion_hold_until IS NULL" : ""})
           AND claim_key = ANY($3::text[])
       `,
       [input.organization_id, input.period_starts_at, claims.map((claim) => claim.claim_key)]
@@ -350,7 +350,11 @@ async function claimIdempotentAnalyticsUsage(
     const newClaims = claims.filter((claim) => !existingKeys.has(claim.claim_key));
     const deltas = usageFromClaims(newClaims);
     const projected = addUsage(current, deltas);
-    const exceeded = findExceededMetric({ usage: projected, limits: input.limits });
+    const exceeded = findExceededMetric({
+      usage: projected,
+      requested: deltas,
+      limits: input.limits
+    });
     if (exceeded !== null) {
       return exceeded;
     }
@@ -384,8 +388,10 @@ async function claimIdempotentAnalyticsUsage(
             period_starts_at,
             claim_key,
             metric
+            ${input.hold_for_ingestion ? ", ingestion_hold_until" : ""}
           )
           SELECT $1::uuid, $2::timestamptz, claims.claim_key, claims.metric
+            ${input.hold_for_ingestion ? ", clock_timestamp()+interval '3 minutes'" : ""}
           FROM unnest($3::text[], $4::text[]) AS claims(claim_key, metric)
           ON CONFLICT DO NOTHING
         `,
@@ -402,7 +408,42 @@ async function claimIdempotentAnalyticsUsage(
       usage: projected,
       claimed_keys: newClaims.map((claim) => claim.claim_key)
     };
-  });
+  };
+  return transactionOpen ? claim(db) : runInTransaction(db, claim);
+}
+
+/** Call with the owning organisation locked through the durable admission. */
+export async function claimHostedAnalyticsUsage(
+  tx: Queryable,
+  input: {
+    organization_id: string;
+    claims: AnalyticsAllowanceIdempotencyClaim[];
+    hold_for_ingestion?: boolean;
+  }
+): Promise<{ claim: AnalyticsAllowanceClaimResult; window: BillingUsageWindow }> {
+  const clock = await tx.query<{ now: Date }>("SELECT clock_timestamp() AS now", []);
+  const now = clock.rows[0]?.now;
+  if (now === undefined) throw new Error("analytics_admission_clock_unavailable");
+  const billing = await readBillingUsageContext(tx, { organization_id: input.organization_id, now });
+  if (billing === null) throw new Error("analytics_admission_billing_unavailable");
+  const { capabilities, totalCapacityUnits } = billing;
+  const requested = usageFromClaims(input.claims);
+  const claim = await claimIdempotentAnalyticsUsage(tx, {
+    ...input,
+    dedupe_prior_committed: true,
+    period_starts_at: billing.usageWindow.starts_at,
+    analytics_events: requested.monthly_analytics_events,
+    analytics_sessions: requested.monthly_analytics_sessions,
+    analytics_journey_samples: requested.monthly_analytics_journey_samples,
+    analytics_bundle_generations: requested.monthly_analytics_bundle_generations,
+    limits: {
+      monthly_analytics_events: capabilities.monthly_analytics_events * totalCapacityUnits,
+      monthly_analytics_sessions: capabilities.monthly_analytics_sessions * totalCapacityUnits,
+      monthly_analytics_journey_samples: capabilities.monthly_analytics_journey_samples * totalCapacityUnits,
+      monthly_analytics_bundle_generations: capabilities.monthly_analytics_bundle_generations * totalCapacityUnits
+    }
+  }, true);
+  return { claim, window: billing.usageWindow };
 }
 
 async function releaseIdempotentAnalyticsUsage(
@@ -411,12 +452,17 @@ async function releaseIdempotentAnalyticsUsage(
 ): Promise<void> {
   await db.query(
     `
-      WITH deleted AS (
-        DELETE FROM analytics_usage_claims
-        WHERE organization_id = $1::uuid
-          AND period_starts_at = $2::timestamptz
-          AND claim_key = ANY($3::text[])
-        RETURNING metric
+      WITH locked AS MATERIALIZED (
+        SELECT organization_id,period_starts_at FROM analytics_usage_counters
+        WHERE organization_id=$1 AND period_starts_at=$2 FOR UPDATE
+      ), deleted AS (
+        DELETE FROM analytics_usage_claims claims USING locked
+        WHERE claims.organization_id = locked.organization_id
+          AND claims.period_starts_at = locked.period_starts_at
+          AND claims.claim_key = ANY($3::text[])
+          ${input.only_held_ingestion ? "AND claims.ingestion_hold_until IS NOT NULL" : ""}
+          ${input.only_expired_ingestion ? "AND claims.ingestion_hold_until<=clock_timestamp()" : ""}
+        RETURNING claims.metric
       ),
       deltas AS (
         SELECT

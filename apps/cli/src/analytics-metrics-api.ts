@@ -89,7 +89,7 @@ export function createAnalyticsMetricsApi(httpClient: {
     getUsageSummary: (input) =>
       requestMetric(
         httpClient,
-        `/v1/analytics/summary?${buildMetricsQueryString(input)}`,
+        `/v1/analytics/summary?${buildMetricsQueryString(input)}${input.includeSeries ? "&include_series=true" : ""}`,
         input.bearerToken,
         AnalyticsUsageSummaryResponseSchema,
         "summary"

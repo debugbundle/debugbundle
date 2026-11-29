@@ -1,7 +1,12 @@
+import {
+  AlertCoverageQuerySchema,
+  type AlertCoverageQuery
+} from "../../../packages/shared-types/src/alert-coverage.js";
 import { AlertApiError } from "../../../packages/alert-client/src/index.js";
 
 export const ALERT_MCP_TOOL_NAMES = [
   "list_alerts",
+  "get_alert_coverage",
   "list_alert_groups",
   "get_alert_group",
   "create_alert",
@@ -19,11 +24,15 @@ function mapMcpError(error: unknown): never {
 }
 
 export function createAlertMcpTools(api: {
+  getAlertCoverage?(
+    input: AlertCoverageQuery & { bearerToken: string; projectId: string }
+  ): Promise<unknown>;
   listAlerts(input: {
     bearerToken: string;
     projectId: string;
     limit?: number;
     includeScope?: boolean;
+    includeEnvironments?: boolean;
   }): Promise<unknown[]>;
   listAlertGroups(input: {
     bearerToken: string;
@@ -43,6 +52,7 @@ export function createAlertMcpTools(api: {
     bearerToken: string;
     projectId: string;
     serviceId?: string;
+    environments?: string[];
     channel: string;
     conditionType: string;
     severityMin?: string;
@@ -57,6 +67,7 @@ export function createAlertMcpTools(api: {
     projectId: string;
     alertId: string;
     serviceId?: string | null;
+    environments?: string[];
     channel?: string;
     conditionType?: string;
     severityMin?: string | null;
@@ -72,6 +83,26 @@ export function createAlertMcpTools(api: {
   (input: Record<string, unknown>) => Promise<unknown>
 > {
   return {
+    async get_alert_coverage(input) {
+      try {
+        const query = AlertCoverageQuerySchema.parse({
+          service: input["service"],
+          environment: input["environment"],
+          severity: input["severity"],
+          availability: input["availability"] === true ? "true" : undefined
+        });
+        if (!api.getAlertCoverage) throw new AlertApiError(404, "alert_coverage_unavailable");
+        return {
+          coverage: await api.getAlertCoverage({
+            ...query,
+            bearerToken: String(input["bearerToken"]),
+            projectId: String(input["projectId"])
+          })
+        };
+      } catch (error) {
+        return mapMcpError(error);
+      }
+    },
     async list_alerts(input) {
       try {
         const requestInput: {
@@ -79,6 +110,7 @@ export function createAlertMcpTools(api: {
           projectId: string;
           limit?: number;
           includeScope?: boolean;
+          includeEnvironments?: boolean;
         } = {
           bearerToken: String(input["bearerToken"]),
           projectId: String(input["projectId"])
@@ -87,6 +119,8 @@ export function createAlertMcpTools(api: {
           requestInput.limit = input["limit"];
         }
 
+        if (typeof input["includeEnvironments"] === "boolean")
+          requestInput.includeEnvironments = input["includeEnvironments"];
         if (typeof input["includeScope"] === "boolean")
           requestInput.includeScope = input["includeScope"];
         return { alerts: await api.listAlerts(requestInput) };
@@ -131,6 +165,7 @@ export function createAlertMcpTools(api: {
           bearerToken: string;
           projectId: string;
           serviceId?: string;
+          environments?: string[];
           channel: string;
           conditionType: string;
           severityMin?: string;
@@ -145,6 +180,8 @@ export function createAlertMcpTools(api: {
           conditionType: String(input["conditionType"]),
           config: input["config"] as Record<string, unknown>
         };
+        if (Array.isArray(input["environments"]))
+          requestInput.environments = input["environments"] as string[];
         if (typeof input["serviceId"] === "string") {
           requestInput.serviceId = input["serviceId"];
         }
@@ -175,6 +212,7 @@ export function createAlertMcpTools(api: {
           projectScope?: "current_project";
           alertId: string;
           serviceId?: string | null;
+          environments?: string[];
           channel?: string;
           conditionType?: string;
           severityMin?: string | null;
@@ -190,6 +228,8 @@ export function createAlertMcpTools(api: {
         if (input["projectScope"] === "current_project")
           requestInput.projectScope = "current_project";
 
+        if (Array.isArray(input["environments"]))
+          requestInput.environments = input["environments"] as string[];
         if (typeof input["serviceId"] === "string") {
           requestInput.serviceId = input["serviceId"];
         } else if (input["serviceId"] === null) {

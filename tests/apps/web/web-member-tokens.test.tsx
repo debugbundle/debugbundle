@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { openRowMenu } from "./web-table-menu-helpers.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
@@ -101,7 +102,11 @@ describe("scoped access token controls", () => {
     render(<App initialEntries={["/access-tokens"]} />);
     await screen.findByText("Legacy broad access");
     expect(screen.getByRole("button", { name: "Create access token" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Create replacement" })).toBeDisabled();
+    expect(
+      within(await openRowMenu(userEvent.setup(), /^Actions for token /)).getByRole("menuitem", {
+        name: "Create replacement"
+      })
+    ).toHaveAttribute("aria-disabled", "true");
     expect(create).not.toHaveBeenCalled();
   });
   it("keeps replacement in row actions and explains the manual handover before creating anything", async () => {
@@ -112,9 +117,9 @@ describe("scoped access token controls", () => {
     const row = access.closest("tr")!;
     const cells = within(row).getAllByRole("cell");
     expect(within(cells[2]!).queryByRole("button")).toBeNull();
-    const actions = within(cells.at(-1)!);
-    expect(actions.getByRole("button", { name: "Revoke" })).toBeInTheDocument();
-    await user.click(actions.getByRole("button", { name: "Create replacement" }));
+    const actions = within(await openRowMenu(user, row));
+    expect(actions.getByRole("menuitem", { name: "Revoke" })).toBeInTheDocument();
+    await user.click(actions.getByRole("menuitem", { name: "Create replacement" }));
     const dialog = screen.getByRole("dialog");
     expect(
       within(dialog).getByRole("heading", { name: "Create replacement token" })

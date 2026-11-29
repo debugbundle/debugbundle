@@ -42,6 +42,7 @@ export const ANALYTICS_METRICS_MCP_TOOL_CATALOG = [
       from: z.string().optional(),
       to: z.string().optional(),
       last: z.string().optional(),
+      includeSeries: z.boolean().optional(),
       granularity: z.enum(["hour", "day"]).optional(),
       service: z.string().optional(),
       environment: z.string().optional(),

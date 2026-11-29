@@ -165,6 +165,14 @@ export async function processNextNormalizeEventsJob(
     job.received_at ?? event.occurred_at,
     eventClass
   );
+  if (job.request_route_evidence === true && job.received_at && event.event_type === "request_event") {
+    await dependencies.recordRequestRouteEvidence?.({
+      projectId: job.project_id,
+      event,
+      routeTemplate: normalized.route_template,
+      receivedAt: job.received_at
+    });
+  }
 
   const improvementInput = {
     project_id: job.project_id,

@@ -1,5 +1,9 @@
 import { PROJECT_SCOPED_RULE_TABLES } from "./project-rule-scope-schema.js";
 import { PROJECT_USER_DELETION_STATEMENTS } from "./project-user-deletion-schema.js";
+
+export const AVAILABILITY_CHECK_CONFIGURATION_RUNTIME_COLUMNS =
+  "updated_at,status,consecutive_failures,consecutive_successes,linked_incident_id,last_checked_at,next_check_at,claimed_at,last_result_status,last_result_http_status,last_result_error_kind,last_result_error_message,last_result_duration_ms";
+
 const configurationRuntimeColumns: Record<string, string> = {
   capture_policies: "updated_at",
   project_analytics_settings: "updated_at",
@@ -14,8 +18,7 @@ const configurationRuntimeColumns: Record<string, string> = {
   weekly_report_channels: "updated_at",
   analytics_funnel_definitions: "updated_at",
   analytics_flow_definitions: "updated_at",
-  availability_checks:
-    "updated_at,status,consecutive_failures,consecutive_successes,linked_incident_id,last_checked_at,next_check_at,claimed_at,last_result_status,last_result_http_status,last_result_error_kind,last_result_error_message,last_result_duration_ms"
+  availability_checks: AVAILABILITY_CHECK_CONFIGURATION_RUNTIME_COLUMNS
 };
 
 export const PROJECT_CONFIGURATION_GUARD_STATEMENTS = [

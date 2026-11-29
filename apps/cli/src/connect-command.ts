@@ -67,7 +67,8 @@ function formatConnectOutput(input: { project: ProjectRecord; projectTokenPlaint
     "Next steps:",
     `- Set DEBUGBUNDLE_PROJECT_TOKEN=${input.projectTokenPlaintext} in your production environment.`,
     "- Redeploy connected environments after updating their DebugBundle configuration.",
-    "- Use debugbundle incidents --source cloud after deployment to confirm hosted ingestion."
+    "- Use debugbundle incidents --source cloud after deployment to confirm hosted ingestion.",
+    "- Review project alert rules and preferences to choose where notifications go."
   ].join("\n");
 }
 

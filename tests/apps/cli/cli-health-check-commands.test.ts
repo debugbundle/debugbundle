@@ -102,6 +102,43 @@ const soloLimits = {
 };
 
 describe("cli health check commands", () => {
+  it("labels excluded attempts and counts from the maintenance projection", async () => {
+    const request = vi.fn(async (input: HealthCheckHttpRequest) => {
+      expect(input.path).toContain("include_maintenance=true");
+      if (input.path.includes("/results?"))
+        return {
+          status: 200,
+          body: { results: [{ ...resultFixture, maintenance_window_id: "window" }] }
+        };
+      return { status: 200, body: { rollups: [{ ...dailyRollupFixture, maintenance_checks: 2 }] } };
+    });
+    const api = createHealthCheckApi({ request });
+    const input = { projectId: "project", checkId: "check", bearerToken: "member" };
+    expect((await listHealthCheckResultsCommand(input, api)).output).toContain(
+      "excluded during maintenance"
+    );
+    expect((await listHealthCheckDailyRollupsCommand(input, api)).output).toContain(
+      "maintenance_excluded=2"
+    );
+  });
+
+  it("retries an unsupported history projection only for an invalid query", async () => {
+    const request = vi
+      .fn<(input: HealthCheckHttpRequest) => Promise<HealthCheckHttpResponse>>()
+      .mockResolvedValueOnce({ status: 400, body: { error: "invalid_query" } })
+      .mockResolvedValueOnce({ status: 200, body: { results: [] } })
+      .mockResolvedValueOnce({ status: 403, body: { error: "forbidden" } });
+    const api = createHealthCheckApi({ request });
+    const input = { projectId: "project", checkId: "check", bearerToken: "member" };
+    await expect(api.listHealthCheckResults(input)).resolves.toEqual({ results: [] });
+    expect(request.mock.calls.map(([call]) => call.path)).toEqual([
+      "/v1/projects/project/availability-checks/check/results?limit=20&include_maintenance=true",
+      "/v1/projects/project/availability-checks/check/results?limit=20"
+    ]);
+    await expect(api.listHealthCheckDailyRollups(input)).rejects.toMatchObject({ status: 403 });
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
   it("renders list and get outputs in human and json modes", async () => {
     const listApi = {
       listHealthChecks: vi.fn().mockResolvedValue({
@@ -299,7 +336,7 @@ describe("cli health check commands", () => {
         if (request.method === "GET" && request.path.includes("/availability-checks?")) {
           return { status: 200, body: { checks: [checkFixture], limits: soloLimits } };
         }
-        if (request.method === "GET" && request.path.endsWith("/availability-checks/chk_1")) {
+        if (request.method === "GET" && request.path.endsWith("/availability-checks/chk_1?include_incident_severity=true&include_maintenance=true")) {
           return { status: 200, body: { check: checkFixture, limits: soloLimits } };
         }
         if (request.method === "POST" && request.path.endsWith("/availability-checks")) {
@@ -331,10 +368,10 @@ describe("cli health check commands", () => {
             }
           };
         }
-        if (request.method === "GET" && request.path.endsWith("/results?limit=7")) {
+        if (request.method === "GET" && request.path.endsWith("/results?limit=7&include_maintenance=true")) {
           return { status: 200, body: { results: [resultFixture] } };
         }
-        if (request.method === "GET" && request.path.endsWith("/daily-rollups?limit=9")) {
+        if (request.method === "GET" && request.path.endsWith("/daily-rollups?limit=9&include_maintenance=true")) {
           return { status: 200, body: { rollups: [dailyRollupFixture] } };
         }
         return { status: 418, body: "teapot" };
@@ -421,7 +458,7 @@ describe("cli health check commands", () => {
       1,
       expect.objectContaining({
         method: "GET",
-        path: "/v1/projects/proj%201/availability-checks?limit=3",
+        path: "/v1/projects/proj%201/availability-checks?limit=3&include_incident_severity=true&include_maintenance=true",
         bearerToken: "dbundle_mem_x"
       })
     );

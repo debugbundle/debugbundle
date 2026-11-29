@@ -157,7 +157,9 @@ export function createMetadataGrouping(
         input.severity === "critical" &&
         !duplicateEvent;
 
+      const availabilityEpisode = input.fingerprint_version === "availability-v1";
       const result = await db.query<{
+        availability_episode_severity: UpsertIncidentInput["severity"];
         incident_id: string;
         matched_fields: string[] | null;
         status: "open" | "resolved" | "regressed";
@@ -213,7 +215,8 @@ export function createMetadataGrouping(
               ELSE 1
             END,
             severity = CASE
-              WHEN $13::boolean THEN 'critical'
+              WHEN $13::boolean OR ($14::boolean AND incidents.status = 'resolved' AND NOT $12::boolean)
+                THEN EXCLUDED.severity
               ELSE incidents.severity
             END,
             status = CASE
@@ -232,6 +235,7 @@ export function createMetadataGrouping(
             updated_at = now()
           RETURNING
             id AS incident_id,
+            severity AS availability_episode_severity,
             matched_fields,
             status,
             occurrence_count,
@@ -250,7 +254,8 @@ export function createMetadataGrouping(
           regressionDeploy?.deployment_id ?? null,
           matchedFields,
           duplicateEvent,
-          severityEscalated
+          severityEscalated,
+          availabilityEpisode
         ]
       );
 
@@ -334,6 +339,7 @@ export function createMetadataGrouping(
         created_now: createdNow,
         regressed_now: regressedNow,
         occurrence_count: occurrenceCount,
+        ...(availabilityEpisode ? { availability_episode_severity: row.availability_episode_severity } : {}),
         duplicate_event: duplicateEvent,
         ...(severityEscalated ? { severity_escalated: true } : {}),
         ...(newContextTypeAdded ? { new_context_type_added: true } : {}),

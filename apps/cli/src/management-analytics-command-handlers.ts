@@ -47,6 +47,7 @@ import {
   CliInputError,
   ensureNoExtraPositionals,
   expectNoUnknownOptions,
+  readBooleanOption,
   readBooleanStringOption,
   readCsvOption,
   readIntegerOption,
@@ -384,6 +385,7 @@ export async function handleAnalyticsCommand(
       "service",
       "environment",
       ...(resource === "filter-options" ? [] : ANALYTICS_METRIC_FILTER_OPTIONS),
+      ...(resource === "summary" ? ["include-series"] : []),
       "limit",
       "auth-file",
       "json"
@@ -403,6 +405,9 @@ export async function handleAnalyticsCommand(
       service: readStringOption(parsedArgv, "service"),
       environment: readStringOption(parsedArgv, "environment"),
       ...readAnalyticsMetricFilters(parsedArgv),
+      ...(resource === "summary" && readBooleanOption(parsedArgv, "include-series")
+        ? { includeSeries: true }
+        : {}),
       limit: readIntegerOption(parsedArgv, "limit")
     });
     const command =

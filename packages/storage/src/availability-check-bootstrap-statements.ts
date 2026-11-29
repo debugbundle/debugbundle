@@ -1,6 +1,8 @@
+import { AVAILABILITY_SEVERITY_COLUMN } from "./availability-severity-schema.js";
 export const AVAILABILITY_CHECK_BOOTSTRAP_STATEMENTS = [
   `
     CREATE TABLE availability_checks (
+      ${AVAILABILITY_SEVERITY_COLUMN},
       id uuid PRIMARY KEY,
       service_definition_id uuid REFERENCES service_definitions(id) ON DELETE RESTRICT,
       project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

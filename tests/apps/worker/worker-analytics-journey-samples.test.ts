@@ -228,11 +228,12 @@ describe("analytics journey sample capture", () => {
     );
   });
 
-  it("claims retained sample allowance only when a sample reservation is new", async (): Promise<void> => {
+  it.each([false, true])("records a new retained sample when the write acknowledgement is lost %s", async (loseAcknowledgement): Promise<void> => {
     const event = createAnalyticsEvent();
     const sampleId = buildAnalyticsJourneySampleId(PROJECT_ID, event);
     const claimAnalyticsUsageForOrganization = vi.fn().mockResolvedValue({ allowed: true });
     const recordAnalyticsJourneySample = vi.fn().mockResolvedValue({});
+    let written: Buffer | undefined;
 
     await expect(
       maybeCaptureAnalyticsJourneySample({
@@ -261,8 +262,14 @@ describe("analytics journey sample capture", () => {
           },
           resolveOrganizationIdForProject: vi.fn().mockResolvedValue(ORGANIZATION_ID),
           objectStore: {
-            getObject: vi.fn().mockRejectedValue(new Error("s3_object_not_found")),
-            putObject: vi.fn().mockResolvedValue(undefined)
+            getObject: vi.fn(async () => {
+              if (written !== undefined) return written;
+              throw new Error("s3_object_not_found");
+            }),
+            putObject: vi.fn(async ({ body }: { body: Buffer }) => {
+              written = body;
+              if (loseAcknowledgement) throw new Error("s3_write_response_lost");
+            })
           }
         }
       })
@@ -290,7 +297,7 @@ describe("analytics journey sample capture", () => {
     );
   });
 
-  it("skips new retained samples when the retained sample allowance is exhausted", async (): Promise<void> => {
+  it.each(["created", "pending"])("checks allowance for a %s retained sample", async (reservation): Promise<void> => {
     const deleteAnalyticsJourneySampleForProject = vi.fn().mockResolvedValue(undefined);
     const putObject = vi.fn();
 
@@ -308,7 +315,7 @@ describe("analytics journey sample capture", () => {
             })
           },
           analyticsJourneySampleStore: {
-            reserveAnalyticsJourneySample: vi.fn().mockResolvedValue("created"),
+            reserveAnalyticsJourneySample: vi.fn().mockResolvedValue(reservation),
             recordAnalyticsJourneySample: vi.fn(),
             deleteAnalyticsJourneySampleForProject
           },

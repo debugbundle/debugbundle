@@ -1,11 +1,15 @@
 import { randomBytes } from "node:crypto";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 
 import {
   queueAllowanceLimitReachedNotification,
   queueAllowanceThresholdNotifications
 } from "../../../../packages/storage/src/index.js";
 import type { WebhookEventType, WebhookFilters } from "../../../../packages/storage/src/index.js";
+import {
+  WebhookMonthlyAllowanceError,
+  type WebhookMonthlyAllowance
+} from "../../../../packages/storage/src/webhook-delivery-admission.js";
 import type { ApiDependencies } from "../api-types.js";
 import { recordAuditLog, resolveAuditActorType } from "../audit-logging.js";
 import { requireRateLimitedProjectAccess } from "../api-helpers.js";
@@ -385,79 +389,78 @@ export function registerWebhookRoutes(app: FastifyInstance, dependencies: ApiDep
       return reply.status(400).send({ error: "invalid_payload" });
     }
 
+    const projectId = parsedQuery.data.project_id;
     const now = new Date();
-    let previousWebhookAllowanceUsed: number | null = null;
-    let webhookAllowanceLimit: number | null = null;
-    let usageWindowStartsAt: string | null = null;
-    let usageWindowEndsAt: string | null = null;
-    if (dependencies.billingManagement !== undefined) {
+    async function rejectAtLimit(allowance: WebhookMonthlyAllowance): Promise<FastifyReply> {
+      if (dependencies.operationalEmailDelivery !== undefined) {
+        await queueAllowanceLimitReachedNotification({
+          store: dependencies.operationalEmailDelivery,
+          project_id: projectId,
+          meter: "monthly_webhook_deliveries",
+          used: allowance.used,
+          limit: allowance.limit,
+          usage_window_starts_at: allowance.starts_at,
+          usage_window_ends_at: allowance.ends_at
+        });
+      }
+      const retryAfterMs = getQuotaRetryAfterMs(allowance.ends_at, now);
+      return reply.header("Retry-After", toRetryAfterSeconds(retryAfterMs)).status(429).send({
+        error: "monthly_quota_exceeded",
+        retry_after_ms: retryAfterMs
+      });
+    }
+
+    let legacyAllowance: WebhookMonthlyAllowance | undefined;
+    if (
+      !dependencies.webhookTesting.enforcesMonthlyAllowance &&
+      dependencies.billingManagement !== undefined
+    ) {
       const billingSummary = await dependencies.billingManagement.getBillingSummaryForOrganization({
         organization_id: auth.access.organization_id,
         now: now.toISOString()
       });
       const allowance = billingSummary?.allowances.monthly_webhook_deliveries;
-      if (
-        billingSummary !== null &&
-        allowance !== undefined &&
-        allowance.used + 1 > allowance.limit
-      ) {
-        if (dependencies.operationalEmailDelivery !== undefined) {
-          await queueAllowanceLimitReachedNotification({
-            store: dependencies.operationalEmailDelivery,
-            project_id: parsedQuery.data.project_id,
-            meter: "monthly_webhook_deliveries",
-            used: allowance.used,
-            limit: allowance.limit,
-            usage_window_starts_at: billingSummary.usage_window.starts_at,
-            usage_window_ends_at: billingSummary.usage_window.ends_at
-          });
-        }
-        const retryAfterMs = getQuotaRetryAfterMs(billingSummary.usage_window.ends_at, now);
-        return reply.header("Retry-After", toRetryAfterSeconds(retryAfterMs)).status(429).send({
-          error: "monthly_quota_exceeded",
-          retry_after_ms: retryAfterMs
-        });
-      }
-
       if (billingSummary !== null && allowance !== undefined) {
-        previousWebhookAllowanceUsed = allowance.used;
-        webhookAllowanceLimit = allowance.limit;
-        usageWindowStartsAt = billingSummary.usage_window.starts_at;
-        usageWindowEndsAt = billingSummary.usage_window.ends_at;
+        legacyAllowance = { ...allowance, ...billingSummary.usage_window };
+        if (allowance.used >= allowance.limit) return rejectAtLimit(legacyAllowance);
       }
     }
 
-    const delivery = await dependencies.webhookTesting.triggerTestDelivery({
-      organization_id: auth.access.organization_id,
-      project_id: parsedQuery.data.project_id,
-      webhook_id: parsedParams.data.id,
-      event_type: parsedBody.data.event_type,
-      actor_user_id: auth.member.member_id,
-      actor_role: auth.access.effective_role
-    });
+    let delivery;
+    try {
+      delivery = await dependencies.webhookTesting.triggerTestDelivery({
+        organization_id: auth.access.organization_id,
+        project_id: projectId,
+        webhook_id: parsedParams.data.id,
+        event_type: parsedBody.data.event_type,
+        actor_user_id: auth.member.member_id,
+        actor_role: auth.access.effective_role
+      });
+    } catch (error) {
+      if (!(error instanceof WebhookMonthlyAllowanceError)) throw error;
+      return rejectAtLimit(error.allowance);
+    }
 
     if (delivery === null) {
       return reply.status(404).send({ error: "webhook_not_found" });
     }
 
-    if (
-      previousWebhookAllowanceUsed !== null &&
-      webhookAllowanceLimit !== null &&
-      dependencies.operationalEmailDelivery !== undefined
-    ) {
+    const { monthly_allowance, ...publicDelivery } = delivery;
+    const allowance = monthly_allowance ?? legacyAllowance;
+    if (allowance !== undefined && dependencies.operationalEmailDelivery !== undefined) {
       await queueAllowanceThresholdNotifications({
         store: dependencies.operationalEmailDelivery,
-        project_id: parsedQuery.data.project_id,
+        project_id: projectId,
         meter: "monthly_webhook_deliveries",
-        previous_used: previousWebhookAllowanceUsed,
-        next_used: previousWebhookAllowanceUsed + 1,
-        limit: webhookAllowanceLimit,
-        usage_window_starts_at: usageWindowStartsAt,
-        usage_window_ends_at: usageWindowEndsAt
+        previous_used: allowance.used,
+        next_used: allowance.used + 1,
+        limit: allowance.limit,
+        usage_window_starts_at: allowance.starts_at,
+        usage_window_ends_at: allowance.ends_at
       });
     }
 
-    return reply.status(202).send({ delivery });
+    return reply.status(202).send({ delivery: publicDelivery });
   });
 
   app.get("/v1/webhooks/:id/deliveries", async (request, reply) => {

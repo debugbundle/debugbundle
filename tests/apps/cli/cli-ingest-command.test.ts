@@ -297,7 +297,7 @@ describe("cli ingest command", () => {
 
     expect(result).toEqual({
       exitCode: 4,
-      output: "Unsupported --format value. Expected one of: debugbundle-ndjson, php-error, apache-error."
+      output: "Unsupported --format value. Expected one of: debugbundle-ndjson, php-error, apache-error, pino-json, go-slog-json."
     });
   });
 
