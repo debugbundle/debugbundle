@@ -1,4 +1,18 @@
-# Core 1.33.0 and site 1.13.2 released — 29 November 2026
+# Core 1.33.1 released — 29 November 2026
+
+Core `7638ffef` is published and live with pinned table action menus, repaired
+Health sizing and compact dashboard captions. Site 1.13.2 and independent
+package versions retain their published releases. Maintenance is enabled for
+the single existing verified-email operator through private cloud configuration.
+
+Independent verification passes API/worker version and immutable image identity,
+110 matching migrations, readiness, worker processing, the exact dashboard
+marker, public routes, current assets and all 29 pre-deploy assets. The verified
+1.33.0 runtime is the retained rollback pair. Scoped CLI reads retain 1 open,
+99 resolved and 0 regressed incidents, three passing monitors and healthy doctor.
+[Release ledger and checks](spec/release-1.33.1.md)
+
+# Historical core 1.33.0 release — 29 November 2026
 
 Core `afe5f215` and site `aac0028d` are published and live. The owner accepted the
 current dashboard and Project Improvements 404 table. Canonical core/site,

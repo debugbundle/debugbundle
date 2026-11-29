@@ -56,4 +56,60 @@ workflow after confirming compatible active and retained rollback writers.
 Verify readiness, migration checksums, exact dashboard assets, public routes,
 existing package installs and owner access without opening a maintenance window.
 
-Execution results and immutable workflow links are added after verification.
+## Verified release ledger
+
+| Surface | Immutable source and workflow | Outcome |
+| --- | --- | --- |
+| Candidate | `803577631388fa460337d5a5baf6e5d504d52e8a` · [full CI](https://github.com/debugbundle/debugbundle/actions/runs/46254188174) | Passed all jobs, changed-file coverage, PDF checks and builds. |
+| Canonical core 1.33.1 | `7638ffef71d075e37f25d8dbcef670be0b13043d` · [release](https://github.com/debugbundle/debugbundle/actions/runs/46258092020) | Published tag `v1.33.1` resolves to the merge commit with the candidate's identical tree. |
+| Hosted API, worker, dashboard and site | Cloud `87c982256ab7daa50af8145e6c16154f0e78f936` · [rollout](https://github.com/debugbundle/debugbundle-cloud/actions/runs/46258941965) | Successful full immutable-image and asset rollout with authorised Maintenance configuration. |
+| Site 1.13.2 retained | `aac0028d642c90241bb9effc0e0871455b83f6ca` | Existing site revision rebuilt and deployed by the stack. |
+| Deployed source checks | [CI](https://github.com/debugbundle/debugbundle/actions/runs/46258090757) · [CLI compatibility](https://github.com/debugbundle/debugbundle/actions/runs/46258090819) | Merge tree matches the fully qualified candidate. Final handoff also requires successful checks on the receipt commit. |
+
+Local qualification passed the high-severity dependency audit, complete lint,
+core and standalone dashboard typechecks, API checks (44 cases), worker checks
+(460 cases), production dashboard build, formatting and 84 focused cases.
+The earlier shared OIDC declaration error did not reproduce. All 168 dashboard
+suites passed with 1,221 cases; the conditional Ljubljana timezone case was also
+executed separately with all six cases passing. Shared menu coverage reached
+100% lines and 82.14% branches. The smaller subset's coverage shortfall was
+resolved by exercising the existing complete caller suite. No threshold changed.
+Private deployment checks passed all 61 cases in the prescribed Linux Docker
+runner. Direct macOS execution encounters its filesystem-sensitive rollback
+fixtures; the supported runner passed without changing those checks.
+
+Fresh registry installs verify retained CLI/MCP 1.31.0, shared-types 3.10.0 and
+redaction 2.8.0. The installed MCP exposes 241 tools. Fetched companion tags,
+retained registry receipts and the canonical Rust registry gate corroborate the
+independent versions above. MCP publication is retained, so no ecosystem publish
+pipeline is selected.
+
+Independent production readback verifies both services at root version 1.33.1
+and source `7638ffef71d075e37f25d8dbcef670be0b13043d`, healthy with zero restarts
+and no OOM. Worker processing is enabled on `postgres-v1`. All 110 applied
+migration identities/checksums match the pre-deploy schema.
+
+The shared immutable API/worker image digest is
+`sha256:65239e175d0e806590af6707b49f2e2d37111855b0eaed2fe0e2b47da2b66299`.
+Active release `20261129115148-e98d0c8769f1` retains verified 1.33.0 release
+`20261129062305-1425d234bc9f` and its API/worker digest
+`sha256:821ec4cab5e090ff4950818169a8b4252e46368e9e944d55c8ec913a61724d9f`.
+The owned retention dry-run finds zero candidate directories or image refs.
+
+API/MCP readiness, dashboard revision, nine public app/docs routes, 29 current
+assets and all 29 pre-deploy asset bytes pass independently. Authenticated CLI
+reads verify 100 DebugBundle incidents (1 open, 99 resolved, 0 regressed), with
+identical lifecycle records, three passing monitors and a healthy doctor.
+
+Maintenance is enabled in both live containers and the persisted configuration.
+Its dedicated list contains only the verified existing owner. Deployed Internal
+Analytics and Programmes lists remain owner-only. Existing protected settings
+match their pre-deploy fingerprints except the authorised Maintenance settings
+and deployment identity. Other opt-in controls retain their baseline.
+Live anonymous and bearer-only Maintenance access-status requests return 404
+with no-store. Verified-email session and scoped proof enforcement passed the
+API and PostgreSQL integration gates. Browser journey acceptance is owner-led.
+
+Private operational detail is recorded in the cloud runbook. Ignored evidence
+lives under `.tmp/release-1.33.1/`. Final inventory preserves the intentional local
+JavaScript archive and requires all 18 worktrees clean and synchronized.

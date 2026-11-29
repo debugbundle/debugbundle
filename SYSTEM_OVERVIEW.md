@@ -1,16 +1,9 @@
-Core 1.33.1 is the owner-authorised patch candidate for pinned table menus,
-Health table sizing and compact metric captions. The release plan is
-[release 1.33.1](spec/release-1.33.1.md). Production verification follows the
-canonical core release and private hosted workflow.
-
-Core 1.33.0 and site 1.13.2 are published and live from immutable core
-`afe5f215` and site `aac0028d`. [The release ledger](spec/release-1.33.0.md)
-records exact sources, publications, qualification and independent production
-verification. CLI/MCP/OpenClaw 1.31.0 and shared-types 3.10.0 are public; capture
-SDK versions remain retained. All 110 migration checksums match, worker
-processing and readiness pass, and the original 1.32.1 rollback pair remains.
-New maintenance, environment/severity writes, durable cleanup and all six atomic
-allowance controls stay disabled until separately authorised and qualified.
+Core 1.33.1 is published and live from immutable core `7638ffef` and retained
+site `aac0028d` (site 1.13.2). [The release ledger](spec/release-1.33.1.md)
+records qualification, workflows and independent production verification.
+All 110 migration checksums match. API and worker readiness pass, Maintenance
+is enabled for the single verified-email operator, and the 1.33.0 API/worker
+pair is retained as the compatible previous stable release.
 
 The signed-in app keeps one shell through page and tab changes. Shared pending
 panels show their skeleton only after 300 ms. Project links add a readable
