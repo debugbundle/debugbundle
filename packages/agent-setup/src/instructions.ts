@@ -101,7 +101,8 @@ export async function syncInstruction(
   agent: Agent,
   section: string,
   manifest: Manifest,
-  fix: boolean
+  fix: boolean,
+  legacyHashes?: Readonly<Record<string, string>>
 ): Promise<{ status: State; message: string }> {
   try {
     let path = await instructionPath(root, agent);
@@ -137,8 +138,13 @@ export async function syncInstruction(
         status: "conflict",
         message: `${agent}: preserved edited managed instructions in ${path}.`
       };
-    // Pre-manifest blocks can only be adopted when identical to this generator.
-    if (range && !owned && range.section !== section)
+    // Adopt only the current block or an exact shipped predecessor for this path.
+    if (
+      range &&
+      !owned &&
+      range.section !== section &&
+      digest(range.section) !== legacyHashes?.[path]
+    )
       return {
         status: "conflict",
         message: `${agent}: review unowned managed instructions in ${path}.`

@@ -49,7 +49,7 @@ describe("Codex developer plugin distribution", () => {
       mcpServers: {
         debugbundle: {
           command: "npx",
-          args: ["-y", "@debugbundle/mcp@1.31.0", "--local-auth"]
+          args: ["-y", "@debugbundle/mcp@1.31.1", "--local-auth"]
         }
       }
     });

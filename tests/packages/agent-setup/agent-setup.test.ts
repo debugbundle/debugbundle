@@ -316,6 +316,31 @@ it("upgrades only exact known shipped legacy template fingerprints", async () =>
   );
 });
 
+it.each([false, true])(
+  "preserves owner instructions when upgrading a pre-manifest AGENTS.md (edited: %s)",
+  async (edited) => {
+    const root = await fixture();
+    const previous = instruction.replace("Read", "Previously read");
+    const original = `Before\n${edited ? previous.replace("Previously", "Always") : previous}\nAfter\n`;
+    const path = join(root, "AGENTS.md");
+    await writeFile(path, original);
+    const report = await manageAgentSetup({
+      root,
+      files,
+      instruction,
+      selected: ["codex", "muse-code"],
+      fix: true,
+      legacyHashes: { "AGENTS.md": digest(previous) }
+    });
+    expect(report.agents.map((agent) => agent.instruction)).toEqual(
+      edited ? ["conflict", "conflict"] : ["ok", "ok"]
+    );
+    expect(await readFile(path, "utf8")).toBe(
+      edited ? original : `Before\n${instruction}\nAfter\n`
+    );
+  }
+);
+
 it("keeps an adopted legacy block's surrounding bytes during removal", async () => {
   const root = await fixture();
   await writeFile(join(root, "AGENTS.md"), `Before\n${instruction}\nAfter\n`);

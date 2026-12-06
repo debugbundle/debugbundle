@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRightIcon, FileTextIcon, SparklesIcon } from "lucide-react";
 import type { IncidentTrends } from "../../../../../packages/shared-types/src/incident-trends.js";
@@ -23,7 +23,6 @@ export function DashboardIncidentStrip({
   selected: string | null;
   select: (id: string) => void;
 }): JSX.Element | null {
-  const [expanded, setExpanded] = useState(false);
   const byId = new Map(projects?.map((p) => [p.project_id, p]));
   const entries = (trends?.projects ?? []).flatMap((row) => {
     const project =
@@ -56,7 +55,6 @@ export function DashboardIncidentStrip({
       : [])
   ];
   if (!entries.length && !links.length) return null;
-  const visible = expanded ? entries : entries.slice(0, 3);
   const hasBoth = entries.length > 0 && links.length > 0;
   return (
     <Card className={cn("gap-0 py-0", hasBoth && "lg:grid lg:grid-cols-3")}>
@@ -89,34 +87,7 @@ export function DashboardIncidentStrip({
               />
             ))}
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-4 sm:gap-x-6">
-            {visible.map(({ project, count }) => (
-              <button
-                key={project.project_id}
-                type="button"
-                aria-pressed={selected === project.project_id}
-                aria-label={`Filter incidents by ${project.name}, ${count.toLocaleString()} ${count === 1 ? "incident" : "incidents"}`}
-                onClick={() => select(project.project_id)}
-                className="inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-foreground aria-pressed:underline sm:text-sm"
-              >
-                <ProjectColorTagDot colorTag={project.color_tag} />
-                <span className="truncate">{project.name}</span>
-                <span className="font-medium tabular-nums text-foreground">
-                  {count.toLocaleString()}
-                </span>
-              </button>
-            ))}
-            {entries.length > 3 && (
-              <button
-                type="button"
-                aria-expanded={expanded}
-                onClick={() => setExpanded(!expanded)}
-                className="min-h-9 text-xs text-muted-foreground underline focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {expanded ? "Show less" : `+${entries.length - 3} more`}
-              </button>
-            )}
-          </div>
+          <ProjectIncidentLegend entries={entries} selected={selected} select={select} />
         </div>
       )}
       {!!links.length && (
@@ -146,5 +117,103 @@ export function DashboardIncidentStrip({
         </div>
       )}
     </Card>
+  );
+}
+
+function ProjectIncidentLegend({
+  entries,
+  selected,
+  select
+}: {
+  entries: { project: Pick<ProjectRecord, "project_id" | "name" | "color_tag">; count: number }[];
+  selected: string | null;
+  select: (id: string) => void;
+}): JSX.Element {
+  const row = useRef<HTMLDivElement>(null);
+  const moreLabel = useRef<HTMLSpanElement>(null);
+  const [visibleCount, setVisibleCount] = useState(entries.length);
+  const [expanded, setExpanded] = useState(false);
+
+  useLayoutEffect(() => {
+    const container = row.current!;
+    const measure = moreLabel.current!;
+    const buttons = Array.from(
+      container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")
+    );
+    function update(): void {
+      const available = container.getBoundingClientRect().width;
+      if (!available) return;
+      const gap = parseFloat(getComputedStyle(container).columnGap) || 0;
+      const widths = buttons.map((button) => button.getBoundingClientRect().width);
+      let count = widths.length;
+      let used = widths.reduce((sum, width) => sum + width, gap * (count - 1));
+      // Check the whole row before reserving any space for the overflow control.
+      if (used <= available) {
+        setExpanded(false);
+      } else {
+        while (count > 0) {
+          count -= 1;
+          used -= widths[count]! + gap;
+          if (used > available) continue;
+          measure.textContent = `+${widths.length - count} more`;
+          if (used + gap + measure.getBoundingClientRect().width <= available) break;
+        }
+      }
+      setVisibleCount(count);
+    }
+
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
+    observer?.observe(container);
+    buttons.forEach((button) => observer?.observe(button));
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [entries]);
+
+  return (
+    <div ref={row} className="relative flex min-w-0 flex-wrap items-center gap-x-4 sm:gap-x-6">
+      {entries.map(({ project, count }, index) => {
+        const hidden = !expanded && index >= visibleCount;
+        return (
+          <button
+            key={project.project_id}
+            type="button"
+            aria-pressed={selected === project.project_id}
+            aria-label={`Filter incidents by ${project.name}, ${count.toLocaleString()} ${count === 1 ? "incident" : "incidents"}`}
+            aria-hidden={hidden || undefined}
+            tabIndex={hidden ? -1 : undefined}
+            onClick={() => select(project.project_id)}
+            className={cn(
+              "inline-flex min-h-9 w-max max-w-full flex-none items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-foreground aria-pressed:underline sm:text-sm",
+              hidden && "invisible absolute start-0 top-0"
+            )}
+          >
+            <ProjectColorTagDot colorTag={project.color_tag} />
+            <span className="truncate">{project.name}</span>
+            <span className="font-medium tabular-nums text-foreground">
+              {count.toLocaleString()}
+            </span>
+          </button>
+        );
+      })}
+      <span
+        ref={moreLabel}
+        aria-hidden="true"
+        className="invisible absolute start-0 top-0 w-max text-xs"
+      />
+      {visibleCount < entries.length && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="min-h-9 text-xs text-muted-foreground underline focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {expanded ? "Show less" : `+${entries.length - visibleCount} more`}
+        </button>
+      )}
+    </div>
   );
 }

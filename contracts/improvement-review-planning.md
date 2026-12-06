@@ -25,7 +25,8 @@ their supporting snapshot.
 The additive migration `202611110001_add_improvement_review_planning` adds only
 nullable, size-bounded `review_context`. Readiness requires that column and its
 constraint; deploy migration before new code. The snapshot freezes with facts
-before any paid intent and owns its own checksum; the released facts checksum
+before any paid intent and owns its own checksum. Its rule summaries accept the
+shared capture-rule actions, including `threshold` and `allow`. The released facts checksum
 retains its meaning for older worker recovery. Existing frozen facts/paid receipts keep their original
 meaning. Old readers can still read the unchanged saved/exported bundle shape.
 Bootstrap creates an empty schema and never upgrades one.

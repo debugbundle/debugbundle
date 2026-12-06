@@ -426,6 +426,8 @@ describe("health status helpers", () => {
   it("formats uptime and accessible day labels", () => {
     expect(formatStatusUptime(null)).toBe("No data");
     expect(formatStatusUptime(100)).toBe("100%");
+    expect(formatStatusUptime(99.996)).toBe("100%");
+    expect(formatStatusUptime(99)).toBe("99.00%");
     expect(formatStatusUptime(99.987)).toBe("99.99%");
     expect(
       formatStatusDayLabel({

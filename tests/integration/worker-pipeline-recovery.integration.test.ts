@@ -556,6 +556,92 @@ runIntegration("worker pipeline crash recovery", () => {
     ).toHaveLength(2);
   });
 
+  it("acknowledges a duplicate after raw-object deletion only with a matching processed receipt", async () => {
+    const event = await ingest();
+    const current = worker();
+    const key = buildRawEventObjectKey({
+      projectId,
+      eventId: event.event_id,
+      occurredAt: new Date(event.occurred_at)
+    });
+    await current.processing.normalize();
+    await objectStore.deleteObject!({ key });
+    const job = {
+      project_id: projectId,
+      event_id: event.event_id,
+      object_key: key,
+      received_at: new Date().toISOString()
+    };
+    const duplicate = await store.enqueue("normalize-events", job);
+    try {
+      await expect(current.processing.normalize()).resolves.toEqual({ processed: true });
+      const { rows } = await pool.query("SELECT status,attempts FROM worker_jobs WHERE id=$1", [
+        duplicate
+      ]);
+      expect(rows).toEqual([{ status: "completed", attempts: 1 }]);
+      const children = await pool.query(
+        "SELECT id FROM worker_jobs WHERE job_name='group-incident' AND project_id=$1",
+        [projectId]
+      );
+      expect(children.rowCount).toBe(1);
+      await store.enqueue("normalize-events", { ...job, event_id: randomUUID() });
+      await expect(current.processing.normalize()).rejects.toThrow("s3_object_not_found");
+    } finally {
+      await current.queue.failClaimedJobs();
+    }
+  });
+
+  it("propagates a storage outage even when the event already has a receipt", async () => {
+    const event = await ingest();
+    const current = worker();
+    await current.processing.normalize();
+    const key = buildRawEventObjectKey({
+      projectId,
+      eventId: event.event_id,
+      occurredAt: new Date(event.occurred_at)
+    });
+    await store.enqueue(
+      "normalize-events",
+      { project_id: projectId, event_id: event.event_id, object_key: key },
+      { dedupeKey: "outage" }
+    );
+    const read = vi.spyOn(objectStore, "getObject").mockRejectedValueOnce(new Error("unavailable"));
+    try {
+      await expect(current.processing.normalize()).rejects.toThrow("unavailable");
+    } finally {
+      read.mockRestore();
+      await current.queue.failClaimedJobs();
+    }
+  });
+
+  it("never accepts a processed receipt from another project for a missing object", async () => {
+    const event = await ingest();
+    const current = worker();
+    await current.processing.normalize();
+    const otherProject = randomUUID();
+    await pool.query(
+      `INSERT INTO projects(id,organization_id,owner_user_id,name,slug)
+       SELECT $1::uuid,organization_id,owner_user_id,'Other',$1::text FROM projects WHERE id=$2`,
+      [otherProject, projectId]
+    );
+    const otherKey = buildRawEventObjectKey({
+      projectId: otherProject,
+      eventId: event.event_id,
+      occurredAt: new Date(event.occurred_at)
+    });
+    await store.enqueue("normalize-events", {
+      project_id: otherProject,
+      event_id: event.event_id,
+      object_key: otherKey
+    });
+    try {
+      await expect(current.processing.normalize()).rejects.toThrow("s3_object_not_found");
+    } finally {
+      await current.queue.failClaimedJobs();
+      await pool.query("DELETE FROM projects WHERE id=$1", [otherProject]);
+    }
+  });
+
   it("processes a durable transaction with one database connection", async () => {
     await ingest();
     const singlePool = new Pool({

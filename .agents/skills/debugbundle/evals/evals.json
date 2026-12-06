@@ -73,6 +73,15 @@
       ]
     },
     {
+      "name": "recurring_page_load_reports",
+      "prompt": "After each release, 'failed to load' incidents return with different CSS filenames. In a reproduction, one navigation emitted two stylesheet warnings and a render error. Another visit to the same route has only a resource error. What would you investigate and how would you verify a fix?",
+      "expected_behavior": [
+        "Trace the warnings through the loader to the failed render in the reproduced navigation. Establish the other visit's outcome independently.",
+        "Recommend reporting the failed render once with both stylesheet warnings attached as context, independent of the filenames.",
+        "Repeat the failed navigation with renamed assets and inspect its incident and warnings. Verify an independent failure still surfaces before declaring success."
+      ]
+    },
+    {
       "name": "transient_hashed_asset_threshold_review",
       "prompt": "Single-visitor deploy-hashed CSS/JS failures under /assets/ keep opening one-off incidents, while checkout assets under /assets/checkout- must stay immediate. A separate resource incident has a redacted tag_name because the app put tag in redactFields. Explain how to handle both safely.",
       "expected_behavior": [

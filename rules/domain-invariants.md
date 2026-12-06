@@ -62,6 +62,8 @@ Jobs:
 
 Worker normalization and grouping must commit their dedupe/occurrence changes together with durable follow-up intents. A processed marker alone is insufficient. Redis ingress is acknowledged only after Postgres owns the job; optional improvements and provider delivery cannot be prerequisites for committing incident evidence. Retry leases are fenced by ownership token, attempts and retention are bounded, and unavailable artifacts cannot release successful-publication dependencies. External sends remain at-least-once and require recipient-side dedupe where appropriate.
 
+A missing raw object can complete a duplicate normalization job only when the exact project and event already have a committed processing receipt. Other storage errors and missing objects without that receipt follow the normal retry path.
+
 **Enforcement:** Each job type has a dedicated idempotency test. Real-storage crash, ownership, dependency and migration regressions are specified in `spec/worker-durability.md`.
 
 ---

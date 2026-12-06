@@ -55,6 +55,8 @@ exact-version security review and verification in an installed OpenClaw host.
 
 Requires OpenClaw 2026.6.9 or newer, the supported host baseline for native plugin approvals. Upgrade older hosts before installing the corrective release.
 
+The development workspace builds with OpenClaw 2026.12.2, which uses its maintained archive implementation. The installed-package check defaults to the minimum supported host, 2026.6.9.
+
 ```bash
 openclaw plugins install clawhub:@debugbundle/openclaw-plugin
 ```

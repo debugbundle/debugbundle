@@ -4,6 +4,8 @@ Applies to FR-MCP-16 and AC-MCP-CLI-HANDOFF. This is a cross-agent contract for 
 
 ## Primary interface and fallbacks
 
+Ask the user to connect or reconnect the DebugBundle plugin only when they explicitly request its use.
+
 The CLI is the primary interface for supported DebugBundle operations in a shell-capable host. Check its availability, installed commands, and applicable local or hosted context first. A user-selected interface takes precedence. Local-only CLI operations require no cloud login; hosted operations require independently verified saved CLI authentication and explicit project scope.
 
 Use connected MCP tools when the host cannot execute the CLI, the requested command is unavailable, or the user selects MCP. Inspect the actual connection's catalog and permissions: full developer MCP and read-only hosted OpenAI MCP have different capabilities. MCP-only clients remain supported without installing a CLI. The skill must assess applicable interfaces before declaring an action unavailable and must distinguish capability, authentication, authorization, project-scope, and transient-network failures.

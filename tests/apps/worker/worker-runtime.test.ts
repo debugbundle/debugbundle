@@ -221,6 +221,25 @@ describe("worker runtime", () => {
     ]);
   });
 
+  it("checks the project and event together and propagates receipt lookup failures", async () => {
+    const unavailable = new Error("database unavailable");
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{}] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockRejectedValueOnce(unavailable);
+    const store = createProcessedEventStore({ query });
+
+    await expect(store.hasProcessedEvent("project-a", "event-1")).resolves.toBe(true);
+    await expect(store.hasProcessedEvent("project-b", "event-1")).resolves.toBe(false);
+    await expect(store.hasProcessedEvent("project-a", "event-1")).rejects.toBe(unavailable);
+    expect(query).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("WHERE project_id = $1 AND event_id = $2"),
+      ["project-b", "event-1"]
+    );
+  });
+
   it("should run one worker iteration and close resources", async (): Promise<void> => {
     poolQueryMock.mockResolvedValueOnce({ rows: WORKER_TABLE_ROWS });
     processNextNormalizeEventsJobMock.mockResolvedValueOnce({ processed: true });

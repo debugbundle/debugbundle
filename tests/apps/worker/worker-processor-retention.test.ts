@@ -1,6 +1,37 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { processNextCleanupRetentionJob } from "../../../apps/worker/src/processor.js";
+import {
+  processNextCleanupRetentionJob,
+  processNextNormalizeEventsJob
+} from "../../../apps/worker/src/processor.js";
+
+it("retries a missing raw event until its processed receipt can be confirmed", async () => {
+  const missing = new Error("s3_object_not_found");
+  const unavailable = new Error("receipt store unavailable");
+  const job = { project_id: "project-a", event_id: "event-1", object_key: "raw/event-1" };
+  const queue = { enqueue: vi.fn(), dequeue: vi.fn().mockResolvedValue(job) };
+  const objectStore = { getObject: vi.fn().mockRejectedValue(missing) };
+  const upsertProcessedEvent = vi.fn();
+  const dependencies = { queue, objectStore, processedEventStore: { upsertProcessedEvent } };
+  await expect(processNextNormalizeEventsJob(dependencies)).rejects.toBe(missing);
+
+  const hasProcessedEvent = vi
+    .fn()
+    .mockRejectedValueOnce(unavailable)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  const retry = () =>
+    processNextNormalizeEventsJob({
+      ...dependencies,
+      processedEventStore: { upsertProcessedEvent, hasProcessedEvent }
+    });
+  await expect(retry()).rejects.toBe(unavailable);
+  await expect(retry()).rejects.toBe(missing);
+  await expect(retry()).resolves.toEqual({ processed: true });
+  expect(hasProcessedEvent).toHaveBeenLastCalledWith(job.project_id, job.event_id);
+  expect(upsertProcessedEvent).not.toHaveBeenCalled();
+  expect(queue.enqueue).not.toHaveBeenCalled();
+});
 
 describe("worker retention cleanup processor", () => {
   it("should return no_jobs when the cleanup-retention queue is empty", async (): Promise<void> => {

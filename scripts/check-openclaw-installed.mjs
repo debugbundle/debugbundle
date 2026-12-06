@@ -12,7 +12,8 @@ const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packageJson = JSON.parse(
   readFileSync(join(sourceRoot, "apps/openclaw-plugin/package.json"), "utf8")
 );
-const hostVersion = process.env.OPENCLAW_CHECK_HOST_VERSION ?? packageJson.devDependencies.openclaw;
+const hostVersion =
+  process.env.OPENCLAW_CHECK_HOST_VERSION ?? packageJson.openclaw.compat.minGatewayVersion;
 const root = mkdtempSync(join(tmpdir(), "debugbundle-openclaw-installed-"));
 const host = join(root, "host");
 const state = join(root, "state");

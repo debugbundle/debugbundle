@@ -114,7 +114,14 @@ async function manage(input: ManageInput): Promise<Report> {
   );
   const agents: Report["agents"] = [];
   for (const agent of manifest.selected_agents) {
-    const instruction = await syncInstruction(root, agent, input.instruction, manifest, fix);
+    const instruction = await syncInstruction(
+      root,
+      agent,
+      input.instruction,
+      manifest,
+      fix,
+      input.legacyHashes
+    );
     const override = await discoveryOverride(root, agent);
     const validCanonical = canonical.every((file) => file.status === "ok");
     const discovery = validCanonical
@@ -138,7 +145,14 @@ async function manage(input: ManageInput): Promise<Report> {
   if (!manifest.selection_declared && input.legacyInstructions) {
     // Legacy non-interactive setup only updates an existing AGENTS.md.
     if ((await readManaged(root, "AGENTS.md")) !== undefined) {
-      const result = await syncInstruction(root, "codex", input.instruction, manifest, fix);
+      const result = await syncInstruction(
+        root,
+        "codex",
+        input.instruction,
+        manifest,
+        fix,
+        input.legacyHashes
+      );
       if (result.status !== "ok") messages.push(result.message);
     }
   }

@@ -1,6 +1,7 @@
 import type { Queryable } from "./types.js";
 
 export interface ProcessedEventStore {
+  hasProcessedEvent(projectId: string, eventId: string): Promise<boolean>;
   upsertProcessedEvent(input: {
     event_id: string;
     project_id: string;
@@ -12,6 +13,13 @@ export interface ProcessedEventStore {
 
 export function createProcessedEventStore(db: Queryable): ProcessedEventStore {
   return {
+    async hasProcessedEvent(projectId, eventId) {
+      const { rows } = await db.query(
+        "SELECT 1 FROM processed_events WHERE project_id = $1 AND event_id = $2",
+        [projectId, eventId]
+      );
+      return rows.length > 0;
+    },
     async upsertProcessedEvent(input: {
       event_id: string;
       project_id: string;

@@ -1,5 +1,19 @@
 # Agent distribution ledger
 
+## Page-load triage and managed guidance repair — 6 December 2026
+
+CLI and MCP 1.31.1 publish from `f4f52abec04da640f7288587bdf0f9b341d99f10`.
+Fresh-registry installs pass, and the downloaded archives match npm integrity
+metadata. The Official MCP Registry, ClawHub skill and OpenClaw plugin resolve
+1.31.1. Both final ClawScan reviews are clean, skill moderation is clean, and
+six of seven capability queries pass discovery. The normal public OpenClaw
+2026.12.3 installation matches the qualified entry and passes scoped requests.
+
+The standalone Gemini 1.8.3 release matches all five Core source files, and
+public installation, MCP discovery, update and removal pass. The gallery was
+still reporting 1.8.2 at release verification.
+[Release ledger](release-1.33.2.md)
+
 ## Monitoring and evidence release — 29 November 2026
 
 CLI/MCP 1.31.0 publish from `b2ed14d5`; core public marketplace source
@@ -196,9 +210,9 @@ This is the maintained inventory for first-party developer agent packages that b
 
 | Host        | Package version | MCP pin  | Maintained source                                                           | Public channel                                                                                                  | Release and update route                                                                                                                                                   |
 | ----------- | --------------- | -------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | `1.9.2`         | `1.31.0` | [`plugins/debugbundle-codex/`](../plugins/debugbundle-codex/)               | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Public plugin/catalog; fresh marketplace install, discovery, local/auth, update/reinstall and removal checks pass.                                                                   |
-| Claude Code | `1.25.2`        | `1.31.0` | [`apps/mcp/claude-code/debugbundle/`](../apps/mcp/claude-code/debugbundle/) | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Published plugin/catalog; public native installation, scoped requests and removal checks pass.                                                                             |
-| Gemini CLI  | `1.8.2`         | `1.31.0` | [`plugins/debugbundle-gemini/`](../plugins/debugbundle-gemini/)             | standalone Git repository [`debugbundle/debugbundle-gemini`](https://github.com/debugbundle/debugbundle-gemini) | Public main/tag/ZIP match five core files; public Git install/update passes Node 24; candidate compatibility passes 22/24/26. Gallery indexing is separate. |
+| Codex       | `1.9.3`         | `1.31.1` | [`plugins/debugbundle-codex/`](../plugins/debugbundle-codex/)               | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Candidate validation passes across Node 22, 24 and 26. Public marketplace promotion follows Core qualification. |
+| Claude Code | `1.25.3`        | `1.31.1` | [`apps/mcp/claude-code/debugbundle/`](../apps/mcp/claude-code/debugbundle/) | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Native candidate validation passes. Public marketplace promotion follows Core qualification. |
+| Gemini CLI  | `1.8.3`         | `1.31.1` | [`plugins/debugbundle-gemini/`](../plugins/debugbundle-gemini/)             | standalone Git repository [`debugbundle/debugbundle-gemini`](https://github.com/debugbundle/debugbundle-gemini) | Public main/tag/ZIP match five core files; public Git install/update passes Node 24; candidate compatibility passes 22/24/26. Gallery indexing is separate. |
 
 ## Earlier release evidence
 

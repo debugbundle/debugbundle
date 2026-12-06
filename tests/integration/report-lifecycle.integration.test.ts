@@ -16,7 +16,19 @@ import {
 runIntegration("project report lifecycle facts", () => {
   const pool = createIntegrationPool(),
     db = createQueryable(pool);
+  const backfillTime = "2026-11-30T12:00:00.000Z";
+  const reportTime = "2026-12-01T00:00:00.000Z";
   let project: string, incident: string, organization: string, owner: string, definition: string;
+  // Historical snapshots distinguish when a transition happened from when its backfill was recorded.
+  async function setFixtureRecordingTimes() {
+    await pool.query(
+      `UPDATE report_lifecycle_facts
+       SET recorded_at=CASE WHEN backfilled OR transition='observed' THEN $2::timestamptz ELSE occurred_at END,
+           occurred_at=CASE WHEN transition='observed' THEN $2::timestamptz ELSE occurred_at END
+       WHERE project_id=$1`,
+      [project, backfillTime]
+    );
+  }
   beforeEach(async () => {
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
@@ -61,7 +73,7 @@ runIntegration("project report lifecycle facts", () => {
       })
     ).id;
     await pool.query(
-      "INSERT INTO incidents(id,project_id,fingerprint,title,severity,status,first_seen_at,last_seen_at) VALUES($1,$2,'fingerprint','Private captured title','critical','open','2026-11-01','2026-11-01')",
+      "INSERT INTO incidents(id,project_id,fingerprint,title,severity,status,first_seen_at,last_seen_at,created_at,updated_at) VALUES($1,$2,'fingerprint','Private captured title','critical','open','2026-11-01','2026-11-01','2026-11-01','2026-11-01')",
       [incident, project]
     );
   });
@@ -163,7 +175,7 @@ runIntegration("project report lifecycle facts", () => {
       project_id: project,
       source_type: "incident" as const,
       limit: 100,
-      now: "2026-12-01T00:00:00.000Z"
+      now: backfillTime
     };
     await store.backfill(input);
     await store.backfill(input);
@@ -188,11 +200,12 @@ runIntegration("project report lifecycle facts", () => {
     ).toEqual([
       { transition: "observed", backfilled: false, severity: "high", to_status: "resolved" }
     ]);
+    await setFixtureRecordingTimes();
     const summaries = await store.readPeriod({
       definition_id: definition,
       origin_ids: [project],
-      period: lastCompletedReportPeriod("monthly", input.now),
-      now: input.now
+      period: lastCompletedReportPeriod("monthly", reportTime),
+      now: reportTime
     });
     expect(summaries[0]).toMatchObject({
       project_id: project,
@@ -234,6 +247,7 @@ runIntegration("project report lifecycle facts", () => {
       period: lastCompletedReportPeriod("monthly", cutoff),
       at: cutoff
     };
+    await setFixtureRecordingTimes();
     const resolved = await readReportSourceSnapshot(db, input);
     expect(resolved.sources[0]).toMatchObject({
       source_id: incident,
@@ -248,6 +262,7 @@ runIntegration("project report lifecycle facts", () => {
       [incident]
     );
     await pool.query("DELETE FROM incidents WHERE id=$1", [incident]);
+    await setFixtureRecordingTimes();
     const pruned = await readReportSourceSnapshot(db, input);
     expect(pruned).toMatchObject({ open_critical_incidents: 1 });
     expect(pruned.sources[0]).toMatchObject({
@@ -333,16 +348,22 @@ runIntegration("project report lifecycle facts", () => {
       [old, project]
     );
     await pool.query("ALTER TABLE incidents ENABLE TRIGGER incidents_report_lifecycle");
-    const store = createReportLifecycleStore(db),
-      now = "2026-12-01T00:00:00.000Z";
-    await store.backfill({ project_id: project, source_type: "incident", limit: 100, now });
-    await store.backfill({ project_id: project, source_type: "incident", limit: 100, now });
+    const store = createReportLifecycleStore(db);
+    const input = {
+      project_id: project,
+      source_type: "incident" as const,
+      limit: 100,
+      now: backfillTime
+    };
+    await store.backfill(input);
+    await store.backfill(input);
     await pool.query("DELETE FROM incidents WHERE id=$1", [old]);
+    await setFixtureRecordingTimes();
     const snapshot = await readReportSourceSnapshot(db, {
       origin_ids: [project],
-      at: now,
-      cutoff_at: now,
-      period: lastCompletedReportPeriod("monthly", now)
+      at: reportTime,
+      cutoff_at: reportTime,
+      period: lastCompletedReportPeriod("monthly", reportTime)
     });
     expect(snapshot.sources.find((source) => source.source_id === old)).toMatchObject({
       severity: "high",

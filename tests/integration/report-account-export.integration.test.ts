@@ -192,11 +192,15 @@ runIntegration("bounded Business account export", () => {
       ).rows[0].owner_identity_hash
     );
     const ledger = createReferralLedgerStore(db);
+    // Keep this paid invoice inside the 30-day commission hold when the export reads the balance.
+    const observedAt = new Date();
+    const day = 86_400_000;
+    const collectedAt = new Date(observedAt.getTime() - 2 * day);
     await ledger.reconcile({
       organization_external_id: otherOrg,
       owner_identity_hash: hash,
       provider_customer_id: "cus_private_client",
-      observed_at: new Date().toISOString(),
+      observed_at: observedAt.toISOString(),
       invoices: [
         {
           invoice_id: "in_private_client",
@@ -208,16 +212,16 @@ runIntegration("bounded Business account export", () => {
               plan: "business",
               net_amount_minor: 5310,
               tax_amount_minor: 0,
-              service_starts_at: "2026-11-01T00:00:00.000Z",
-              service_ends_at: "2026-12-01T00:00:00.000Z"
+              service_starts_at: collectedAt.toISOString(),
+              service_ends_at: new Date(collectedAt.getTime() + 30 * day).toISOString()
             }
           ],
           payments: [
             {
               payment_id: "pay_private",
               cash_minor: 5310,
-              collected_at: "2026-11-01T00:00:00.000Z",
-              provider_available_at: "2026-11-03T00:00:00.000Z"
+              collected_at: collectedAt.toISOString(),
+              provider_available_at: observedAt.toISOString()
             }
           ],
           refunds: [],

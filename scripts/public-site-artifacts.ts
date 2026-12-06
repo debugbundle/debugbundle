@@ -8,6 +8,7 @@ import { toInputJsonSchema } from "../packages/shared-types/src/json-schema.js";
 
 import { buildPublicOpenApiSpec } from "../apps/api/src/openapi.js";
 import { ProfileSchema } from "../apps/cli/src/profile-validation.js";
+import { pluginConnectionGuidance } from "../apps/cli/src/agent-interface-guidance.js";
 import { CLI_USAGE_LINES } from "../apps/cli/src/usage.js";
 import { MCP_TOOL_CATALOG } from "../apps/mcp/src/tool-catalog.js";
 import { BundleV1Schema } from "../packages/shared-types/src/index.js";
@@ -297,7 +298,7 @@ function buildLlmsTxt(rustVersion: string): string {
       `- ${toMarkdownLink("Improvement bundle example", toAbsoluteUrl("/examples/bundle.improvement.json"))}`,
       "",
       "## Agent guidance",
-      "- Prefer the CLI when available; use MCP when selected by the user or the CLI is unavailable.",
+      `- Prefer the CLI when available; use MCP when selected by the user or the CLI is unavailable. ${pluginConnectionGuidance}`,
       "- Prefer one project per system, with services across repositories. Reuse existing connections/projects; separate projects when access or privacy policies require it. Merge existing projects only with approval.",
       "- Use the API and generated reference pages for custom automation.",
       "- Use the browser relay path when adding browser capture to projects with a backend."
