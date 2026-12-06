@@ -110,5 +110,8 @@ jobs:
       - name: Validate archive
         run: unzip -t .tmp/gemini-extension/*.zip
 
+      - name: Install frozen dependencies in Docker
+        run: make install
+
       - name: Native Gemini CLI smoke
-        run: make gemini-extension-smoke GEMINI_SMOKE_NODE_IMAGE=node:${{ matrix.node-version }}-bookworm
+        run: make gemini-extension-smoke-candidate GEMINI_SMOKE_NODE_IMAGE=node:${{ matrix.node-version }}-bookworm

@@ -256,7 +256,7 @@ agent-guidance-check:
 codex-plugin-check:
 	$(NODE_RUN) "corepack enable && corepack pnpm vitest run tests/contracts/codex-developer-plugin.test.ts tests/apps/mcp tests/contracts/openai-plugin-skill-parity.test.ts tests/contracts/openai-plugin-cli-handoff.test.ts tests/contracts/agent-interface-routing.test.ts tests/apps/openclaw-plugin"
 
-.PHONY: gemini-extension-check gemini-extension-package gemini-extension-smoke gemini-extension-verify-public
+.PHONY: gemini-extension-check gemini-extension-package gemini-extension-smoke gemini-extension-smoke-candidate gemini-extension-verify-public
 gemini-extension-check:
 	$(NODE_RUN) "apk add --no-cache git >/dev/null && corepack enable && corepack pnpm vitest run tests/contracts/gemini-developer-extension.test.ts tests/infrastructure/gemini-extension-package.test.ts tests/infrastructure/gemini-extension-publication.test.ts tests/contracts/agent-interface-routing.test.ts tests/packages/agent-setup tests/apps/cli/cli-agent-setup.test.ts"
 
@@ -270,6 +270,9 @@ GEMINI_SMOKE_VERSION ?= 0.61.0
 GEMINI_SMOKE_NODE_IMAGE ?= node:24-bookworm
 gemini-extension-smoke:
 	docker run --rm -v "$(PWD):/source:ro" -e GEMINI_SMOKE_VERSION="$(GEMINI_SMOKE_VERSION)" $(GEMINI_SMOKE_NODE_IMAGE) node /source/scripts/smoke-gemini-extension.mjs
+
+gemini-extension-smoke-candidate: codex-plugin-pack
+	docker run --rm -v "$(PWD):/source:ro" -e GEMINI_SMOKE_VERSION="$(GEMINI_SMOKE_VERSION)" -e GEMINI_SMOKE_CANDIDATE=1 $(GEMINI_SMOKE_NODE_IMAGE) node /source/scripts/smoke-gemini-extension.mjs
 
 # The build host has a newer Node requirement than the installed plugin.
 OPENCLAW_BUILD_NODE_IMAGE ?= node:24.22.1-alpine

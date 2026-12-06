@@ -23,6 +23,14 @@ const manifest = JSON.parse(
   await readFile(join(source, "plugins/debugbundle-gemini/gemini-extension.json"), "utf8")
 );
 const server = manifest.mcpServers.debugbundle;
+const candidateVersion = JSON.parse(await readFile(join(source, "apps/mcp/package.json"), "utf8"))
+  .version;
+// A retained extension continues to exercise its exact published pin.
+const candidateTarball =
+  process.env.GEMINI_SMOKE_CANDIDATE === "1" &&
+  server.args[1] === `@debugbundle/mcp@${candidateVersion}`
+    ? join(source, ".tmp/codex-plugin", `debugbundle-mcp-${candidateVersion}.tgz`)
+    : undefined;
 const scratch = await mkdtemp(join(tmpdir(), "debugbundle-gemini-"));
 const home = join(scratch, "home");
 const project = join(scratch, "application");
@@ -73,10 +81,14 @@ try {
       "--ignore-scripts",
       `@google/gemini-cli@${clientVersion}`,
       "@debugbundle/cli@1.12.0",
-      server.args[1]
+      candidateTarball ?? server.args[1]
     ],
     { cwd: scratch, timeout: 180000, maxBuffer: 1024 * 1024 }
   );
+  const installedMcp = JSON.parse(
+    await readFile(join(project, "node_modules/@debugbundle/mcp/package.json"), "utf8")
+  );
+  assert.equal(`${installedMcp.name}@${installedMcp.version}`, server.args[1]);
   const gemini = join(project, "node_modules/.bin/gemini");
   const env = {
     HOME: home,
