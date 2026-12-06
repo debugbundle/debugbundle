@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.9.3] - 2026-12-06
+
+- Check for several reports from the same failed page load before recommending capture rules.
+- Prefer the existing CLI login and ask for a plugin connection only when the user requests it.
+- Use the published MCP 1.31.1.
+
 ## [1.9.2] - 2026-11-29
 
 - Offer scoped notification coverage review after capture or monitoring setup, with separate destination consent and provider verification.

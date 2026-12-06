@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { RuntimeLogger } from "../../../packages/runtime-logger/src/index.js";
 import type { ProjectJobAuthorization } from "../../../packages/storage/src/project-job-authorization.js";
-import { fingerprint } from "../../../packages/event-normalizer/src/index.js";
+import type { ProcessedEventStore as StoredEventReceipts } from "../../../packages/storage/src/processed-event-store.js";
 import { type BuildBundleInput } from "../../../packages/bundle-engine/src/index.js";
 import type {
   AlertConditionType,
@@ -90,15 +90,8 @@ export interface WorkerQueue {
   releaseLease?(key: string): Promise<void>;
 }
 
-export interface ProcessedEventStore {
-  upsertProcessedEvent(input: {
-    event_id: string;
-    project_id: string;
-    event_type: string;
-    fingerprint: string;
-    normalized_message: string;
-  }): Promise<{ inserted: boolean }>;
-}
+export type ProcessedEventStore = Pick<StoredEventReceipts, "upsertProcessedEvent"> &
+  Partial<Pick<StoredEventReceipts, "hasProcessedEvent">>;
 
 export interface NormalizeWorkerDependencies {
   recordEvidenceContext?: (

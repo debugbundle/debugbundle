@@ -1,8 +1,17 @@
 // @vitest-environment jsdom
-import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useDashboardInsights } from "../../../apps/web/src/lib/use-dashboard-insights.js";
 import { App } from "../../../apps/web/src/app.js";
+import { DashboardIncidentStrip } from "../../../apps/web/src/components/system/dashboard-incident-strip.js";
 import { resetBrowserSessionClientState } from "../../../apps/web/src/lib/api.js";
 import {
   createSession,
@@ -15,6 +24,74 @@ import {
 afterEach(() => {
   resetBrowserSessionClientState();
   vi.unstubAllGlobals();
+});
+
+it("fits project filters to the legend width and expands only the overflow", () => {
+  let resize = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(update: () => void) {
+        resize = update;
+      }
+      observe() {}
+      disconnect() {}
+    }
+  );
+  const select = vi.fn();
+  render(
+    <DashboardIncidentStrip
+      trends={{
+        today: 4,
+        days: [],
+        week: null,
+        month: null,
+        month_allowed: false,
+        projects: ["One", "Two", "Three", "Four"].map((name) => ({
+          project_id: name,
+          name,
+          count: 1
+        }))
+      }}
+      projects={null}
+      actions={{}}
+      selected={null}
+      select={select}
+    />
+  );
+  const filters = () => screen.getAllByRole("button", { name: /Filter incidents by/ });
+  expect(filters()).toHaveLength(4);
+  const row = filters()[0]!.parentElement!;
+  // JSDOM has no layout. Supply label, gap, disclosure, and container widths separately.
+  let rowWidth = 350;
+  const width = (el: Element, getWidth: () => number) =>
+    vi
+      .spyOn(el, "getBoundingClientRect")
+      .mockImplementation(() => new DOMRect(0, 0, getWidth(), 36));
+  width(row, () => rowWidth);
+  row.style.columnGap = "10px";
+  filters().forEach((el, i) => width(el, () => [70, 110, 75, 65][i]!));
+  width(row.querySelector(':scope > span[aria-hidden="true"]')!, () => 55);
+  act(() => resize());
+  expect(filters()).toHaveLength(4); // Exact fit, with no space reserved for a disclosure.
+  expect(screen.queryByRole("button", { name: /more/ })).toBeNull();
+  rowWidth = 345;
+  act(() => resize());
+  expect(filters()).toHaveLength(3);
+  expect(screen.getByRole("button", { name: "+1 more" })).toBeVisible();
+  rowWidth = 320; // Three labels fit alone, but only two fit with the disclosure.
+  act(() => resize());
+  expect(filters()).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "+2 more", expanded: false }));
+  expect(filters()).toHaveLength(4);
+  fireEvent.click(screen.getByRole("button", { name: /Filter incidents by Four/ }));
+  expect(select).toHaveBeenCalledWith("Four");
+  fireEvent.click(screen.getByRole("button", { name: "Show less", expanded: true }));
+  expect(filters()).toHaveLength(2);
+  rowWidth = 400;
+  act(() => resize());
+  expect(filters()).toHaveLength(4);
+  expect(screen.queryByRole("button", { name: /more/ })).toBeNull();
 });
 
 it.each([320, 375, 1280])(

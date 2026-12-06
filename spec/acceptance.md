@@ -767,7 +767,7 @@ incident severity when the episode value is absent.
 - Interactive selection defaults to detected integrations; Codex, Claude-only, Gemini-only and combined selections prepare only their native instruction targets. Existing imports avoid duplicate guidance, while all surrounding user bytes remain intact.
 - Claude discovery prefers a relative link to the canonical skill, with deterministic copy fallback. Missing/broken owned links and stale unchanged copies repair idempotently; edited copies, unknown files and conflicting destinations are preserved and reported.
 - Root and ancestor symlinks, external instruction links, malformed ownership metadata, oversized files, non-regular files and invalid UTF-8 fail closed without hanging or corrupting user bytes. No repair writes through untrusted links or escapes the project. Nested monorepo invocations reuse the nearest existing project without crossing a repository boundary. Malformed local state returns structured JSON through CLI/MCP.
-- Setup preserves reviewed profiles, connected delivery settings and user gitignore rules, including on upgrade from the published predecessor. Canonical and copied user edits are not overwritten; legacy unknown artifacts and empty unknown copy directories are not deleted. `--agent none` removes only owned unchanged sections/links/copy files and retains canonical guidance.
+- Setup preserves reviewed profiles, connected delivery settings and user gitignore rules, including on upgrade from the published predecessor. An exact previously shipped `AGENTS.md` block can be upgraded without an ownership manifest while preserving surrounding text. Customized blocks remain conflicts. Canonical and copied user edits are not overwritten; legacy unknown artifacts and empty unknown copy directories are not deleted. `--agent none` removes only owned unchanged sections/links/copy files and retains canonical guidance.
 - Doctor/validate expose additive selected-agent status and explain project-declared portable plugins without implying a live plugin or MCP check. CLI help, generated references, setup/plugin docs and installed-package Node-matrix tests cover the workflow.
 - Muse Code supports explicit selection and interactive detection from `.muse` evidence without inferring Muse solely from shared `AGENTS.md`. Its first existing `AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`, or `.claude/CLAUDE.md` is respected; fresh setup creates `AGENTS.md`. Shared owned blocks remain while another selected agent uses them, upgrade together, and restore original user bytes when the last owner is removed. Conflicting native skill discovery is reported without silently changing user settings.
 
@@ -1982,6 +1982,7 @@ Mapped requirements: FR-PJS-01/04. Explicit roots, secret-free manifest/diff, re
 
 - **Given** `debugbundle setup` runs in a repo that has an `AGENTS.md`
 - **Then** a DebugBundle section is appended to `AGENTS.md`
+- **And** it directs agents to try existing CLI access first and to ask for a plugin connection or reconnection only when the user explicitly requests the plugin
 - **And** the section gives a lightweight trigger rule for when DebugBundle is appropriate, tells agents to inspect source/tests first for deterministic local UI, layout, copy, calculation, refactor, or test-only issues, and points to `.agents/skills/debugbundle/SKILL.md` for the full DebugBundle workflow
 
 ### AC-ONB-05: Local-Only Setup
@@ -3436,4 +3437,5 @@ wait remains the default, with only the audited grant described below.
 
 - The incident list remains usable while the aggregate request is pending or unavailable. The selector sits in the dashboard header. Switching periods updates the line’s date range and the comparison using the existing response. The project breakdown appears below the summary cards and above the incident list at phone and desktop widths.
 - A project label or segment filters the entire paginated local-day list. Clearing the filter returns to all projects. Project shares include resolved incidents opened today.
+- The project legend shows every label that fits across the card. When labels overflow, the keyboard-accessible `+N more` control reveals the remaining projects. Resizing the card updates the count.
 - Activity counts each incident once per local date. Missing collection history is unknown. Compare historical backlog at the same local clock time, and compare daily activity through that time. Free project scope excludes monthly results in the API.

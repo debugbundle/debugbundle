@@ -65,6 +65,7 @@ it("requires successful fenced database updates before reporting lock, renewal o
   await expect(store.lock(claim)).resolves.toBeUndefined();
   await expect(store.renew(claim)).resolves.toBeUndefined();
   await expect(store.complete(claim, "monthly_quota_exceeded")).resolves.toBeUndefined();
+  // @ts-expect-error Exercise runtime validation for untyped callers as well.
   await expect(store.complete(claim, "arbitrary_payload_text")).rejects.toThrow();
   query.mockRejectedValue(new Error("database_unavailable"));
   await expect(store.fail(claim)).rejects.toThrow("database_unavailable");

@@ -22,6 +22,8 @@ describe("openclaw plugin package", () => {
       license?: string;
       repository?: { type?: string; url?: string; directory?: string };
       engines?: Record<string, string>;
+      devDependencies: { openclaw: string };
+      peerDependencies: { openclaw: string };
       scripts?: Record<string, string>;
       files?: string[];
       openclaw?: {
@@ -57,6 +59,7 @@ describe("openclaw plugin package", () => {
       directory: "apps/openclaw-plugin"
     });
     expect(packageJson.engines).toEqual({ node: ">=22 <27" });
+    expect(packageJson.peerDependencies.openclaw).toBe(">=2026.6.9");
     expect(packageJson.files).toEqual(["dist", "openclaw.plugin.json", "README.md", "LICENSE"]);
     expect(packageJson.scripts).toMatchObject({
       build: expect.stringContaining("esbuild src/index.ts"),
@@ -72,8 +75,8 @@ describe("openclaw plugin package", () => {
         minGatewayVersion: "2026.6.9"
       },
       build: {
-        openclawVersion: "2026.6.9",
-        pluginSdkVersion: "2026.6.9"
+        openclawVersion: packageJson.devDependencies.openclaw,
+        pluginSdkVersion: packageJson.devDependencies.openclaw
       },
       install: {
         clawhubSpec: "@debugbundle/openclaw-plugin",

@@ -14,6 +14,7 @@ import {
   getRequestAnomalyThreshold
 } from "../../../packages/shared-types/src/index.js";
 import type { CaptureRuleThresholdJobConfig } from "../../../packages/storage/src/index.js";
+import { isObjectMissing } from "../../../packages/storage/src/object-store-errors.js";
 import { evaluateRequestAnomalyCandidate } from "./request-anomaly.js";
 import { inferSeverity } from "./severity.js";
 import { maybeGenerateHostedImprovementBundle } from "./improvement-bundles.js";
@@ -32,7 +33,19 @@ export async function processNextNormalizeEventsJob(
     return { processed: false, reason: "no_jobs" };
   }
 
-  const rawBody = await dependencies.objectStore.getObject({ key: job.object_key });
+  let rawBody: Buffer;
+  try {
+    rawBody = await dependencies.objectStore.getObject({ key: job.object_key });
+  } catch (error) {
+    // Retention can remove the raw object after normalization and its follow-ups commit.
+    if (
+      isObjectMissing(error) &&
+      (await dependencies.processedEventStore.hasProcessedEvent?.(job.project_id, job.event_id))
+    ) {
+      return { processed: true };
+    }
+    throw error;
+  }
   const event = parseStoredEvent(rawBody);
   if (event === null) {
     return { processed: false, reason: "invalid_event" };

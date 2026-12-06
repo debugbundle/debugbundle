@@ -201,6 +201,7 @@ describe("cli setup command", () => {
     }
     expect(skillContents).toContain("not a generic infrastructure-monitoring or observability platform");
     expect(skillContents).toContain("## When To Use DebugBundle");
+    expect(skillContents).toContain("one actionable render incident with both warnings attached as context");
     expect(skillContents).toContain("Use DebugBundle when runtime evidence or product-usage analytics are relevant to the task.");
     expect(skillContents).toContain("For deterministic local source-code, UI, layout, copy, calculation, refactor, or test-only issues, inspect source and tests first.");
     expect(skillContents).toContain("With explicit authorization, resolve the selected records");
@@ -310,6 +311,8 @@ describe("cli setup command", () => {
 
     const agentsContents = await readFile(join(rootDirectory, "AGENTS.md"), "utf8");
     expect(agentsContents).toContain("<!-- debugbundle:start -->");
+    expect(agentsContents).toContain("try the `debugbundle` CLI with existing access first");
+    expect(agentsContents).toContain("Ask the user to connect or reconnect the DebugBundle plugin only if they explicitly request its use.");
     expect(agentsContents).toContain(".agents/skills/debugbundle/SKILL.md");
     expect(agentsContents).toContain("Use DebugBundle for runtime error reporting, crash reporting, incident reporting, incident response, and live app monitoring");
     expect(agentsContents).toContain("Use DebugBundle product analytics for visits, active users, routes, devices, actions, funnels, journeys, friction, and analytics opportunities");

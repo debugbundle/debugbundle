@@ -6,6 +6,19 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.33.2] - 2026-12-06
+
+### Fixed
+
+- Make the dashboard's incident legend show every project that fits and format uptime displayed as 100% without decimal places.
+- Include allow and threshold rules in weekly improvement review context and record terminal review failures consistently.
+- Acknowledge a missing raw event only when its project and event have a committed processing receipt.
+- Let updated DebugBundle clients adopt unchanged legacy managed instructions while protecting local edits.
+
+### Security
+
+- Update cross-spawn, React Router and ws. Use maintained OpenClaw development tooling that removes the affected tar dependency.
+
 ## [1.33.1] - 2026-11-29
 
 ### Fixed

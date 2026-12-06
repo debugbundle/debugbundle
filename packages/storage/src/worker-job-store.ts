@@ -32,6 +32,16 @@ export const WorkerJobNameSchema = z.enum([
   "delete-retained-object"
 ]);
 export type WorkerJobName = z.infer<typeof WorkerJobNameSchema>;
+const WorkerJobSkipReasonSchema = z.enum([
+  "monthly_quota_exceeded",
+  "incident_missing",
+  "invalid_event",
+  "bundle_generation_disabled",
+  "initiator_access_revoked",
+  "report_generation_failed",
+  "review_processing_failed"
+]);
+type WorkerJobSkipReason = z.infer<typeof WorkerJobSkipReasonSchema>;
 export interface WorkerJobOptions {
   dependsOn?: string;
   dedupeKey?: string;
@@ -137,20 +147,9 @@ export function createWorkerJobStore(db: Queryable): WorkerJobStore {
       );
       if (result.rows.length !== 1) throw new Error("worker_job_lease_lost");
     },
-    async complete(claim: WorkerJobClaim, skippedReason?: string): Promise<void> {
+    async complete(claim: WorkerJobClaim, skippedReason?: WorkerJobSkipReason): Promise<void> {
       const reason =
-        skippedReason === undefined
-          ? null
-          : z
-              .enum([
-                "monthly_quota_exceeded",
-                "incident_missing",
-                "invalid_event",
-                "bundle_generation_disabled",
-                "initiator_access_revoked",
-                "report_generation_failed"
-              ])
-              .parse(skippedReason);
+        skippedReason === undefined ? null : WorkerJobSkipReasonSchema.parse(skippedReason);
       const result = await db.query(
         `UPDATE worker_jobs SET status = CASE WHEN $3::text IS NULL THEN 'completed' ELSE 'skipped' END, last_error_code = $3, payload = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = now(), expires_at = now() + interval '7 days' WHERE id = $1 AND lease_token = $2 AND status = 'running' RETURNING id`,
         [claim.id, claim.token, reason]
@@ -258,7 +257,7 @@ export interface WorkerJobStore {
   claim(name: string, onlyId?: string): Promise<WorkerJobClaim | null>;
   lock(claim: WorkerJobClaim): Promise<void>;
   renew(claim: WorkerJobClaim): Promise<void>;
-  complete(claim: WorkerJobClaim, skippedReason?: string): Promise<void>;
+  complete(claim: WorkerJobClaim, skippedReason?: WorkerJobSkipReason): Promise<void>;
   fail(claim: WorkerJobClaim): Promise<void>;
   maintain(): Promise<boolean>;
   inspect(input: {

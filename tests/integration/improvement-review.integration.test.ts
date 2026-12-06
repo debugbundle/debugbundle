@@ -232,6 +232,44 @@ runIntegration("consented weekly improvement reviews", () => {
       (await pool.query("SELECT generations,held_nano_usd FROM improvement_review_usage")).rows[0]
     ).toEqual({ generations: 0, held_nano_usd: "0" });
   });
+  it("records the final processing failure and releases the unpaid reservation in one transaction", async () => {
+    await enable();
+    await evidence();
+    const id = await schedule();
+    await pool.query(
+      "UPDATE worker_jobs SET attempts=7 WHERE id=(SELECT processing_job_id FROM improvement_reviews WHERE id=$1)",
+      [id]
+    );
+    const request = model();
+    request.paid.mockRejectedValueOnce(new Error("synthetic failure before paid intent"));
+    await expect(processNextImprovementReview({ db, model: request })).rejects.toThrow(
+      "improvement_review_unavailable"
+    );
+    expect(request.prepare).toHaveBeenCalledOnce();
+    const { rows } = await pool.query(
+      `SELECT r.status,r.reason,r.paid_attempts,r.generation_counted,r.ai_reserved_nano_usd,
+              j.status AS job_status,j.last_error_code,j.attempts,j.payload
+         FROM improvement_reviews r JOIN worker_jobs j ON j.id=r.processing_job_id WHERE r.id=$1`,
+      [id]
+    );
+    expect(rows).toEqual([
+      {
+        status: "failed",
+        reason: "processing_failed",
+        paid_attempts: 0,
+        generation_counted: false,
+        ai_reserved_nano_usd: "0",
+        job_status: "skipped",
+        last_error_code: "review_processing_failed",
+        attempts: 8,
+        payload: null
+      }
+    ]);
+    expect(
+      (await pool.query("SELECT generations,held_nano_usd FROM improvement_review_usage")).rows
+    ).toEqual([{ generations: 0, held_nano_usd: "0" }]);
+  });
+
   it("preserves immutable receipts on duplicate settlement and deletes expired derived evidence", async () => {
     await enable();
     await evidence();

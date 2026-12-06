@@ -72,6 +72,7 @@ describe("agent-independent interface routing", () => {
       "CLI is the primary interface",
       "command -v debugbundle",
       "user explicitly selects MCP",
+      "Ask the user to connect or reconnect the DebugBundle plugin only if they explicitly request its use.",
       "connection.json",
       "Never dump",
       "separate",
@@ -121,6 +122,9 @@ it("keeps generated machine-readable setup guidance scoped to one project per sy
   );
   expect(artifact?.content).toContain(
     "Prefer the CLI when available; use MCP when selected by the user or the CLI is unavailable."
+  );
+  expect(artifact?.content).toContain(
+    "Ask the user to connect or reconnect the DebugBundle plugin only if they explicitly request its use."
   );
   expect(artifact?.content).toContain(
     "Prefer one project per system, with services across repositories."

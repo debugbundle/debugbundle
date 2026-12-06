@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CaptureRuleActionSchema } from "../../shared-types/src/capture-rule-schemas.js";
 import { ReviewArtifactSchema, ReviewSourceSchema } from "./review-contract.js";
 
 const ref = ReviewSourceSchema.shape.ref;
@@ -108,7 +109,7 @@ export const ReviewContextSchema = z
               .object({
                 ref: z.string().regex(/^r[1-9][0-9]?$/),
                 origin_project_id: z.uuid(),
-                action: z.enum(["demote", "sample", "drop"]),
+                action: CaptureRuleActionSchema,
                 enabled: z.boolean(),
                 expires_at: z.string().datetime().nullable(),
                 sample_rate: z.number().min(0).max(1).nullable(),

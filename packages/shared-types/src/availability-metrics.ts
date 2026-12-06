@@ -39,9 +39,6 @@ export function formatAvailabilityUptime(value: number | null): string {
     return "No data";
   }
 
-  if (value === 100) {
-    return "100%";
-  }
-
-  return `${value.toFixed(2)}%`;
+  const formatted = value.toFixed(2);
+  return formatted === "100.00" ? "100%" : `${formatted}%`;
 }

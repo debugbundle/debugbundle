@@ -271,6 +271,10 @@ GEMINI_SMOKE_NODE_IMAGE ?= node:24-bookworm
 gemini-extension-smoke:
 	docker run --rm -v "$(PWD):/source:ro" -e GEMINI_SMOKE_VERSION="$(GEMINI_SMOKE_VERSION)" $(GEMINI_SMOKE_NODE_IMAGE) node /source/scripts/smoke-gemini-extension.mjs
 
+# The build host has a newer Node requirement than the installed plugin.
+OPENCLAW_BUILD_NODE_IMAGE ?= node:24.22.1-alpine
+openclaw-plugin-prepare openclaw-plugin-check openclaw-plugin-build: NODE_IMAGE = $(OPENCLAW_BUILD_NODE_IMAGE)
+
 .PHONY: openclaw-plugin-prepare
 openclaw-plugin-prepare:
 	$(NODE_RUN) "corepack enable && corepack pnpm --dir apps/openclaw-plugin build && corepack pnpm --dir apps/openclaw-plugin plugin:build"

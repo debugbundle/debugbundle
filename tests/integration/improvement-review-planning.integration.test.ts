@@ -85,12 +85,29 @@ runIntegration("weekly improvement planning and compatibility", () => {
   it("freezes review evidence and useful noise plans with zero model calls, preserving existing exports", async () => {
     await warning();
     await createPostgresCapturePolicyStore(db).createDefaultCapturePolicy(fixture.project, "team");
+    const rules = createPostgresCaptureRuleStore(db);
+    for (const action of ["threshold", "allow"] as const) {
+      await rules.createCaptureRule({
+        id: randomUUID(),
+        project_id: fixture.project,
+        name: action,
+        action,
+        matcher: { event_types: ["frontend_exception"] },
+        ...(action === "threshold"
+          ? { threshold_count: 3, threshold_window_seconds: 300, threshold_group_by: "fingerprint" }
+          : {})
+      });
+    }
     const id = await schedule();
     await processNextImprovementReview({ db, model: null });
     const store = createImprovementReviewStore(db),
       result = await store.plan({ ...actor(), id });
     const bundle = ReviewPlanDocumentSchema.parse(result.bundle);
     expect(bundle.context!.configuration.coverage).toBe("complete");
+    expect(bundle.context!.configuration.rules.map((rule) => rule.action).sort()).toEqual([
+      "allow",
+      "threshold"
+    ]);
     expect(bundle.context!.configuration.origins[0]).toMatchObject({
       preset: "balanced",
       logs: "warning"

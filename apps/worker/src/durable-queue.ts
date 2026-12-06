@@ -19,19 +19,17 @@ export interface DurableWorkerQueue extends ClaimTrackingWorkerQueue {
   ): Promise<Result>;
 }
 
-function skippedReason(result: unknown): string | undefined {
+const processorSkipReasons = [
+  "monthly_quota_exceeded",
+  "incident_missing",
+  "invalid_event",
+  "bundle_generation_disabled",
+  "initiator_access_revoked"
+] as const;
+
+function skippedReason(result: unknown): (typeof processorSkipReasons)[number] | undefined {
   if (result === null || typeof result !== "object" || !("reason" in result)) return undefined;
-  const reason = result.reason;
-  return typeof reason === "string" &&
-    [
-      "monthly_quota_exceeded",
-      "incident_missing",
-      "invalid_event",
-      "bundle_generation_disabled",
-      "initiator_access_revoked"
-    ].includes(reason)
-    ? reason
-    : undefined;
+  return processorSkipReasons.find((reason) => reason === result.reason);
 }
 
 /** Redis remains the compatible ingress; Postgres owns a job before Redis is acknowledged. */
