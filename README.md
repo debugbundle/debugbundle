@@ -506,8 +506,16 @@ It restarts only the web container and automatically signs the preview in as
 history, alert/capture rules, webhook endpoints and delivery history, project and
 access tokens, members/invitations, billing, provider connections, and GitHub
 deliveries are served locally, so the data works in your ordinary browser.
-SayCheese has analytics enabled with sample funnels, flows, journeys, opportunities
-and generated artifacts. TaskTime includes empty and analytics-disabled states.
+
+The default is the Storefront demo used for screenshots and recording. It includes a
+local fictional profile photo, Merchant Portal and Fulfilment API. Open the
+[checkout incident](http://localhost:5291/incidents/de1fe088-feff-5eab-8984-78ee55ceae30)
+to see the failed request, redacted bundle, reproduction and impact on 12 sessions.
+The incident link stays the same as the preview dates move forward.
+
+For long lists, pagination, empty states and checks without history, run
+`make dev-mock DEBUGBUNDLE_DEV_MOCK_SCENARIO=stress`. Run `make dev-mock` to
+restore Storefront. Switching scenarios resets simulated edits.
 
 Project edits, incident/improvement actions, rule and health-check edits, webhook
 creation/tests, token creation/revocation, invitations/member edits, probe

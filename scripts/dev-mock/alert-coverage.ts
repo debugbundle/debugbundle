@@ -15,7 +15,7 @@ import type { MockRecord } from "./fixtures.js";
 
 export const demoService = {
   service_id: "svc_123",
-  name: "saycheese-frontend",
+  name: "storefront-web",
   environment: "production"
 };
 const rank = { unconfigured: 0, off: 1, paused: 2, unknown: 3, configured: 4 };

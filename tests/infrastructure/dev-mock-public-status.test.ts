@@ -15,7 +15,7 @@ import {
 } from "../../packages/shared-types/src/public-status.js";
 
 function fixture() {
-  const api = createDevMockApi();
+  const api = createDevMockApi("stress");
   const { projects } = api.handle("GET", "/v1/projects").body as {
     projects: Array<{ project_id: string; name: string }>;
   };

@@ -3,7 +3,7 @@ import type { MockRecord } from "./fixtures.js";
 
 // Historical observations in the synthetic workspace. Current counts always
 // come from the editable fixtures so resolving an incident changes the delta.
-const historicalDaily = [12, 16, 10, 18, 13, 20];
+const stressHistory = [12, 16, 10, 18, 13, 20];
 const baselines = {
   week: { active: 27, regressed: 0, attention: 18 },
   month: { active: 15, regressed: 2, attention: 11 }
@@ -12,8 +12,16 @@ const baselines = {
 export function mockIncidentTrends(
   incidents: MockRecord[],
   timezone: string,
-  now: Date
+  now: Date,
+  scenario: "storefront" | "stress" = "storefront"
 ): IncidentTrends {
+  const singleProject = new Set(incidents.map((row) => row["project_id"])).size === 1;
+  const historicalDaily =
+    scenario === "stress"
+      ? stressHistory
+      : singleProject
+        ? [2, 4, 3, 7, 2, 5]
+        : [4, 7, 5, 11, 6, 9];
   const format = new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,
     year: "numeric",
@@ -74,8 +82,16 @@ export function mockIncidentTrends(
       .sort((a, b) => b.count - a.count),
     days: chartDays([...historicalDaily, today]),
     month_days: chartDays([...monthHistory, ...historicalDaily, today]),
-    week: comparison(baselines.week),
-    month: comparison(baselines.month),
+    week: comparison(
+      scenario === "stress"
+        ? baselines.week
+        : singleProject
+          ? { active: 5, regressed: 1, attention: 6 }
+          : { active: 9, regressed: 2, attention: 10 }
+    ),
+    month: comparison(
+      scenario === "stress" ? baselines.month : { active: 12, regressed: 3, attention: 13 }
+    ),
     month_allowed: true
   };
 }

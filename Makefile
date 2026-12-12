@@ -94,7 +94,7 @@ help:
 	@echo "  make api-check       Run API runtime bootstrap tests"
 	@echo "  make backend-restart Recreate API + worker so they reload current env"
 	@echo "  make dev             Start everything (infra + API + worker + web) and open http://localhost:5291"
-	@echo "  make dev-mock        Show synthetic UI data at http://localhost:5291/dashboard"
+	@echo "  make dev-mock        Show the Storefront demo at http://localhost:5291/dashboard"
 	@echo "  make dev-mock-off    Restore the web frontend to the real local API"
 	@echo "  make dev-review      Start the full local stack with app and public referral previews"
 	@echo "  make dev-tier        Inspect local tiers; TIER=free|solo|team|business switches the base tier"

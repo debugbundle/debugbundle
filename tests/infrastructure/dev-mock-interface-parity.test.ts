@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { checkoutId } from "../../scripts/dev-mock/storefront.js";
 import { createDevMockApi } from "../../scripts/dev-mock/api.js";
 import {
   AnalyticsFilterOptionsResponseSchema,
@@ -97,8 +98,10 @@ describe("opt-in parity preview fixtures", () => {
   });
   it("provides bounded incident evidence and keeps issuance disabled", () => {
     const api = createDevMockApi();
-    IncidentContextSchema.parse(api.handle("GET", "/v1/incidents/inc_long/context").body);
-    LogsResponseSchema.parse(api.handle("GET", "/v1/logs?incident_id=inc_long&limit=20").body);
+    IncidentContextSchema.parse(api.handle("GET", "/v1/incidents/" + checkoutId + "/context").body);
+    LogsResponseSchema.parse(
+      api.handle("GET", "/v1/logs?incident_id=" + checkoutId + "&limit=20").body
+    );
     const body = api.handle("GET", "/v1/projects/00000000-0000-4000-8000-000000000001/agent-tokens")
       .body as {
       tokens: unknown[];

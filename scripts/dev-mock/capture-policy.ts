@@ -17,7 +17,7 @@ export function createMockCapturePolicy(projects: MockRecord[], isSignedIn: () =
   const evidence = {
     route: "/checkout/preview",
     method: "GET",
-    service: "saycheese-frontend",
+    service: "storefront-web",
     environment: "production",
     prior_success_at: hoursAgo(8),
     deployed_at: hoursAgo(4),

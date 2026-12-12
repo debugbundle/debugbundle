@@ -1,8 +1,15 @@
+import { incidentBundle, incidentLogs } from "./incident-bundles.js";
+import { checkoutId } from "./storefront.js";
 import { mockIncidentTrends } from "./incident-trends.js";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 
-import { createDemoIncidentClock, createDevMockFixtures, type MockRecord } from "./fixtures.js";
+import {
+  createDemoIncidentClock,
+  createDevMockFixtures,
+  type MockRecord,
+  type PreviewScenario
+} from "./fixtures.js";
 import {
   buildIncidentContextRecord,
   type IncidentContextIncidentRecord
@@ -22,11 +29,7 @@ import { createReferralOfferMocks } from "./referral-offers.js";
 import { createAdminAnalyticsMocks } from "./admin-analytics.js";
 import { createMockMaintenance } from "./availability-maintenance.js";
 import { createMockCapturePolicy } from "./capture-policy.js";
-import {
-  buildMockBrowserResourceBundle,
-  buildMockCaptureRuleSuggestions,
-  isMockBrowserResourceIncident
-} from "./resource-preview.js";
+import { buildMockCaptureRuleSuggestions } from "./resource-preview.js";
 
 export interface MockResponse {
   status: number;
@@ -44,8 +47,8 @@ const reply = (body: unknown, status = 200): MockResponse => ({ status, body });
 const missing = (): MockResponse => reply({ error: "mock_record_not_found" }, 404);
 
 /** This is a UI simulator, never a proxy or an alternative production API. */
-export function createDevMockApi() {
-  const data = createDevMockFixtures();
+export function createDevMockApi(scenario: PreviewScenario = "storefront") {
+  const data = createDevMockFixtures(scenario);
   const refreshIncidentClock = createDemoIncidentClock(data.incidents);
   const management = createManagementMocks(data);
   const referralOffers = createReferralOfferMocks(management.isSignedIn);
@@ -182,7 +185,8 @@ export function createDevMockApi() {
     const projectId = projectMatch?.[1] ?? query.get("project_id");
     const route = path.replace(/^\/v1\/projects\/[^/]+/, "/v1");
     const read = method === "GET";
-    if (path === "/v1/projects" || route.startsWith("/v1/incidents")) refreshIncidentClock();
+    if (path === "/v1/projects" || path === "/v1/logs" || route.startsWith("/v1/incidents"))
+      refreshIncidentClock();
     const offer = referralOffers.handle(method, path, query, payload);
     if (offer) return offer;
     const admin = adminAnalytics.handle(method, path);
@@ -216,7 +220,8 @@ export function createDevMockApi() {
                 !query.has("project_id") || incident["project_id"] === query.get("project_id")
             ),
             query.get("timezone") ?? "UTC",
-            new Date()
+            new Date(),
+            scenario
           )
         );
       } catch {
@@ -235,6 +240,7 @@ export function createDevMockApi() {
             ...project,
             metrics: {
               ...base.projects.metrics,
+              ...objectSchema.parse(project["metrics"]),
               open_incidents: open,
               regressed_incidents: regressed,
               attention_incidents_today: incidents.filter((row) =>
@@ -244,7 +250,11 @@ export function createDevMockApi() {
                     at.slice(0, 10) === new Date().toISOString().slice(0, 10)
                 )
               ).length,
-              opened_incidents_today: incidents.length,
+              opened_incidents_today: incidents.filter(
+                (row) =>
+                  String(row["first_seen_at"]).slice(0, 10) ===
+                  new Date().toISOString().slice(0, 10)
+              ).length,
               opened_incidents_month: incidents.length,
               retained_bundles: incidents.length
             }
@@ -321,11 +331,7 @@ export function createDevMockApi() {
           row["incident_id"] === suggestMatch[1] && (!projectId || row["project_id"] === projectId)
       );
       if (!incident) return missing();
-      const bundle = isMockBrowserResourceIncident(String(incident["incident_id"]))
-        ? buildMockBrowserResourceBundle(incident)
-        : (structuredClone(syntheticBundle) as unknown as ReturnType<
-            typeof buildMockBrowserResourceBundle
-          >);
+      const bundle = incidentBundle(incident);
       return reply(buildMockCaptureRuleSuggestions(incident, bundle, data.captureRules));
     }
     const createFromSuggestionMatch = /^\/v1\/incidents\/([^/]+)\/capture-rules$/.exec(route);
@@ -338,11 +344,7 @@ export function createDevMockApi() {
       if (!incident) return missing();
       const parsed = objectSchema.safeParse(payload);
       if (!parsed.success) return reply({ error: "invalid_mock_payload" }, 400);
-      const bundle = isMockBrowserResourceIncident(String(incident["incident_id"]))
-        ? buildMockBrowserResourceBundle(incident)
-        : (structuredClone(syntheticBundle) as unknown as ReturnType<
-            typeof buildMockBrowserResourceBundle
-          >);
+      const bundle = incidentBundle(incident);
       const { suggestions } = buildMockCaptureRuleSuggestions(incident, bundle, data.captureRules);
       const selectedId =
         typeof parsed.data["suggestion_id"] === "string" ? parsed.data["suggestion_id"] : "";
@@ -386,22 +388,23 @@ export function createDevMockApi() {
           row["incident_id"] === contextMatch[1] && (!projectId || row["project_id"] === projectId)
       );
       if (!incident) return missing();
-      const bundleState = isMockBrowserResourceIncident(String(incident["incident_id"]))
-        ? { status: "ready" as const, bundle: buildMockBrowserResourceBundle(incident) }
-        : { status: "pending" as const };
+      const body = incidentBundle(incident);
       return reply(
         buildIncidentContextRecord({
           incident: incident as IncidentContextIncidentRecord,
-          bundle: bundleState,
-          reproduction: { status: "pending" },
-          logs: { logs: [], next_cursor: null }
+          bundle: { status: "ready", body },
+          reproduction: { status: "ready", body: body.reproduction }
         })
       );
     }
     if (read && path === "/v1/logs") {
-      if (!data.incidents.some((row) => row["incident_id"] === query.get("incident_id")))
-        return missing();
-      return reply({ logs: [], next_cursor: null });
+      const row = data.incidents.find(
+        (item) =>
+          item["incident_id"] === query.get("incident_id") &&
+          (!projectId || item["project_id"] === projectId)
+      );
+      if (!row) return missing();
+      return reply(incidentLogs(row, query.get("level")));
     }
     const detail = /^\/v1\/(incidents|improvements)\/([^/]+)(?:\/(bundle|reproduction))?$/.exec(
       route
@@ -411,13 +414,14 @@ export function createDevMockApi() {
       const rows: MockRecord[] = key === "incident" ? data.incidents : data.improvements;
       const row = rows.find((item) => item[`${key}_id`] === detail[2]);
       if (!row || (projectId && row["project_id"] !== projectId)) return missing();
+      if (key === "incident" && detail[3]) {
+        const bundle = incidentBundle(row);
+        return reply(detail[3] === "reproduction" ? bundle.reproduction : bundle);
+      }
       if (detail[3] === "reproduction") return reply(syntheticBundle.reproduction);
       if (detail[3] === "bundle") {
-        if (key === "incident" && isMockBrowserResourceIncident(String(row["incident_id"]))) {
-          return reply(buildMockBrowserResourceBundle(row));
-        }
         const bundle = structuredClone(syntheticBundle);
-        bundle.bundle_type = key === "improvement" ? "improvement" : "failure";
+        bundle.bundle_type = "improvement";
         bundle.bundle_id = `demo_bundle_${detail[2]}`;
         bundle.captured_at = String(row["last_seen_at"] ?? row["last_detected_at"]);
         bundle.project.id = String(row["project_id"]);
@@ -596,6 +600,28 @@ export function createDevMockApi() {
       service: null,
       environment: "production"
     };
+    if (read && route === "/v1/analytics/incidents/" + checkoutId + "/impact") {
+      if (scenario !== "storefront" || window.project_id !== base.projects.project_id)
+        return missing();
+      return reply({
+        incident_id: checkoutId,
+        window,
+        affected_sessions: 12,
+        affected_routes: [{ route_key: "/checkout", affected_sessions: 12 }],
+        affected_funnels: [{ funnel_key: "checkout", affected_sessions: 12 }],
+        top_device_types: [
+          { value: "mobile", affected_sessions: 8 },
+          { value: "desktop", affected_sessions: 4 }
+        ],
+        top_browsers: [
+          { value: "Safari", affected_sessions: 7 },
+          { value: "Chrome", affected_sessions: 5 }
+        ],
+        journey_patterns: [],
+        conversion_delta: { availability: "available", value: -2.4, unit: "percentage_points" },
+        analytics_bundle: { status: "not_requested", generation_id: null, failure_reason: null }
+      });
+    }
     if (read && route.endsWith("/impact"))
       return reply({
         incident_id: path.split("/").at(-2),
@@ -651,9 +677,9 @@ export function createDevMockApi() {
     if (read && route === "/v1/analytics/routes")
       return reply({
         window,
-        routes: ["/", "/events", "/checkout"].map((route_key, i) => ({
+        routes: ["/", "/products", "/checkout"].map((route_key, i) => ({
           route_key,
-          pageviews: 600 - i * 180,
+          pageviews: [620, 480, 320][i],
           unique_sessions: 300 - i * 80,
           entrances: 100,
           exits: 80,

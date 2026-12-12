@@ -718,7 +718,10 @@ disconnect is additive CLI/MCP organization-owner cleanup; install remains a bro
 handoff. Ordinary MCP has 134 tools; hosted 23-tool and restricted five-tool profiles
 retain their authority. No database schema or runtime configuration changes.
 Local UI review: `make dev-mock` recreates only the web container and serves synthetic
-dashboard data at `http://localhost:5291/dashboard`. Opt-in Vite middleware owns
+dashboard data at `http://localhost:5291/dashboard`. The default Storefront preview
+includes a local demo avatar and a stable checkout incident with matching evidence.
+`DEBUGBUNDLE_DEV_MOCK_SCENARIO=stress` selects the larger UI test dataset.
+Opt-in Vite middleware owns
 in-memory simulation; the real API, worker and database remain independent.
 The preview populates the primary dashboard/project pages, including token/member,
 webhook/probe, billing/capacity and analytics flow/funnel/journey/artifact views.

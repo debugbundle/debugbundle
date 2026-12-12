@@ -1,3 +1,4 @@
+import { resourceId } from "./storefront.js";
 import { buildBundle } from "../../packages/bundle-engine/src/index.js";
 import {
   buildCaptureRuleSuggestions,
@@ -17,7 +18,7 @@ function asString(value: unknown, fallback: string): string {
 }
 
 export function isMockBrowserResourceIncident(incidentId: string): boolean {
-  return incidentId === "inc_normal";
+  return incidentId === "inc_normal" || incidentId === resourceId;
 }
 
 export function buildMockBrowserResourceBundle(row: MockRecord): BundleV1 {
