@@ -99,7 +99,7 @@ export interface TrialLifecycleBillingStore {
   }): Promise<TrialLifecycleNotificationCandidate[]>;
   claimTrialEndingSoonNotificationCandidates(input: {
     now: string;
-    reminder_days: 1 | 7;
+    reminder_days: 1 | 3 | 7;
     limit: number;
   }): Promise<TrialLifecycleNotificationCandidate[]>;
   claimExpiredTrialCandidates(input: {
@@ -127,6 +127,11 @@ export interface BillingStore {
     started_at: string;
     ends_at: string;
   }): Promise<BillingSummaryRecord | "billing_not_found" | "trial_unavailable">;
+  switchTrialPlanForOrganization?(input: {
+    organization_id: string;
+    target_plan: BillingTrialPlan;
+    now: string;
+  }): Promise<BillingSummaryRecord | "billing_not_found" | "trial_not_active">;
   expireTrialForOrganization(input: {
     organization_id: string;
     now: string;
@@ -524,7 +529,13 @@ export function createPostgresBillingStore(
     async claimTrialEndingSoonNotificationCandidates(
       input
     ): Promise<TrialLifecycleNotificationCandidate[]> {
-      const lowerBound = input.reminder_days === 7 ? "1 day" : "0 days";
+      const lowerBound = input.reminder_days === 1 ? "0 days" : "1 day";
+      const eventType =
+        input.reminder_days === 1
+          ? "trial_ending_soon_1d_email"
+          : input.reminder_days === 3
+            ? "trial_ending_soon_3d_email"
+            : "trial_ending_soon_7d_email";
 
       return claimTrialLifecycleCandidates({
         sql: `
@@ -545,8 +556,7 @@ export function createPostgresBillingStore(
           LIMIT $4
         `,
         params: [input.now, input.reminder_days, lowerBound, input.limit],
-        event_type:
-          input.reminder_days === 7 ? "trial_ending_soon_7d_email" : "trial_ending_soon_1d_email",
+        event_type: eventType,
         dedupe_key: (candidate) => `${candidate.trial_ends_at}:${input.reminder_days}`
       });
     },
@@ -665,6 +675,108 @@ export function createPostgresBillingStore(
         (await getBillingSummaryForOrganization({
           organization_id: input.organization_id,
           now: input.started_at
+        })) ?? "billing_not_found"
+      );
+    },
+
+    async switchTrialPlanForOrganization(
+      input
+    ): Promise<BillingSummaryRecord | "billing_not_found" | "trial_not_active"> {
+      const outcome = await runInTransaction(db, async (tx) => {
+        const current = (
+          await tx.query<{
+            id: string;
+            plan: string;
+            billing_state: string | null;
+            stripe_subscription_id: string | null;
+            trial_plan: string | null;
+            trial_started_at: string | null;
+            trial_ends_at: string | null;
+          }>(
+            `
+              SELECT
+                id::text AS id,
+                COALESCE(plan, 'free') AS plan,
+                (to_jsonb(organizations) ->> 'billing_state') AS billing_state,
+                (to_jsonb(organizations) ->> 'stripe_subscription_id') AS stripe_subscription_id,
+                (to_jsonb(organizations) ->> 'trial_plan') AS trial_plan,
+                (to_jsonb(organizations) ->> 'trial_started_at') AS trial_started_at,
+                (to_jsonb(organizations) ->> 'trial_ends_at') AS trial_ends_at
+              FROM organizations
+              WHERE id = $1
+              FOR UPDATE
+            `,
+            [input.organization_id]
+          )
+        ).rows[0];
+
+        if (current === undefined) {
+          return "billing_not_found" as const;
+        }
+
+        const activeTrialPlan = normalizeTrialPlan(current.trial_plan);
+        const isActiveTrial =
+          current.billing_state === "trialing" &&
+          (current.stripe_subscription_id === null || current.stripe_subscription_id === "") &&
+          activeTrialPlan !== null &&
+          current.trial_started_at !== null &&
+          current.trial_ends_at !== null &&
+          new Date(current.trial_started_at).getTime() <= new Date(input.now).getTime() &&
+          new Date(current.trial_ends_at).getTime() > new Date(input.now).getTime();
+
+        if (!isActiveTrial) {
+          return "trial_not_active" as const;
+        }
+
+        const previousPlan = normalizePlanForDowngradeAudit(current.plan);
+        if (previousPlan === input.target_plan && activeTrialPlan === input.target_plan) {
+          return "switched" as const;
+        }
+
+        // Preserve the original immutable 14-day trial window and usage anchor.
+        await tx.query(
+          `
+            UPDATE organizations
+            SET
+              plan = $2,
+              trial_plan = $2
+            WHERE id = $1
+          `,
+          [input.organization_id, input.target_plan]
+        );
+
+        if (isPlanDowngrade(previousPlan, input.target_plan)) {
+          const cleanupSummary = await createOrganizationPlanCleanupService(
+            tx
+          ).cleanupOrganizationForPlan({
+            organization_id: input.organization_id,
+            plan: input.target_plan,
+            previous_plan: previousPlan,
+            now: input.now
+          });
+
+          await recordPlanDowngradeCleanupAudit({
+            db: tx,
+            organization_id: input.organization_id,
+            previous_plan: previousPlan,
+            target_plan: input.target_plan,
+            trigger_source: "trial_plan_switch",
+            cleanup_summary: cleanupSummary,
+            occurred_at: input.now
+          });
+        }
+
+        return "switched" as const;
+      });
+
+      if (outcome !== "switched") {
+        return outcome;
+      }
+
+      return (
+        (await getBillingSummaryForOrganization({
+          organization_id: input.organization_id,
+          now: input.now
         })) ?? "billing_not_found"
       );
     },

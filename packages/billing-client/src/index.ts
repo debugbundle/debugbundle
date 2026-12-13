@@ -187,6 +187,10 @@ export function createBillingApi(client: HttpClient): {
     bearerToken: string;
     targetPlan: z.infer<typeof BillingTrialPlanSchema>;
   }): Promise<z.infer<typeof BillingSummarySchema>>;
+  switchTrialPlan(input: {
+    bearerToken: string;
+    targetPlan: z.infer<typeof BillingTrialPlanSchema>;
+  }): Promise<z.infer<typeof BillingSummarySchema>>;
   increaseCapacity(input: {
     bearerToken: string;
     targetAdditionalCapacityUnits: number;
@@ -217,6 +221,19 @@ export function createBillingApi(client: HttpClient): {
         client.request({
           method: "POST",
           path: "/v1/billing/trial/start",
+          bearerToken: input.bearerToken,
+          body: {
+            target_plan: input.targetPlan
+          }
+        })
+      );
+    },
+
+    async switchTrialPlan(input) {
+      return expectBilling(
+        client.request({
+          method: "POST",
+          path: "/v1/billing/trial/plan",
           bearerToken: input.bearerToken,
           body: {
             target_plan: input.targetPlan

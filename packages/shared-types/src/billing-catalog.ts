@@ -19,16 +19,16 @@ export function classifyBillingOfferChange(
 /** Explicit USD minor units keep annual totals and monthly equivalents exact. */
 const AMOUNTS: Record<PaidTierName, Record<BillingInterval, Record<BillingPriceKind, number>>> = {
   solo: {
-    month: { plan: 500, extra_capacity: 100 },
-    year: { plan: 4800, extra_capacity: 1000 }
+    month: { plan: 1900, extra_capacity: 500 },
+    year: { plan: 19200, extra_capacity: 4800 }
   },
   team: {
-    month: { plan: 1900, extra_capacity: 300 },
-    year: { plan: 19200, extra_capacity: 3000 }
+    month: { plan: 4900, extra_capacity: 500 },
+    year: { plan: 46800, extra_capacity: 4800 }
   },
   business: {
-    month: { plan: 5900, extra_capacity: 300 },
-    year: { plan: 58800, extra_capacity: 3000 }
+    month: { plan: 14900, extra_capacity: 500 },
+    year: { plan: 148800, extra_capacity: 4800 }
   }
 };
 

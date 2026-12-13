@@ -30,10 +30,9 @@ import {
   previewBillingOfferUpgrade,
   startBillingOfferCheckout
 } from "../../lib/billing-offer-api.js";
-import {
-  getBillingFirstPurchaseEligibility,
-  formatPlanName
-} from "../../pages/billing-page-helpers.js";
+import { ApiRequestError } from "../../lib/api-client.js";
+import { formatPlanName } from "../../pages/billing-page-helpers.js";
+import { resolveTurnstileSiteKey, TurnstileWidget } from "./turnstile-widget.js";
 import { Button } from "../ui/button.js";
 import {
   Dialog,
@@ -59,6 +58,8 @@ interface Props {
   billing: BillingSummaryRecord;
   offerClaim?: OfferClaim | null;
   earlyPurchaseAllowed?: boolean;
+  emailVerified?: boolean;
+  turnstileSiteKey?: string | null;
   offerReady?: boolean;
   discoverIntroOffers?: boolean;
   legacyDiscountEligible?: boolean;
@@ -94,6 +95,10 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
   const [attemptConfirmed, setAttemptConfirmed] = useState(false);
   const attemptSource = useRef<string | null>(null);
   const [phase, setPhase] = useState<"preview" | "confirm" | "checkout" | "cancel" | null>(null);
+  const turnstileSiteKey =
+    props.turnstileSiteKey === undefined ? resolveTurnstileSiteKey() : props.turnstileSiteKey;
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const mounted = useRef(true),
     reads = useRef(0),
     dialogVersion = useRef(0),
@@ -179,9 +184,13 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
       setPaymentUrl(null);
       setError(null);
       setAttemptConfirmed(false);
+      if (turnstileSiteKey !== null) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((value) => value + 1);
+      }
       setOpen(true);
     },
-    [billing.plan, currentInterval, attemptConfirmed]
+    [billing.plan, currentInterval, attemptConfirmed, turnstileSiteKey]
   );
   const handledRequest = useRef<number | null>(null);
   useEffect(() => {
@@ -203,13 +212,23 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
   useEffect(() => {
     if (!attemptConfirmed) setNoIntroOffer(false);
   }, [selection.target_plan, selection.interval, attemptConfirmed]);
+  const emailVerified = props.emailVerified !== false;
   const purchaseAllowed =
     !paid &&
+    emailVerified &&
     props.offerReady !== false &&
-    (attemptConfirmed ||
-      getBillingFirstPurchaseEligibility(billing).allowed ||
-      props.earlyPurchaseAllowed === true) &&
     canCheckoutToBillingPlan(billing, selection.target_plan);
+  const checkoutNeedsTurnstile =
+    turnstileSiteKey !== null &&
+    !paymentUrl &&
+    !pending &&
+    ((!paid && purchaseAllowed && (!usesIntroOffer || introQuote !== null)) ||
+      (paid && quote?.action === "upgrade"));
+  useEffect(() => {
+    if (!checkoutNeedsTurnstile) {
+      setTurnstileToken(null);
+    }
+  }, [checkoutNeedsTurnstile]);
   useEffect(() => {
     if (!attemptConfirmed) setIntroQuote(null);
   }, [props.offerClaim?.claim_id, props.offerClaim?.version.version_id, attemptConfirmed]);
@@ -285,6 +304,11 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
   }
   async function checkout(): Promise<void> {
     if (inFlight.current || !purchaseAllowed) return;
+    const submittingStripeCheckout = !usesIntroOffer || introQuote !== null;
+    if (submittingStripeCheckout && turnstileSiteKey !== null && turnstileToken === null) {
+      setError("Complete the security verification check before continuing to checkout.");
+      return;
+    }
     inFlight.current = true;
     const version = dialogVersion.current;
     setPhase("checkout");
@@ -324,29 +348,58 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
         usesIntroOffer && introQuote
           ? (
               await offerApi.execute("checkout", {
-                confirmation_token: introQuote.confirmation_token
+                confirmation_token: introQuote.confirmation_token,
+                ...(turnstileToken === null ? {} : { turnstile_token: turnstileToken })
               })
             ).url
-          : await startBillingOfferCheckout(selection);
+          : turnstileToken === null
+            ? await startBillingOfferCheckout(selection)
+            : await startBillingOfferCheckout(selection, undefined, turnstileToken);
       if (alive(version)) props.onNavigate(url);
     } catch (reason) {
+      if (alive(version) && turnstileSiteKey !== null && submittingStripeCheckout) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((value) => value + 1);
+      }
+      const errorCode =
+        reason instanceof OfferApiError || reason instanceof ApiRequestError ? reason.code : null;
+      const errorStatus =
+        reason instanceof OfferApiError || reason instanceof ApiRequestError ? reason.status : null;
       if (
         alive(version) &&
-        reason instanceof OfferApiError &&
-        reason.code === "offer_confirmation_required"
+        (errorCode === "offer_confirmation_required" ||
+          errorCode === "rate_limited" ||
+          errorStatus === 429 ||
+          errorCode === "email_verification_required" ||
+          errorCode === "turnstile_token_required" ||
+          errorCode === "turnstile_verification_failed")
       ) {
-        // The server rejects this before admitting a new attempt. Uncertain
-        // transport/provider failures retain their immutable confirmation.
+        // The server rejected this request before admitting a new Stripe attempt.
         setAttemptConfirmed(false);
-        setIntroQuote(null);
-        refreshParent();
+        if (errorCode === "offer_confirmation_required") {
+          setIntroQuote(null);
+          refreshParent();
+        }
       }
-      if (alive(version))
-        setError(
-          usesIntroOffer
-            ? offerErrorMessage(reason)
-            : "Checkout could not be confirmed. Retry the same selected offer to reconcile the original request."
-        );
+      if (alive(version)) {
+        if (errorStatus === 429 || errorCode === "rate_limited") {
+          setError(
+            "Too many checkout attempts. Please wait before starting another checkout session."
+          );
+        } else if (errorCode === "email_verification_required") {
+          setError("Verify your email address before starting a paid subscription.");
+        } else if (errorCode === "turnstile_token_required") {
+          setError("Complete the security verification check before continuing to checkout.");
+        } else if (errorCode === "turnstile_verification_failed") {
+          setError("Security verification failed or expired. Complete the check and try again.");
+        } else {
+          setError(
+            usesIntroOffer
+              ? offerErrorMessage(reason)
+              : "Checkout could not be confirmed. Retry the same selected offer to reconcile the original request."
+          );
+        }
+      }
     } finally {
       inFlight.current = false;
       if (alive(version)) setPhase(null);
@@ -367,11 +420,23 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
       attemptSource.current = billingSource;
       setAttemptConfirmed(true);
       if (quote.action === "upgrade") {
+        if (turnstileSiteKey !== null && turnstileToken === null) {
+          setError("Complete the security verification check before confirming this upgrade.");
+          setAttemptConfirmed(false);
+          return;
+        }
         props.onBeforeCheckout?.(quote.target_plan);
-        const url = await startBillingOfferCheckout(
-          { target_plan: quote.target_plan, interval: quote.interval },
-          quote.confirmation_token
-        );
+        const url =
+          turnstileToken === null
+            ? await startBillingOfferCheckout(
+                { target_plan: quote.target_plan, interval: quote.interval },
+                quote.confirmation_token
+              )
+            : await startBillingOfferCheckout(
+                { target_plan: quote.target_plan, interval: quote.interval },
+                quote.confirmation_token,
+                turnstileToken
+              );
         if (!alive(version)) return;
         if (new URL(url).hostname === "invoice.stripe.com") {
           setQuote(null);
@@ -391,8 +456,28 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
         refreshParent();
       }
     } catch (reason) {
+      if (alive(version) && turnstileSiteKey !== null && quote.action === "upgrade") {
+        setTurnstileToken(null);
+        setTurnstileResetKey((value) => value + 1);
+      }
+      const errorCode = reason instanceof ApiRequestError ? reason.code : null;
+      const errorStatus = reason instanceof ApiRequestError ? reason.status : null;
       if (alive(version)) {
-        if (
+        if (errorStatus === 429 || errorCode === "rate_limited") {
+          setAttemptConfirmed(false);
+          setError(
+            "Too many checkout attempts. Please wait before starting another checkout session."
+          );
+        } else if (errorCode === "email_verification_required") {
+          setAttemptConfirmed(false);
+          setError("Verify your email address before starting a paid subscription.");
+        } else if (errorCode === "turnstile_token_required") {
+          setAttemptConfirmed(false);
+          setError("Complete the security verification check before confirming this upgrade.");
+        } else if (errorCode === "turnstile_verification_failed") {
+          setAttemptConfirmed(false);
+          setError("Security verification failed or expired. Complete the check and try again.");
+        } else if (
           reason instanceof Error &&
           ["upgrade_confirmation_required", "plan_change_confirmation_required"].includes(
             reason.message
@@ -605,11 +690,8 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
                   {paid && action === null && !blocked ? (
                     <p>Choose a different plan or billing interval to review a change.</p>
                   ) : null}
-                  {!paid && !purchaseAllowed ? (
-                    <p>
-                      Paid purchases open after seven full trial days. Eligible plan options are
-                      shown above.
-                    </p>
+                  {!paid && !emailVerified ? (
+                    <p>Verify your email address before starting a paid subscription.</p>
                   ) : null}
                 </div>
               ) : null}
@@ -631,6 +713,19 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
           )}
           {statusFailure}
           {loadingStatus && paid ? <p role="status">Checking subscription terms…</p> : null}
+          {checkoutNeedsTurnstile ? (
+            <TurnstileWidget
+              siteKey={turnstileSiteKey}
+              action="billing_checkout"
+              resetKey={turnstileResetKey}
+              onToken={(token) => {
+                setTurnstileToken(token);
+                if (token !== null) {
+                  setError(null);
+                }
+              }}
+            />
+          ) : null}
           {error ? <p role="alert">{error}</p> : null}
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={close}>
@@ -640,7 +735,10 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
               <PendingButton
                 pending={phase === "confirm"}
                 pendingLabel="Checking confirmed change…"
-                disabled={blocked}
+                disabled={
+                  blocked ||
+                  (quote.action === "upgrade" && checkoutNeedsTurnstile && turnstileToken === null)
+                }
                 onClick={() => void confirm()}
               >
                 {quote.action === "upgrade" ? "Confirm upgrade" : "Schedule change"}
@@ -660,7 +758,11 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
                 pendingLabel={
                   usesIntroOffer && !introQuote ? "Checking available offers…" : "Opening checkout…"
                 }
-                disabled={busy || !purchaseAllowed}
+                disabled={
+                  busy ||
+                  !purchaseAllowed ||
+                  (checkoutNeedsTurnstile && turnstileToken === null)
+                }
                 onClick={() => void checkout()}
               >
                 {usesIntroOffer && !introQuote

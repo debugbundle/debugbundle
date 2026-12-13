@@ -192,7 +192,7 @@ describePublicSiteRepo("private website repository", () => {
     expect(pricing).toContain("https://app.debugbundle.com/signup?trial=team");
     expect(pricing).toContain("Start Solo trial");
     expect(pricing).toContain("Start Team trial");
-    expect(pricing).toContain("30-day trial, no credit card required");
+    expect(pricing).toContain("14-day trial, no credit card required");
     expect(pricing).toContain("capacity after paid conversion");
   });
 

@@ -91,34 +91,34 @@ export const SYSTEM_EMAIL_REVIEW_ENTRIES: readonly SystemEmailReviewEntry[] = [
     title: "No-card trial started",
     category: "billing",
     recipient: "Organization owner billing contact",
-    trigger: "An eligible account starts a 30-day no-card trial",
+    trigger: "An eligible account starts a 14-day no-card trial",
     requiredInV1: true,
     implementationStatus: "implemented",
     get preview() {
       return renderTrialStartedEmail({
         organizationName: "Acme Production",
         trialPlan: "team",
-        trialEndsAt: "2026-06-30",
+        trialEndsAt: "2026-06-14",
         billingUrl: SAMPLE_PORTAL_URL,
         brandMarkUrl: SAMPLE_EMAIL_BRAND_MARK_URL
       });
     }
   },
   {
-    id: "trial-ending-soon-7-day",
-    title: "No-card trial ending soon (7-day reminder)",
+    id: "trial-ending-soon-3-day",
+    title: "No-card trial ending soon (3-day reminder)",
     category: "billing",
     recipient: "Organization owner billing contact",
     trigger:
-      "Worker-owned lifecycle scheduling reaches the 7-day reminder window before trial expiry",
+      "Worker-owned lifecycle scheduling reaches the 3-day reminder window before trial expiry",
     requiredInV1: true,
     implementationStatus: "implemented",
     get preview() {
       return renderTrialEndingSoonEmail({
         organizationName: "Acme Production",
         trialPlan: "team",
-        trialEndsAt: "2026-06-30",
-        daysRemaining: 7,
+        trialEndsAt: "2026-06-14",
+        daysRemaining: 3,
         billingUrl: SAMPLE_PORTAL_URL,
         brandMarkUrl: SAMPLE_EMAIL_BRAND_MARK_URL
       });

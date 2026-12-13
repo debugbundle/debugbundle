@@ -13,6 +13,7 @@ import {
 } from "../../../../packages/auth/src/index.js";
 import { importUserAvatarFromUrl } from "../../../../packages/storage/src/index.js";
 import type { ApiDependencies } from "../api-types.js";
+import { enforceTurnstileVerification } from "../api-helpers.js";
 import { captureSignupReferral } from "../referral-signup.js";
 import { hashAuditIdentifier, recordAuditLog } from "../audit-logging.js";
 import { SMALL_REQUEST_BODY_LIMIT_BYTES } from "../http-limits.js";
@@ -272,6 +273,30 @@ export function registerBrowserAuthRoutes(
         return reply.status(400).send({
           error: "invalid_payload"
         });
+      }
+
+      if (
+        !(await enforceTurnstileVerification(request, reply, dependencies, {
+          token: parsedBody.data.turnstile_token,
+          onRejected: async (reason) => {
+            await recordAuditLog(dependencies.auditLogging, {
+              organization_id: null,
+              actor_user_id: null,
+              actor_type: "anonymous",
+              action: "auth.email_code.request",
+              target_type: "email_auth",
+              target_id: null,
+              status: "failure",
+              ip_address: request.ip,
+              metadata: {
+                email_hash: hashAuditIdentifier(parsedBody.data.email),
+                reason
+              }
+            });
+          }
+        }))
+      ) {
+        return;
       }
 
       const now = new Date();

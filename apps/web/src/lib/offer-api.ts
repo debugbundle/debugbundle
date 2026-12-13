@@ -70,6 +70,14 @@ const messages: Record<string, string> = {
   offer_confirmation_required:
     "The quote changed or expired. Review the offer again before checkout.",
   offer_expired: "This campaign offer has expired. Choose another eligible code or remove it.",
+  email_verification_required:
+    "Verify your email address before starting a paid subscription.",
+  rate_limited:
+    "Too many checkout attempts. Please wait a bit before starting another checkout session.",
+  turnstile_token_required:
+    "Complete the security verification check before continuing to checkout.",
+  turnstile_verification_failed:
+    "Security verification failed or expired. Complete the check and try again.",
   paid_purchase_locked:
     "Paid purchase is not yet available. Your saved discount will remain available when purchase unlocks."
 };

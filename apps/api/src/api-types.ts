@@ -26,6 +26,7 @@ import type {
   AccountDeletionChallengeService,
   AuthEmailSender,
   GitHubCliAuthService,
+  TurnstileVerifier,
   WebSessionAuthService
 } from "../../../packages/auth/src/index.js";
 import type { EmailMessage } from "../../../packages/email/src/index.js";
@@ -110,6 +111,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
       >
     | undefined;
   auditLogging?: Pick<AuditLogStore, "createAuditLog"> | undefined;
+  turnstileVerifier?: TurnstileVerifier | undefined;
   memberAuth: Pick<MemberAuthService, "resolveMemberByTokenHash">;
   agentTokens?: AgentTokenStore;
   agentReads?: OpenAiHostedReadDependencies;

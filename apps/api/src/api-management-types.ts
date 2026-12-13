@@ -202,6 +202,13 @@ export interface ApiManagementDependencies {
           target_plan: "solo" | "team" | "business";
           now: string;
         }): Promise<BillingSummaryRecord | "billing_not_found" | "trial_unavailable">;
+        switchTrialPlan?(input: {
+          organization_id: string;
+          target_plan: "solo" | "team" | "business";
+          now: string;
+        }): Promise<
+          BillingSummaryRecord | "billing_not_found" | "trial_not_active" | "trial_unavailable"
+        >;
         getPlanChange?: BillingPlanChangeManagement["getPlanChange"];
         getOfferChange?: BillingOfferChangeManagement["getOfferChange"];
         previewOfferChange?: BillingOfferChangeManagement["previewOfferChange"];

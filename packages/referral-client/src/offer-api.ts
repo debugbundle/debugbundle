@@ -164,7 +164,12 @@ export const OFFER_OPERATIONS = {
   checkout: {
     method: "POST",
     path: "/v2/offers/checkout",
-    input: z.object({ confirmation_token: z.string().min(1).max(8192) }).strict(),
+    input: z
+      .object({
+        confirmation_token: z.string().min(1).max(8192),
+        turnstile_token: z.string().min(1).max(2048).optional()
+      })
+      .strict(),
     response: z.object({ url: ReferralHttpUrlSchema }).strict(),
     read: false,
     operator: false

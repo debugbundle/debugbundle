@@ -174,7 +174,7 @@ it("refreshes a removed claim after rejection and requires a new regular-price c
   );
   render(<App initialEntries={["/billing?plan=solo&interval=month"]} />);
   await user.click(await screen.findByRole("button", { name: "Review introductory price" }));
-  await screen.findByText("$4.00");
+  await screen.findByText("$15.20");
   await user.click(screen.getByRole("button", { name: "Continue to Stripe" }));
   await waitFor(() => expect(customerReads).toBe(2));
   await user.click(await screen.findByRole("button", { name: "Review price" }));

@@ -36,9 +36,9 @@ describe("paid catalogue and pooled allowances", () => {
   });
   it("uses the approved explicit monthly and annual catalogue without changing allowance units", () => {
     const amounts = {
-      solo: { plan: [500, 4800], extra_capacity: [100, 1000] },
-      team: { plan: [1900, 19200], extra_capacity: [300, 3000] },
-      business: { plan: [5900, 58800], extra_capacity: [300, 3000] }
+      solo: { plan: [1900, 19200], extra_capacity: [500, 4800] },
+      team: { plan: [4900, 46800], extra_capacity: [500, 4800] },
+      business: { plan: [14900, 148800], extra_capacity: [500, 4800] }
     } as const;
     for (const tier of ["solo", "team", "business"] as const) {
       for (const kind of ["plan", "extra_capacity"] as const) {
@@ -46,8 +46,8 @@ describe("paid catalogue and pooled allowances", () => {
         const annual = getBillingCatalogPrice(tier, "year", kind);
         expect([monthly.amount_minor, annual.amount_minor]).toEqual(amounts[tier][kind]);
         expect(annual).toMatchObject({ tier, interval: "year", currency: "usd", kind });
+        expect(annual.amount_minor % 1200).toBe(0);
         expect(annual.amount_minor).toBeLessThan(monthly.amount_minor * 12);
-        if (kind === "plan") expect(annual.amount_minor % 1200).toBe(0);
       }
     }
   });

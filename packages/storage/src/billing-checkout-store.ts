@@ -3,7 +3,6 @@ import {
   readOfferCheckoutContext,
   reserveOfferCheckout,
   releaseOfferCheckout,
-  offerEarlyPurchaseAllowed,
   consumeOfferEarlyPurchase,
   type BillingCheckoutOffer,
   type OfferCheckoutContext
@@ -16,7 +15,6 @@ import { isCurrentBillingOwner } from "./billing-owner.js";
 import type { PaidTierName } from "../../shared-types/src/index.js";
 import type { Queryable } from "./types.js";
 import { runInTransaction } from "./transaction.js";
-import { getFirstPurchaseEligibility } from "../../shared-types/src/first-purchase-eligibility.js";
 
 export interface BillingCheckoutAttempt {
   id: string;
@@ -91,13 +89,8 @@ export function createPostgresBillingCheckoutStore(db: Queryable): BillingChecko
             stripe_subscription_id: string | null;
             billing_state: string | null;
             suspended_at: string | null;
-            trial_started_at: string | null;
-            previously_paid: boolean;
           }>(
-            `SELECT stripe_customer_id, stripe_subscription_id, billing_state, suspended_at,
-            to_jsonb(organizations)->>'trial_started_at' AS trial_started_at,
-            EXISTS (SELECT 1 FROM processed_billing_events receipt
-              WHERE receipt.organization_id=organizations.id AND receipt.event_type='invoice.paid') AS previously_paid
+            `SELECT stripe_customer_id, stripe_subscription_id, billing_state, suspended_at
           FROM organizations WHERE id = $1 FOR UPDATE`,
             [input.organization_id]
           )
@@ -118,19 +111,6 @@ export function createPostgresBillingCheckoutStore(db: Queryable): BillingChecko
           !(await isCurrentBillingOwner(tx, input.organization_id, input.expected_owner_user_id))
         )
           return "checkout_not_allowed";
-        // Enforce before returning/replaying any request. Never discard an old,
-        // possibly charged attempt when the first-purchase policy blocks it.
-        if (
-          !getFirstPurchaseEligibility(
-            {
-              trial_started_at: org.trial_started_at ?? null,
-              previously_paid: org.previously_paid === true
-            },
-            Date.now()
-          ).allowed &&
-          !(await offerEarlyPurchaseAllowed(tx, input.organization_id))
-        )
-          return "paid_purchase_locked";
         const current = (
           await tx.query<BillingCheckoutAttempt & Record<string, unknown>>(
             "SELECT id, organization_id, target_plan, stripe_session_id, parameters FROM billing_checkout_attempts WHERE organization_id = $1",

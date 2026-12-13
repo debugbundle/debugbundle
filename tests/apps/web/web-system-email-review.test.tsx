@@ -47,7 +47,7 @@ describe("web app — system email review", () => {
     ).toBeInTheDocument();
     expect(screen.getAllByText(/email sign-in code/i).length).toBeGreaterThan(0);
     expect(
-      screen.getAllByText(/no-card trial ending soon \(7-day reminder\)/i).length
+      screen.getAllByText(/no-card trial ending soon \(3-day reminder\)/i).length
     ).toBeGreaterThan(0);
     expect(
       screen.getAllByText(/no-card trial ending soon \(1-day reminder\)/i).length
@@ -56,14 +56,14 @@ describe("web app — system email review", () => {
     expect(screen.getByText(/your debugbundle sign-in code/i)).toBeInTheDocument();
 
     const reminderRow = screen
-      .getAllByText(/no-card trial ending soon \(7-day reminder\)/i)[0]
+      .getAllByText(/no-card trial ending soon \(3-day reminder\)/i)[0]
       ?.closest("tr");
     expect(reminderRow).not.toBeNull();
 
     await selectRowAction(user, reminderRow as HTMLTableRowElement, "View");
 
     await waitFor(() => {
-      expect(screen.getByText(/debugbundle: 7 day\(s\) left in your trial/i)).toBeInTheDocument();
+      expect(screen.getByText(/debugbundle: 3 day\(s\) left in your trial/i)).toBeInTheDocument();
     });
 
     expect(screen.getByRole("tab", { name: /html preview/i })).toBeInTheDocument();

@@ -64,6 +64,24 @@ export function createStripeConfig(
     });
     return true;
   };
+  const addLegacyList = (
+    rawList: string | undefined,
+    mapping: Omit<StripePriceMapping, "amount_minor" | "purchasable">
+  ): boolean => {
+    if (!rawList) return true;
+    const ids = rawList
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    for (const id of ids) {
+      if (priceMap.has(id)) return false;
+      priceMap.set(id, {
+        ...mapping,
+        purchasable: false
+      });
+    }
+    return true;
+  };
   for (const plan of ["solo", "team", "business"] satisfies PaidTierName[]) {
     const prefix = `STRIPE_${plan.toUpperCase()}`;
     if (
@@ -110,6 +128,38 @@ export function createStripeConfig(
       type: "extra_capacity",
       purchasable: false
     });
+  }
+  // Retained historical Stripe Price IDs stay readable for grandfathered subscribers
+  // across webhooks, portal sync, and upgrades, without being offered for new checkouts.
+  for (const plan of ["solo", "team", "business"] satisfies PaidTierName[]) {
+    const legacyPrefix = `STRIPE_LEGACY_${plan.toUpperCase()}`;
+    if (
+      !addLegacyList(env[`${legacyPrefix}_PRICE_IDS`], {
+        plan,
+        type: "plan",
+        interval: "month",
+        currency: "usd"
+      }) ||
+      !addLegacyList(env[`${legacyPrefix}_ANNUAL_PRICE_IDS`], {
+        plan,
+        type: "plan",
+        interval: "year",
+        currency: "usd"
+      }) ||
+      !addLegacyList(env[`${legacyPrefix}_EXTRA_CAPACITY_PRICE_IDS`], {
+        plan,
+        type: "extra_capacity",
+        interval: "month",
+        currency: "usd"
+      }) ||
+      !addLegacyList(env[`${legacyPrefix}_EXTRA_CAPACITY_ANNUAL_PRICE_IDS`], {
+        plan,
+        type: "extra_capacity",
+        interval: "year",
+        currency: "usd"
+      })
+    )
+      return null;
   }
 
   return {

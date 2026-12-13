@@ -22,6 +22,7 @@ function thirdPartyCallbackQuerySchema<Shape extends z.ZodRawShape>(
 }
 
 export const RequestedTrialPlanSchema = z.enum(["solo", "team", "business"]);
+export const TurnstileTokenSchema = z.string().min(1).max(2048);
 
 export const IngestionRequestSchema = z
   .object({
@@ -33,7 +34,8 @@ export const RequestEmailCodeBodySchema = z
   .object({
     email: z.string().email(),
     accepted_terms: z.literal(true),
-    requested_trial_plan: RequestedTrialPlanSchema.optional()
+    requested_trial_plan: RequestedTrialPlanSchema.optional(),
+    turnstile_token: TurnstileTokenSchema.optional()
   })
   .strict();
 
@@ -823,7 +825,8 @@ export const BillingCheckoutBodySchema = z
     confirmation_token: z.string().min(1).max(8192).optional(),
     target_plan: z.enum(["solo", "team", "business"]),
     interval: z.enum(["month", "year"]).optional(),
-    additional_capacity_units: z.number().int().min(0).max(99).optional()
+    additional_capacity_units: z.number().int().min(0).max(99).optional(),
+    turnstile_token: TurnstileTokenSchema.optional()
   })
   .strict()
   .refine(

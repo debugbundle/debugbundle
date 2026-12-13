@@ -81,28 +81,30 @@ DebugBundle requires the following Stripe products:
 
 **Plan subscriptions (one per paid tier):**
 
-| Product       | Description                                                                                      | Billing                              |
-| ------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------ |
-| Solo Plan     | DebugBundle Solo — 3 included capacity units, solo developer tier                                | $5/month recurring, excl. VAT/taxes  |
-| Team Plan     | DebugBundle Team — 15 included capacity units, collaboration tier                                | $19/month recurring, excl. VAT/taxes |
-| Business Plan | DebugBundle Business — 30 included capacity units, organisation administration and Smart Reports | $59/month recurring, excl. VAT/taxes |
+| Product       | Description                                                                                      | Billing                               |
+| ------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| Solo Plan     | DebugBundle Solo — 3 included capacity units, solo developer tier                                | $19/month recurring, excl. VAT/taxes  |
+| Team Plan     | DebugBundle Team — 15 included capacity units, collaboration tier                                | $49/month recurring, excl. VAT/taxes  |
+| Business Plan | DebugBundle Business — 30 included capacity units, organisation administration and Smart Reports | $149/month recurring, excl. VAT/taxes |
 
 **Extra capacity add-ons (one per paid tier):**
 
 | Product                 | Description                                | Billing                                             |
 | ----------------------- | ------------------------------------------ | --------------------------------------------------- |
-| Solo Extra Capacity     | Additional capacity unit for Solo plan     | $1/month recurring, quantity-based, excl. VAT/taxes |
-| Team Extra Capacity     | Additional capacity unit for Team plan     | $3/month recurring, quantity-based, excl. VAT/taxes |
-| Business Extra Capacity | Additional capacity unit for Business plan | $3/month recurring, quantity-based, excl. VAT/taxes |
+| Solo Extra Capacity     | Additional capacity unit for Solo plan     | $5/month recurring, quantity-based, excl. VAT/taxes |
+| Team Extra Capacity     | Additional capacity unit for Team plan     | $5/month recurring, quantity-based, excl. VAT/taxes |
+| Business Extra Capacity | Additional capacity unit for Business plan | $5/month recurring, quantity-based, excl. VAT/taxes |
 
 ### 2.2 Price Configuration
 
 Each product has separate monthly and annual recurring Prices. Annual base prices
-are Solo $48, Team $192 and Business $588; annual extra-unit prices are $10,
-$30 and $30 respectively. Base and capacity items must match tier, currency
+are Solo $192 ($16/month equivalent), Team $468 ($39/month equivalent) and Business $1,488 ($124/month equivalent); annual extra-unit prices are $48 ($4/month equivalent)
+across Solo, Team and Business. Base and capacity items must match tier, currency
 and interval. An annual payment funds twelve monthly allowances, not a single
-annual allowance. Retain the configured existing monthly identifiers for reads
-and existing subscribed items; a retained Team $1.99 item is not silently repriced.
+annual allowance. Historical retired Price IDs can be configured via
+`STRIPE_LEGACY_*_PRICE_IDS` (and `STRIPE_TEAM_EXTRA_CAPACITY_PRICE_ID` alongside
+`STRIPE_TEAM_EXTRA_CAPACITY_CURRENT_PRICE_ID`) so existing grandfathered subscriptions
+remain readable in webhooks and billing summaries without being offered for new checkouts.
 
 All paid prices are denominated in USD and exclude VAT or other applicable taxes. Taxes are calculated and applied at checkout. Stripe Prices must use `tax_behavior: exclusive` so Checkout can apply the correct tax for the customer.
 
@@ -197,7 +199,7 @@ If a no-card trial already expired, the organization still returns to `plan = "f
 
 ### 3.4 No-Card Trial State
 
-DebugBundle supports one 30-day no-card trial per organization account for `solo`, `team` or `business`.
+DebugBundle supports one 14-day no-card trial per organization account across `solo`, `team`, and `business`.
 
 Effective no-card trial entitlement:
 
@@ -214,9 +216,10 @@ Eligibility and lifecycle rules:
 - Every new organization starts from the Free baseline.
 - `trial_used_at IS NULL` means the organization is still eligible.
 - Expiry and conversion never clear `trial_used_at`.
-- Solo trial can convert to paid Solo, Team or Business.
-- Team trial can convert to paid Team or Business.
-- Business trial and conversion use the same seven-day wait and one-time trial history. No trial reset is added. Business admission requires the default-off launch/report readiness gate.
+- During an active 14-day trial, the owner can switch between Solo, Team, and Business via `POST /v1/billing/trial/plan` (plus CLI `billing trial switch` and MCP `switch_trial_plan`) without resetting `trial_started_at`, `trial_ends_at`, or `trial_used_at`. Switching to a lower tier runs downgrade cleanup immediately while preserving saved setup.
+- Any active trial (or verified Free account) can convert immediately to paid Solo, Team, or Business without any waiting period.
+- Trial ending-soon reminders are scheduled at 3 days and 1 day before `trial_ends_at`.
+- Business trial and conversion use the same one-time 14-day trial history. No trial reset is added. Business admission requires the default-off launch/report readiness gate.
 - Active no-card trials cannot buy extra capacity; capacity routes must reject them with `409 trial_conversion_required`.
 - Any downgrade to a lower-capability tier must suspend setup for features that no longer belong to that tier; route-level `upgrade_required` checks are not enough.
 - Team to Solo pauses Team-only collaboration and Slack setup while preserving the saved setup for later reactivation.
@@ -228,7 +231,7 @@ Eligibility and lifecycle rules:
 
 ## 4. Checkout Flow
 
-Before Stripe checkout begins, eligible Free organizations may start a 30-day no-card Solo, Team or Business trial from pricing, billing, API, CLI, or MCP. The temporary first-purchase restriction unlocks Checkout after seven full 24-hour days from the trial start, so conversion remains possible before trial expiry. Direct Free-to-paid cannot bypass this wait. Previously paid organisations retain their resubscription path.
+Before Stripe checkout begins, eligible Free organizations may start a 14-day no-card trial across Solo, Team, or Business from pricing, billing, API, CLI, or MCP, and may switch tiers during the active trial without resetting the deadline. Verified owners on Free or on an active trial may subscribe to any paid tier immediately without a waiting period. Checkout creation is protected by verified-email enforcement, optional Cloudflare Turnstile server-side verification, and strict hourly rate limits (3 requests/hour per user account and 5 requests/hour per IP address).
 
 ### 4.1 Production Checkout State
 
@@ -264,17 +267,17 @@ The checkout route must create a Stripe Checkout Session dynamically using the S
 
 Checkout validation must also enforce trial conversion rules:
 
-- Active Solo trial: allow paid Solo, Team or Business checkout.
-- Active Team trial: allow paid Team or Business checkout.
-- Active no-card trials are not required to expire first, but the first paid purchase must wait seven full days from the immutable trial start.
+- Any active no-card trial (Solo, Team, or Business) may convert immediately to paid Solo, Team, or Business (with Business subject to `BUSINESS_SALES_ENABLED`).
+- Active no-card trials are not required to expire first, and verified accounts may subscribe immediately on Free or Day 0 of a trial.
 
-### First-purchase restriction
+### Anti-card-testing checkout hardening
 
-The organisation-locked Checkout claim checks the shared elapsed-time policy before creating, returning or replaying any Checkout request. Missing, malformed or future trial starts fail closed with `409 paid_purchase_locked`. The server uses its own clock; browser time cannot grant eligibility. A processed, organisation-scoped `invoice.paid` receipt exempts previously paid accounts. Customer IDs, incomplete/terminal subscriptions and trial conversion timestamps alone are insufficient proof. The existing provider-terminal check is still required before resubscription.
+Checkout creation (`POST /v1/billing/checkout` and `POST /v2/offers/checkout`) enforces:
 
-The billing page reuses CalloutCard and Button and shows the exact local unlock date/time only after a valid trial start while the first paid purchase remains locked. The entire paid-unlock notice is absent before trial start and once payment unlocks. Start trial remains available and unavailable first-purchase buttons stay disabled. “Need to subscribe sooner? Contact us” links to `https://debugbundle.com/contact/`. Summary fields provide presentation hints for historical paid accounts; the locked server claim remains authoritative and reports an explicit refusal when history needs review. The page refreshes at the unlock boundary and on visibility/focus. No billing-summary fields, new automation tools, dependencies, styles or automatic support overrides are added.
-
-Paid plan management and provider-confirmed payment/webhook reconciliation continue normally. Blocked attempts stay reserved, including uncertain or completed attempts; the policy never rotates them on age. Existing hosted Stripe URLs remain usable until Stripe expires them and cannot be revoked by this creation gate. Any account hold, refund, subscription cancellation, legacy-session reconciliation or release requires its own authorised operational action. Account age can be waited out and does not establish trust.
+- Verified owner browser session (`email_verification_required` with HTTP `403` when unverified) and CSRF protection.
+- Strict hourly rate limits through the shared Redis sliding-window limiter: at most **3 requests per hour per user account** (`user:<user_id>`) and **5 requests per hour per IP address** (`ip:<request.ip>`), returning `429 rate_limited` with `Retry-After`.
+- Server-side Cloudflare Turnstile verification (`https://challenges.cloudflare.com/turnstile/v0/siteverify`) whenever `TURNSTILE_SECRET_KEY` is configured (in hosted mode), rejecting missing tokens with `400 turnstile_token_required` and invalid/expired/unverifiable tokens with `403 turnstile_verification_failed`. Cloudflare dummy test secret keys are rejected at startup when `NODE_ENV=production`.
+- Email-code signup/sign-in requests (`POST /v1/auth/request-code`) enforce the same server-side Turnstile check when configured.
 
 ### 4.2a Checkout safety
 

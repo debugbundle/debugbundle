@@ -70,6 +70,7 @@ export async function requestEmailCode(payload: {
   email: string;
   accepted_terms: true;
   requested_trial_plan?: "solo" | "team" | "business";
+  turnstile_token?: string;
 }): Promise<void> {
   await readJson(
     await fetch(`${API_BASE}/v1/auth/request-code`, {

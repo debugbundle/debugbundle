@@ -857,11 +857,11 @@ runIntegration("versioned offer programmes and permanent creator codes", () => {
       status: "reserved"
     });
   });
-  it("requires a subject-bound operator grant to admit an early first purchase", async () => {
+  it("admits day-0 trial offer checkout without a 7-day wait while preserving early-purchase grant persistence", async () => {
     const p = await enrolled("EARLY20", { allow_early_purchase_grants: true });
     const saved = await claim(p.code);
     await pool.query(
-      "UPDATE organizations SET trial_plan='team',trial_started_at=now(),trial_ends_at=now()+interval '30 days' WHERE id=$1",
+      "UPDATE organizations SET trial_plan='team',trial_started_at=now(),trial_ends_at=now()+interval '14 days' WHERE id=$1",
       [org]
     );
     const checkout = createPostgresBillingCheckoutStore(db);
@@ -876,7 +876,7 @@ runIntegration("versioned offer programmes and permanent creator codes", () => {
       },
       parameters: () => ({})
     };
-    expect(await checkout.claim(request)).toBe("paid_purchase_locked");
+    expect(await checkout.claim(request)).toBe("offer_coupon_required");
     const benefits = createOfferBenefitStore(db);
     const grant = await benefits.grantEarlyPurchase({
       claim_id: saved.claim_id,
@@ -886,7 +886,7 @@ runIntegration("versioned offer programmes and permanent creator codes", () => {
     });
     expect(await checkout.claim(request)).toBe("offer_coupon_required");
     await benefits.revokeEarlyPurchase(grant.grant_id);
-    expect(await checkout.claim(request)).toBe("paid_purchase_locked");
+    expect(await checkout.claim(request)).toBe("offer_coupon_required");
   });
   it("keeps zero bills pending, retains one draft intent and consumes the first discounted failed invoice", async () => {
     const p = await enrolled();

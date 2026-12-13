@@ -3,6 +3,7 @@ import type {
   AuthEmailSender,
   GitHubCliAuthService,
   GitHubOAuthConfig,
+  TurnstileVerifier,
   WebSessionAuthService
 } from "../../../packages/auth/src/index.js";
 import type { ReportRuntimeConfiguration } from "../../../packages/smart-reports/src/report-runtime-config.js";
@@ -56,6 +57,7 @@ export interface CreateApiDependenciesInput {
   frequencyCounter?: IncidentFrequencyCounter;
   ingestionRateLimiter?: IngestionRateLimiter;
   authRateLimiter?: AuthRateLimiter;
+  turnstileVerifier?: TurnstileVerifier;
   adminAnalyticsAccessEmails?: string[];
   billingAdminEmails?: string[];
   authEmails?: AuthEmailSender;

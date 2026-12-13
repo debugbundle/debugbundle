@@ -108,14 +108,14 @@ describe("local billing catalogue preview", () => {
         );
     }
   });
-  it("preserves trial waits and converts a mature Business trial through a local checkout", () => {
+  it("allows immediate local checkout across trial modes without a 7-day wait", () => {
     for (const mode of ["trial_locked", "trial"]) {
       const api = setup("business", "month", mode);
       const result = api.handle("POST", "/v1/billing/checkout", {
         target_plan: "business",
         interval: "year"
       });
-      expect(result.status).toBe(mode === "trial_locked" ? 409 : 200);
+      expect(result.status).toBe(200);
     }
   });
   it("rejects stale quotes, does not silently replace schedules and permits exact schedule cancellation", () => {

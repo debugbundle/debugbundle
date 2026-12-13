@@ -34,7 +34,7 @@ export async function readStripeOfferCatalogue(
   const configured = [...provider.priceMap].filter(
     ([, m]) => m.type === "plan" || m.type === "extra_capacity"
   );
-  if (!configured.length || configured.length > 24) throw new Error("invalid_catalogue");
+  if (!configured.length || configured.length > 64) throw new Error("invalid_catalogue");
   const prices = await Promise.all(
     configured.map(async ([priceId, mapping]) => {
       const rawPrice = await provider.client.prices.retrieve(priceId, {}, next());

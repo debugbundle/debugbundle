@@ -10,7 +10,11 @@ import {
 } from "../../../../packages/referrals/src/programme-policy.js";
 import { OFFER_OPERATIONS } from "../../../../packages/referral-client/src/offer-api.js";
 import type { ApiDependencies } from "../api-types.js";
-import { enforceRequestRateLimit, requireRateLimitedMemberAuth } from "../api-helpers.js";
+import {
+  enforceRequestRateLimit,
+  enforceTurnstileVerification,
+  requireRateLimitedMemberAuth
+} from "../api-helpers.js";
 import { requireOwnerBillingPrincipal } from "./billing-principal.js";
 import { recordAuditLog } from "../audit-logging.js";
 import { registerOfferOperatorRoutes } from "./offer-operator.js";
@@ -433,18 +437,52 @@ export function registerOfferRoutes(app: FastifyInstance, dependencies: ApiDepen
         organization_id: principal.organization_id,
         actor_user_id: principal.user_id
       };
-      const { confirmation_token } = z
-        .object({ confirmation_token: z.string().min(1).max(8192) })
+      const { confirmation_token, turnstile_token } = z
+        .object({
+          confirmation_token: z.string().min(1).max(8192),
+          turnstile_token: z.string().min(1).max(2048).optional()
+        })
         .strict()
         .parse(request.body);
       const verified = dependencies.offers.verifyQuote(confirmation_token, actor);
       if (!verified) throw new ProgrammeError("offer_context_changed");
       for (const [bucket, subject] of [
-        ["billing-checkout-account", principal.organization_id],
-        ["billing-checkout-ip", request.ip]
+        ["billing-checkout-account", `user:${principal.user_id}`],
+        ["billing-checkout-ip", `ip:${request.ip}`]
       ] as const)
-        if (!(await enforceRequestRateLimit(request, reply, dependencies, { bucket, subject })))
+        if (!(await enforceRequestRateLimit(request, reply, dependencies, { bucket, subject }))) {
+          await recordAuditLog(dependencies.auditLogging, {
+            organization_id: principal.organization_id,
+            actor_user_id: principal.user_id,
+            actor_type: request.headers.authorization ? "member_token" : "browser_session",
+            action: "offer.customer.checkout",
+            target_type: "billing_checkout",
+            target_id: principal.organization_id,
+            status: "failure",
+            ip_address: request.ip,
+            metadata: { reason: "rate_limited", target_plan: verified.target_plan }
+          });
           return;
+        }
+      if (
+        !(await enforceTurnstileVerification(request, reply, dependencies, {
+          token: turnstile_token,
+          onRejected: async (reason) => {
+            await recordAuditLog(dependencies.auditLogging, {
+              organization_id: principal.organization_id,
+              actor_user_id: principal.user_id,
+              actor_type: "browser_session",
+              action: "offer.customer.checkout",
+              target_type: "billing_checkout",
+              target_id: principal.organization_id,
+              status: "failure",
+              ip_address: request.ip,
+              metadata: { reason, target_plan: verified.target_plan }
+            });
+          }
+        }))
+      )
+        return;
       const billing = await dependencies.billingManagement.getBillingSummaryForOrganization({
         organization_id: principal.organization_id,
         now: new Date().toISOString()

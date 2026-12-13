@@ -199,7 +199,7 @@ it("shows the saved and available programme values separately without fixed rate
   const choice = await screen.findByRole("article", { name: "Flexible creators" });
   expect(within(choice).getByText("75.25%")).toBeVisible();
   expect(within(choice).getByText("15.5%")).toBeVisible();
-  expect(within(choice).getByText("$12.08")).toBeVisible();
+  expect(within(choice).getByText("$31.15")).toBeVisible();
   expect(within(choice).getByText(/up to 3 months/)).toBeVisible();
   expect(within(choice).getByRole("list", { name: "Eligible plans" })).toHaveTextContent("Team");
   expect(choice).not.toHaveTextContent(/50%|20%|10%|Business/);

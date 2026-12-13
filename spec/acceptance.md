@@ -1516,17 +1516,16 @@ If CLI says something is healthy and MCP says something different, that is a pro
 - Organization and trusted-client-IP limits reject before provider work, return Retry-After and record an audit failure. Existing owner, CSRF, trial and bearer-token boundaries remain enforced.
 - The additive migration preserves predecessor data, repeats safely, and is required at readiness before dependent code activates. No bootstrap upgrade or production canary is implied by local tests.
 
-### AC-BILL-09: First-Purchase Trial Wait
+### AC-BILL-09: Immediate Verified Checkout, Turnstile Hardening & Unified 14-Day Trial
 
-Mapped requirements: FR-BIL-10, FR-BIL-07 and FR-BIL-03.
+Mapped requirements: FR-BIL-10, FR-BIL-07, FR-BIL-06 and FR-BIL-03.
 
-- Direct Free-to-paid requests and trial conversion before seven full 24-hour days return `409 paid_purchase_locked` before any Stripe request, including both plan choices and retries with an existing reservation.
-- The exact seven-day boundary is eligible; timezone and daylight-saving changes do not change the elapsed duration. Missing, malformed and future starts fail closed.
-- Previously paid resubscriptions use an organisation-scoped processed `invoice.paid` receipt. A customer, an unpaid terminal subscription or a receipt belonging to another organisation cannot bypass the wait. Existing terminal-subscription verification still applies.
-- A blocked attempt is neither retired nor replaced, regardless of age or plan choice. Already captured payments and webhook/return reconciliation remain valid.
-- Existing paid upgrades, downgrades, capacity and renewal paths remain available. The no-card trial remains 30 days. The existing billing UI shows the unlock date/time and Contact us link only after a valid trial start and while the first purchase is locked; the entire notice is absent before trial start and once payment unlocks. It disables unavailable first-purchase actions, preserves Start trial and refreshes at unlock or return/focus.
-- Existing billing-summary and successful Checkout payloads remain unchanged. The contact link is a request for support, not an automatic early-purchase override.
-- The gate does not revoke previously issued hosted URLs, establish customer legitimacy or guarantee prevention of aged-account abuse. Live mitigation and release remain separately authorised.
+- Direct Free-to-paid requests and Day-0 trial conversions succeed immediately for owners with a verified email address; the former 7-day wait (`409 paid_purchase_locked`) and unlock notice are removed.
+- Unverified owner sessions are rejected at Checkout creation with `403 email_verification_required` and see a clear verification prompt with disabled checkout triggers on the Billing page.
+- When `TURNSTILE_SECRET_KEY` is configured in hosted mode, `POST /v1/auth/request-code`, `POST /v1/billing/checkout`, and `POST /v2/offers/checkout` require a valid `turnstile_token` verified against `https://challenges.cloudflare.com/turnstile/v0/siteverify`, rejecting missing tokens with `400 turnstile_token_required` and invalid/expired/unverifiable tokens with `403 turnstile_verification_failed`. Cloudflare test secret keys are rejected in `NODE_ENV=production`.
+- Checkout creation enforces sliding-window hourly limits of 3 requests/hour per user account (`user:<id>`) and 5 requests/hour per IP (`ip:<addr>`), returning `429 rate_limited` with `Retry-After` and friendly UI guidance before calling Stripe.
+- No-card trials run for 14 days, schedule 3-day (`trial_ending_soon_3d_email`) and 1-day (`trial_ending_soon_1d_email`) reminders, allow mid-trial switching across Solo, Team, and Business via API (`POST /v1/billing/trial/plan`), CLI (`debugbundle billing trial switch`), MCP (`switch_trial_plan`), and Web UI without resetting `trial_ends_at`/`trial_used_at` (running downgrade cleanup on lower-tier switches), and allow converting any active trial to any paid tier.
+- Grandfathered subscribers on legacy Stripe Price IDs configured via `STRIPE_LEGACY_*_PRICE_IDS` remain valid in webhooks, billing sync, and subscription inspection while never being selected for new checkouts.
 
 ### AC-BILL-06: Authoritative Subscription Period
 

@@ -20,7 +20,7 @@ function buildTrialStartedPayload(candidate: TrialLifecycleNotificationCandidate
 
 function buildTrialReminderPayload(
   candidate: TrialLifecycleNotificationCandidate,
-  reminderDays: 1 | 7
+  reminderDays: 1 | 3
 ): Record<string, unknown> {
   return {
     trial_plan: candidate.trial_plan,
@@ -110,7 +110,7 @@ export async function scheduleTrialLifecycleEmails(input: {
     }
   }
 
-  for (const reminderDays of [7, 1] as const) {
+  for (const reminderDays of [3, 1] as const) {
     const due = await claimTrialEndingSoonNotificationCandidates({
       now,
       reminder_days: reminderDays,
@@ -128,7 +128,8 @@ export async function scheduleTrialLifecycleEmails(input: {
       });
       await recordTrialLifecycleEvent({
         organization_id: candidate.organization_id,
-        event_type: reminderDays === 7 ? "trial_ending_soon_7d_email" : "trial_ending_soon_1d_email",
+        event_type:
+          reminderDays === 3 ? "trial_ending_soon_3d_email" : "trial_ending_soon_1d_email",
         dedupe_key: lifecycleDedupeKey
       });
       if (result.created) {

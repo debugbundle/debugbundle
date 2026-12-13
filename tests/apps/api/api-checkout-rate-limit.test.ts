@@ -42,8 +42,9 @@ describe("dedicated Checkout admission limits", () => {
         expect(claimRequest).toHaveBeenCalledWith(
           expect.objectContaining({
             bucket: "billing-checkout-account",
-            subject: "organization:org_123",
-            limit: 5
+            subject: "user:user_1",
+            limit: 3,
+            window_ms: 3_600_000
           })
         );
         if (blockedBucket === "billing-checkout-ip")
@@ -51,7 +52,8 @@ describe("dedicated Checkout admission limits", () => {
             expect.objectContaining({
               bucket: "billing-checkout-ip",
               subject: "ip:127.0.0.1",
-              limit: 10
+              limit: 5,
+              window_ms: 3_600_000
             })
           );
         expect(createAuditLog).toHaveBeenCalledWith(

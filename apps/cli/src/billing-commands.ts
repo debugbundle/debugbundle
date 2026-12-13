@@ -200,6 +200,36 @@ export async function startBillingTrialCommand(
   }
 }
 
+export async function switchBillingTrialPlanCommand(
+  input: {
+    bearerToken: string;
+    targetPlan: "solo" | "team" | "business";
+    json?: boolean;
+  },
+  api: {
+    switchTrialPlan(input: {
+      bearerToken: string;
+      targetPlan: "solo" | "team" | "business";
+    }): Promise<BillingSummaryLike>;
+  }
+): Promise<CliCommandResult> {
+  try {
+    const billing = await api.switchTrialPlan({
+      bearerToken: input.bearerToken,
+      targetPlan: input.targetPlan
+    });
+
+    return {
+      exitCode: 0,
+      output: input.json
+        ? JSON.stringify({ billing })
+        : `Trial plan switched.\n${formatBillingSummary(billing)}`
+    };
+  } catch (error) {
+    return { exitCode: mapErrorToExitCode(error), output: formatBillingError(error) };
+  }
+}
+
 export async function increaseBillingCapacityCommand(
   input: {
     bearerToken: string;
@@ -346,6 +376,27 @@ export async function startBillingTrialWithAuthCommand(
         },
         {
           startTrial: (requestInput) => api.startTrial(requestInput)
+        }
+      )
+  });
+}
+
+export async function switchBillingTrialPlanWithAuthCommand(
+  input: { authFilePath?: string; targetPlan: "solo" | "team" | "business"; json?: boolean },
+  dependencies?: Parameters<typeof createAuthenticatedBillingApi>[1]
+): Promise<CliCommandResult> {
+  return runAuthenticatedCliCommand(input, {
+    createApi: createAuthenticatedBillingApi,
+    dependencies,
+    runCommand: (authState, api) =>
+      switchBillingTrialPlanCommand(
+        {
+          bearerToken: authState.bearer_token,
+          targetPlan: input.targetPlan,
+          ...(input.json === undefined ? {} : { json: input.json })
+        },
+        {
+          switchTrialPlan: (requestInput) => api.switchTrialPlan(requestInput)
         }
       )
   });

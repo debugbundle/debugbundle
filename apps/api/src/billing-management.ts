@@ -54,7 +54,7 @@ import type { BillingLinkProvider } from "./billing-links.js";
 import { deriveBillingState, type StripeConfig } from "./stripe-config.js";
 
 const BILLING_SUMMARY_STRIPE_PROJECTION_TIMEOUT_MS = 2_500;
-const NO_CARD_TRIAL_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+const NO_CARD_TRIAL_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
 
 export function normalizeBillingPlan(
   plan: string | null | undefined
@@ -184,6 +184,13 @@ export function createBillingManagement(input: CreateBillingManagementInput): {
       target_plan: "solo" | "team" | "business";
       now: string;
     }): Promise<BillingSummaryRecord | "billing_not_found" | "trial_unavailable">;
+    switchTrialPlan(input: {
+      organization_id: string;
+      target_plan: "solo" | "team" | "business";
+      now: string;
+    }): Promise<
+      BillingSummaryRecord | "billing_not_found" | "trial_not_active" | "trial_unavailable"
+    >;
     getPlanChange?: BillingPlanChangeManagement["getPlanChange"];
     getOfferChange?: BillingOfferChangeManagement["getOfferChange"];
     previewOfferChange?: BillingOfferChangeManagement["previewOfferChange"];
@@ -530,6 +537,21 @@ export function createBillingManagement(input: CreateBillingManagementInput): {
           ends_at: new Date(
             new Date(trialInput.now).getTime() + NO_CARD_TRIAL_DURATION_MS
           ).toISOString()
+        });
+      },
+      switchTrialPlan: (trialInput) => {
+        if (
+          trialInput.target_plan === "business" &&
+          input.stripeConfig?.businessSalesEnabled !== true
+        )
+          return Promise.resolve("trial_unavailable" as const);
+        if (input.billingStore.switchTrialPlanForOrganization === undefined) {
+          return Promise.resolve("trial_unavailable" as const);
+        }
+        return input.billingStore.switchTrialPlanForOrganization({
+          organization_id: trialInput.organization_id,
+          target_plan: trialInput.target_plan,
+          now: trialInput.now
         });
       },
       getOfferChange: async ({ organization_id, actor_user_id }) => {

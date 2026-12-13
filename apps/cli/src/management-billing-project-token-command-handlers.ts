@@ -5,7 +5,8 @@ import {
   getBillingSummaryWithAuthCommand as defaultGetBillingSummaryCommand,
   increaseBillingCapacityWithAuthCommand as defaultIncreaseBillingCapacityCommand,
   scheduleBillingCapacityReductionWithAuthCommand as defaultScheduleBillingCapacityReductionCommand,
-  startBillingTrialWithAuthCommand as defaultStartBillingTrialCommand
+  startBillingTrialWithAuthCommand as defaultStartBillingTrialCommand,
+  switchBillingTrialPlanWithAuthCommand as defaultSwitchBillingTrialPlanCommand
 } from "./billing-commands.js";
 import {
   cancelInviteWithAuthCommand as defaultCancelInviteCommand,
@@ -88,7 +89,7 @@ export async function handleBillingCommand(
 
   if (action === "trial") {
     const trialAction = requirePositional(parsedArgv, 2, "trial-action");
-    if (trialAction !== "start") {
+    if (trialAction !== "start" && trialAction !== "switch") {
       throw new CliInputError("Unknown billing trial command.");
     }
 
@@ -98,6 +99,16 @@ export async function handleBillingCommand(
     const targetPlan = readStringOption(parsedArgv, "plan");
     if (targetPlan !== "solo" && targetPlan !== "team" && targetPlan !== "business") {
       throw new CliInputError("Missing required option --plan.");
+    }
+
+    if (trialAction === "switch") {
+      return await (
+        dependencies.switchBillingTrialPlanCommand ?? defaultSwitchBillingTrialPlanCommand
+      )(
+        appendCommonAuthOptions(parsedArgv, {
+          targetPlan
+        })
+      );
     }
 
     return await (dependencies.startBillingTrialCommand ?? defaultStartBillingTrialCommand)(

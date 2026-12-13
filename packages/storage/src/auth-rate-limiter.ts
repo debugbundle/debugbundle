@@ -52,7 +52,6 @@ export function createRedisAuthRateLimiter(
 ): OpenAiCoordinationService & { close(): Promise<void> } {
   const redis = new Redis(input.redisUrl);
   const windowMs = DEFAULT_WINDOW_MS;
-  const ttlMs = windowMs + RATE_LIMITER_TTL_BUFFER_MS;
   const script = `
 local key = KEYS[1]
 local now = tonumber(ARGV[1])
@@ -122,6 +121,12 @@ return {1, 0}
 
     async claimRequest(request): Promise<IngestionRateLimitResult> {
       const normalizedLimit = Math.max(1, Math.trunc(request.limit));
+      const rawWindowMs = request.window_ms ?? windowMs;
+      const effectiveWindowMs =
+        Number.isFinite(rawWindowMs) && rawWindowMs >= 1_000 && rawWindowMs <= 24 * 60 * 60 * 1_000
+          ? Math.trunc(rawWindowMs)
+          : windowMs;
+      const effectiveTtlMs = effectiveWindowMs + RATE_LIMITER_TTL_BUFFER_MS;
       const nowMs = normalizeNowMs(request.now);
       const bucket = request.bucket?.trim() || "default";
       const subject = request.subject?.trim() || request.ip;
@@ -131,14 +136,17 @@ return {1, 0}
         1,
         key,
         nowMs,
-        windowMs,
+        effectiveWindowMs,
         normalizedLimit,
-        ttlMs,
+        effectiveTtlMs,
         `${nowMs}:${randomUUID()}`
       )) as [number, number, number] | null;
       const allowed = Number(result?.[0] ?? 0) === 1;
       const used = Number(result?.[1] ?? 0);
-      const retryAfterMs = normalizeRetryAfterMs(Number(result?.[2] ?? ttlMs), ttlMs);
+      const retryAfterMs = normalizeRetryAfterMs(
+        Number(result?.[2] ?? effectiveTtlMs),
+        effectiveTtlMs
+      );
 
       return {
         allowed,

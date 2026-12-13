@@ -32,11 +32,11 @@ it("binds the exact annual base discount, unchanged capacity and renewal to the 
     1000
   );
   expect(quote).toMatchObject({
-    base_minor: 58800,
-    discount_minor: 11760,
-    capacity_minor: 6000,
-    initial_total_minor: 53040,
-    renewal_total_minor: 64800,
+    base_minor: 148800,
+    discount_minor: 29760,
+    capacity_minor: 9600,
+    initial_total_minor: 128640,
+    renewal_total_minor: 158400,
     tax_calculated_at_checkout: true
   });
   expect(codec.verify(quote.confirmation_token, actor)).toMatchObject({
@@ -63,7 +63,7 @@ it("signs a cheaper replacement against its original saved version without expos
       discount_basis_points: 3000
     }
   });
-  expect(quote.initial_total_minor).toBe(350);
+  expect(quote.initial_total_minor).toBe(1330);
   expect(quote).not.toHaveProperty("source_version_id");
   expect(quote).not.toHaveProperty("code");
   expect(codec.verify(quote.confirmation_token, actor)).toMatchObject({

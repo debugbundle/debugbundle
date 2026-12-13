@@ -168,15 +168,15 @@ Recommended v1 or shortly after:
 ### 4.12 No-Card Trial Started
 
 - Category: billing
-- Trigger: a free organization successfully starts a 30-day no-card Solo or Team trial
+- Trigger: a free organization successfully starts a 14-day no-card Solo, Team, or Business trial
 - Recipient: organization owner billing contact
 - Required in v1: yes
-- Notes: must confirm selected trial plan, exact trial end, and that extra purchased capacity still requires paid conversion
+- Notes: must confirm selected trial plan, exact trial end, that tiers can be switched during the 14-day trial without resetting the end date, and that extra purchased capacity still requires paid conversion
 
 ### 4.13 No-Card Trial Ending Soon
 
 - Category: billing
-- Trigger: worker-owned lifecycle scheduling reaches the 7-day or 1-day reminder window before trial expiry
+- Trigger: worker-owned lifecycle scheduling reaches the 3-day or 1-day reminder window before trial expiry
 - Recipient: organization owner billing contact
 - Required in v1: yes
 - Notes: must state remaining days, exact trial end, paid-conversion CTA, and which paid functionality will pause if the trial expires

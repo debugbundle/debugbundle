@@ -45,73 +45,39 @@ runIntegration("billing checkout coordination on PostgreSQL", () => {
     expires_at: expiresAt,
     mode: "subscription"
   });
-  it("locks direct and early trial purchases without losing an ambiguous reservation", async () => {
+  it("admits direct Free-to-paid and day-0 trial purchases into one durable reservation", async () => {
     const id = await org();
     const store = createPostgresBillingCheckoutStore(db);
     const request = { organization_id: id, target_plan: "solo" as const, parameters };
+    await pool.query("UPDATE organizations SET trial_started_at=now() WHERE id=$1", [id]);
     const attempt = await store.claim(request);
     expect(typeof attempt).not.toBe("string");
-    for (const trialStart of [
-      null,
-      new Date().toISOString(),
-      new Date(Date.now() + 86400000).toISOString()
-    ]) {
-      await pool.query("UPDATE organizations SET trial_started_at=$2 WHERE id=$1", [
-        id,
-        trialStart
-      ]);
-      expect(await store.claim(request)).toBe("paid_purchase_locked");
-      expect(await store.claim({ ...request, target_plan: "team" })).toBe("paid_purchase_locked");
-      expect(
-        (
-          await pool.query("SELECT id FROM billing_checkout_attempts WHERE organization_id=$1", [
-            id
-          ])
-        ).rows
-      ).toEqual([{ id: typeof attempt === "string" ? "invalid" : attempt.id }]);
-    }
-    await pool.query(
-      "UPDATE organizations SET trial_started_at=now()-interval '7 days' WHERE id=$1",
-      [id]
-    );
     expect(await store.claim(request)).toEqual(attempt);
+    expect(await store.claim({ ...request, target_plan: "team" })).toBe("checkout_in_progress");
+
     const directId = await org();
     await pool.query("UPDATE organizations SET trial_started_at=NULL WHERE id=$1", [directId]);
     const direct = { ...request, organization_id: directId };
-    expect(await Promise.all(Array.from({ length: 12 }, () => store.claim(direct)))).toEqual(
-      Array(12).fill("paid_purchase_locked")
-    );
+    const results = await Promise.all(Array.from({ length: 12 }, () => store.claim(direct)));
+    const firstDirect = results[0];
+    if (typeof firstDirect === "string" || !firstDirect) throw new Error("missing direct attempt");
+    expect(results.every((x) => typeof x !== "string" && x?.id === firstDirect.id)).toBe(true);
     expect(
       (
         await pool.query("SELECT id FROM billing_checkout_attempts WHERE organization_id=$1", [
           directId
         ])
       ).rows
-    ).toEqual([]);
+    ).toEqual([{ id: firstDirect.id }]);
   });
 
-  it("uses a durable paid invoice receipt rather than a customer or an unpaid subscription as paid history", async () => {
+  it("allows resubscription after a confirmed ended subscription without a 7-day wait", async () => {
     const id = await org();
     const store = createPostgresBillingCheckoutStore(db);
     const request = { organization_id: id, target_plan: "solo" as const, parameters };
     await pool.query(
       "UPDATE organizations SET trial_started_at=NULL, stripe_customer_id='cus_unpaid',stripe_subscription_id='sub_unpaid',billing_state='canceled' WHERE id=$1",
       [id]
-    );
-    expect(await store.claim({ ...request, confirmed_ended_subscription_id: "sub_unpaid" })).toBe(
-      "paid_purchase_locked"
-    );
-    const otherId = await org();
-    await pool.query(
-      "INSERT INTO processed_billing_events(event_id,event_type,organization_id,processed_at) VALUES($1,'invoice.paid',$2,now())",
-      [`evt_paid_${otherId}`, otherId]
-    );
-    expect(await store.claim({ ...request, confirmed_ended_subscription_id: "sub_unpaid" })).toBe(
-      "paid_purchase_locked"
-    );
-    await pool.query(
-      "INSERT INTO processed_billing_events(event_id,event_type,organization_id,processed_at) VALUES($1,'invoice.paid',$2,now())",
-      [`evt_paid_${id}`, id]
     );
     expect(
       typeof (await store.claim({ ...request, confirmed_ended_subscription_id: "sub_unpaid" }))

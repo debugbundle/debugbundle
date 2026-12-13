@@ -1474,7 +1474,8 @@ Project `metrics.attention_incidents_today` counts incidents first opened today 
 | Method | Path                                       | Auth                                         | Description                                                                                                                  |
 | ------ | ------------------------------------------ | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | GET    | `/v1/billing`                              | Browser Session or Access token (owner only) | Return billing summary, plan state, and allowance usage for the current organization                                         |
-| POST   | `/v1/billing/trial/start`                  | Browser Session or Access token (owner only) | Start an eligible 30-day no-card Solo, Team or Business trial for the current organization                                   |
+| POST   | `/v1/billing/trial/start`                  | Browser Session or Access token (owner only) | Start an eligible 14-day no-card Solo, Team or Business trial for the current organization                                   |
+| POST   | `/v1/billing/trial/plan`                   | Browser Session or Access token (owner only) | Switch tiers (`solo`, `team`, `business`) during an active 14-day trial without resetting the deadline                       |
 | POST   | `/v1/billing/upgrade/preview`              | Verified Browser Session (owner only)        | Return a signed upgrade quote or existing hosted payment recovery URL                                                        |
 | POST   | `/v1/billing/checkout`                     | Browser Session (owner only)                 | Create a hosted purchase URL or same-subscription paid-upgrade invoice URL                                                   |
 | POST   | `/v1/billing/checkout/confirm`             | Browser Session (owner only)                 | Verify a returned Stripe Checkout Session and sync the organization billing snapshot from Stripe                             |
@@ -1541,7 +1542,7 @@ Checkout safety candidate (local, not released): successful `200 {url}` is uncha
       "active": true,
       "plan": "solo",
       "started_at": "2026-03-01T00:00:00.000Z",
-      "ends_at": "2026-03-31T00:00:00.000Z",
+      "ends_at": "2026-03-15T00:00:00.000Z",
       "used_at": "2026-03-01T00:00:00.000Z",
       "converted_at": null,
       "expired_at": null,
@@ -1579,7 +1580,17 @@ Checkout safety candidate (local, not released): successful `200 {url}` is uncha
 }
 ```
 
-`target_plan` must be `solo`, `team` or `business`. The route starts a 30-day no-card trial only when the organization is still eligible. Response is the updated billing summary.
+`target_plan` must be `solo`, `team` or `business`. The route starts a 14-day no-card trial only when the organization is still eligible. Response is the updated billing summary.
+
+**Trial plan switch request (`POST /v1/billing/trial/plan`):**
+
+```json
+{
+  "target_plan": "business"
+}
+```
+
+Switches an active 14-day no-card trial between `solo`, `team`, and `business` without resetting `trial.ends_at` or `trial.used_at`. Switching to a lower tier runs downgrade cleanup for higher-tier features. Returns the updated billing summary (`409 trial_not_active` if no trial is active).
 
 **Checkout request:**
 
@@ -3533,6 +3544,7 @@ debugbundle improvements settings set --project <id> [--enabled <true|false>] [-
 ```
 debugbundle billing get [--json]
 debugbundle billing trial start --plan <solo|team|business> [--json]
+debugbundle billing trial switch --plan <solo|team|business> [--json]
 debugbundle billing capacity increase --target-additional-capacity-units <n> [--json]
 debugbundle billing capacity schedule-reduction --target-additional-capacity-units <n> [--json]
 debugbundle billing capacity cancel-reduction [--json]
@@ -3540,7 +3552,7 @@ debugbundle billing capacity cancel-reduction [--json]
 
 `billing get` retrieves the organization's billing summary, plan state, trial state, active-project counts, capacity units, and allowance metrics. Requires owner-scoped access token authentication.
 
-`billing trial start --plan <solo|team|business>` starts an eligible 30-day no-card trial and returns the updated billing summary. During an active trial, Stripe checkout remains browser-only; the CLI reports `trial_conversion_required` and directs the operator to the billing page when capacity changes require paid conversion first.
+`billing trial start --plan <solo|team|business>` starts an eligible 14-day no-card trial and returns the updated billing summary. `billing trial switch --plan <solo|team|business>` switches tiers during an active 14-day trial without resetting the deadline (running downgrade cleanup when stepping down). During an active trial, Stripe checkout remains browser-only; the CLI reports `trial_conversion_required` and directs the operator to the billing page when capacity changes require paid conversion first.
 
 `billing capacity increase --target-additional-capacity-units <n>` immediately increases the additional capacity-unit count to `<n>` via Stripe subscription update with proration. Target must be greater than current additional purchased units. Fails if a pending scheduled reduction exists.
 
@@ -4311,7 +4323,7 @@ Browser sessions require verified owner access and CSRF for writes; owner access
 
 Malformed input returns 400; unauthenticated 401; role/verification/CSRF failure 403; unsafe state, stale quote or conflicts 409; limits 429; unavailable billing/provider 503. A timeout does not imply failure at Stripe: retry the same confirmed operation. CLI: `billing plan-change status|preview|schedule --confirmation-token <token>|cancel --schedule-id <id>` with common auth/json options. CLI conflicts exit 5. Ordinary MCP `billing_plan_change` accepts `action`, `bearerToken`, and action-specific `confirmationToken` or `scheduleId`; preview and explicit confirmation precede schedule. All adapters call the shared billing domain.
 
-Temporary first-purchase policy (local candidate): `POST /v1/billing/checkout` additionally returns `409 {"error":"paid_purchase_locked"}` before returning/replaying a first-purchase request until seven complete 24-hour days after the immutable trial start. Missing or invalid starts fail closed. A processed organisation-scoped `invoice.paid` receipt preserves previously paid resubscriptions; existing provider-terminal verification still applies. Paid plan management and completed-payment confirmation are unchanged. Existing billing summary, CLI/MCP retrieval and successful `{url}` payloads are unchanged; automation may read existing trial timestamps, while Checkout remains owner/browser-only. No additional purchase route or support override is introduced. Existing issued Stripe URLs are not revoked. See FR-BIL-10 and AC-BILL-09.
+First-purchase and anti-card-testing policy (`FR-BIL-10`, superseding the temporary 7-day wait): verified owners may subscribe directly from Free or on Day 0 of an active 14-day trial without waiting (`paid_purchase_locked` is no longer returned). `POST /v1/billing/checkout` and `POST /v2/offers/checkout` require a verified owner email (`403 email_verification_required`), hourly sliding-window checkout limits (3/hour per user account and 5/hour per IP, `429 rate_limited` with `Retry-After`), and server-side Cloudflare Turnstile verification (`400 turnstile_token_required`, `403 turnstile_verification_failed`) when configured (`POST /v1/auth/request-code` enforces the same Turnstile check). Stripe Checkout sessions set `payment_method_options.card.request_three_d_secure: "any"`. Existing billing summary, CLI/MCP retrieval, paid plan management, completed-payment confirmation, and successful `{url}` payloads remain unchanged. See FR-BIL-10 and AC-BILL-09.
 
 ### Consolidation candidate: explicit automation scope
 

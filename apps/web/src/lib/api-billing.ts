@@ -39,9 +39,25 @@ export async function startBillingTrial(
   return normalizeBillingSummary(body.billing);
 }
 
+export async function switchBillingTrialPlan(
+  targetPlan: "solo" | "team" | "business"
+): Promise<BillingSummaryRecord> {
+  const body = await readJson<BillingSummaryResponse>(
+    await fetch(`${API_BASE}/v1/billing/trial/plan`, {
+      method: "POST",
+      credentials: "include",
+      headers: buildBrowserSessionHeaders(true),
+      body: JSON.stringify({ target_plan: targetPlan })
+    })
+  );
+
+  return normalizeBillingSummary(body.billing);
+}
+
 export async function startBillingCheckout(
   targetPlan: "solo" | "team" | "business",
-  confirmationToken?: string
+  confirmationToken?: string,
+  turnstileToken?: string
 ): Promise<string> {
   const body = await readJson<{ url: string }>(
     await fetch(`${API_BASE}/v1/billing/checkout`, {
@@ -50,7 +66,8 @@ export async function startBillingCheckout(
       headers: buildBrowserSessionHeaders(true),
       body: JSON.stringify({
         target_plan: targetPlan,
-        ...(confirmationToken ? { confirmation_token: confirmationToken } : {})
+        ...(confirmationToken ? { confirmation_token: confirmationToken } : {}),
+        ...(turnstileToken ? { turnstile_token: turnstileToken } : {})
       })
     })
   );

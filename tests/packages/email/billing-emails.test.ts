@@ -48,7 +48,8 @@ describe("billing email templates", () => {
       });
 
       expect(result.subject).toContain("trial has started");
-      expect(result.text).toContain("30-day team trial");
+      expect(result.text).toContain("14-day team trial");
+      expect(result.text).toContain("switch between Solo, Team, and Business");
       expect(result.text).toContain("2026-07-01T00:00:00.000Z");
       expect(result.html).toContain("Trial started");
     });
@@ -58,12 +59,12 @@ describe("billing email templates", () => {
         organizationName: "Acme Corp",
         trialPlan: "solo",
         trialEndsAt: "2026-07-01T00:00:00.000Z",
-        daysRemaining: 7,
+        daysRemaining: 3,
         billingUrl: "https://app.debugbundle.test/billing"
       });
 
-      expect(result.subject).toContain("7 day(s) left");
-      expect(result.text).toContain("ends in 7 day(s)");
+      expect(result.subject).toContain("3 day(s) left");
+      expect(result.text).toContain("ends in 3 day(s)");
       expect(result.text).toContain("DebugBundle will pause:");
       expect(result.text).toContain("generated hosted improvement bundle artifacts");
       expect(result.html).toContain("Convert to paid");

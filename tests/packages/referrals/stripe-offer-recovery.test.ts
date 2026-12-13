@@ -41,7 +41,7 @@ function fixture() {
     livemode: false,
     currency: "usd",
     created: 1794787200,
-    amount_due: 1900,
+    amount_due: 4900,
     status: "draft",
     status_transitions: { finalized_at: null },
     parent: { subscription_details: { subscription: "sub_offer", metadata } },
@@ -51,7 +51,7 @@ function fixture() {
       id: "line_base",
       invoice: "in_offer",
       currency: "usd",
-      subtotal: 1900,
+      subtotal: 4900,
       discount_amounts: [],
       pricing: { price_details: { price: "price_base" } }
     }),
@@ -87,7 +87,7 @@ function fixture() {
             active: true,
             livemode: false,
             currency: "usd",
-            unit_amount: 1900,
+            unit_amount: 4900,
             tax_behavior: "exclusive",
             recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
             product: "prod_base"
@@ -118,7 +118,7 @@ it("updates only the exact saved draft with stable idempotency and no payment mu
 });
 it("recognises an accepted discount after a lost acknowledgement and rechecks a finalised invoice", async () => {
   const f = fixture();
-  f.invoice.amount_due = 1520;
+  f.invoice.amount_due = 3920;
   f.invoice.discounts = [
     mockedObject<Stripe.Discount>({
       id: "di_offer",
@@ -126,7 +126,7 @@ it("recognises an accepted discount after a lost acknowledgement and rechecks a 
       source: { type: "coupon", coupon: "coupon_offer" }
     })
   ];
-  f.line.discount_amounts = [{ amount: 380, discount: "di_offer" }];
+  f.line.discount_amounts = [{ amount: 980, discount: "di_offer" }];
   expect(await restoreStripeOfferBenefit(f.provider, f.command)).toBe("already_applied");
   expect(f.update).not.toHaveBeenCalled();
   f.invoice.status = "open";

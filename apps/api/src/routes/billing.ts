@@ -8,7 +8,11 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ApiDependencies } from "../api-types.js";
 import { recordAuditLog, resolveAuditActorType } from "../audit-logging.js";
 import { ensureBillingAdminDefaultPlan, isBillingAdminOperator } from "../billing-admin-helpers.js";
-import { enforceRequestRateLimit, resolveBrowserSession } from "../api-helpers.js";
+import {
+  enforceRequestRateLimit,
+  enforceTurnstileVerification,
+  resolveBrowserSession
+} from "../api-helpers.js";
 import {
   BillingCheckoutBodySchema,
   BillingCheckoutConfirmBodySchema,
@@ -168,6 +172,69 @@ export function registerBillingRoutes(app: FastifyInstance, dependencies: ApiDep
     return reply.status(200).send({ billing: started });
   });
 
+  app.post("/v1/billing/trial/plan", async (request, reply) => {
+    const principal = await requireOwnerBillingPrincipal(
+      request,
+      reply,
+      dependencies,
+      "management-write"
+    );
+    if (principal === null) {
+      return;
+    }
+    if (dependencies.billingManagement?.switchTrialPlan === undefined) {
+      return reply.status(404).send({ error: "billing_not_available" });
+    }
+
+    const parsedBody = BillingTrialStartBodySchema.safeParse(request.body);
+    if (!parsedBody.success) {
+      return reply.status(400).send({ error: "invalid_payload" });
+    }
+
+    const switched = await dependencies.billingManagement.switchTrialPlan({
+      organization_id: principal.organization_id,
+      target_plan: parsedBody.data.target_plan,
+      now: new Date().toISOString()
+    });
+
+    if (typeof switched === "string") {
+      await recordAuditLog(dependencies.auditLogging, {
+        organization_id: principal.organization_id,
+        actor_user_id: principal.user_id,
+        actor_type: resolveAuditActorType(request.headers),
+        action: "billing.trial.switch_plan",
+        target_type: "organization",
+        target_id: principal.organization_id,
+        status: "failure",
+        ip_address: request.ip,
+        metadata: {
+          target_plan: parsedBody.data.target_plan,
+          reason: switched
+        }
+      });
+
+      const statusCode = switched === "billing_not_found" ? 404 : 409;
+      return reply.status(statusCode).send({ error: switched });
+    }
+
+    await recordAuditLog(dependencies.auditLogging, {
+      organization_id: principal.organization_id,
+      actor_user_id: principal.user_id,
+      actor_type: resolveAuditActorType(request.headers),
+      action: "billing.trial.switch_plan",
+      target_type: "organization",
+      target_id: principal.organization_id,
+      status: "success",
+      ip_address: request.ip,
+      metadata: {
+        target_plan: parsedBody.data.target_plan,
+        ends_at: switched.trial.ends_at
+      }
+    });
+
+    return reply.status(200).send({ billing: switched });
+  });
+
   app.post("/v1/billing/checkout", async (request, reply) => {
     const session = await resolveBrowserSession(request.headers.cookie, dependencies);
     if (session === null) {
@@ -198,7 +265,7 @@ export function registerBillingRoutes(app: FastifyInstance, dependencies: ApiDep
     if (
       !(await enforceRequestRateLimit(request, reply, dependencies, {
         bucket: "billing-checkout-account",
-        subject: `organization:${session.organization_id}`
+        subject: `user:${session.user_id}`
       })) ||
       !(await enforceRequestRateLimit(request, reply, dependencies, {
         bucket: "billing-checkout-ip",
@@ -216,6 +283,27 @@ export function registerBillingRoutes(app: FastifyInstance, dependencies: ApiDep
         ip_address: request.ip,
         metadata: { reason: "rate_limited", target_plan: parsedBody.data.target_plan }
       });
+      return;
+    }
+
+    if (
+      !(await enforceTurnstileVerification(request, reply, dependencies, {
+        token: parsedBody.data.turnstile_token,
+        onRejected: async (reason) => {
+          await recordAuditLog(dependencies.auditLogging, {
+            organization_id: session.organization_id,
+            actor_user_id: session.user_id,
+            actor_type: "browser_session",
+            action: "billing.checkout",
+            target_type: "billing_checkout",
+            target_id: session.organization_id,
+            status: "failure",
+            ip_address: request.ip,
+            metadata: { reason, target_plan: parsedBody.data.target_plan }
+          });
+        }
+      }))
+    ) {
       return;
     }
 

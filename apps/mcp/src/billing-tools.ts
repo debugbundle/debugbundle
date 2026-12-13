@@ -15,6 +15,7 @@ export const BILLING_MCP_TOOL_NAMES = [
   "billing_plan_change",
   "get_billing_summary",
   "start_trial",
+  "switch_trial_plan",
   "increase_capacity",
   "schedule_capacity_reduction",
   "cancel_capacity_reduction"
@@ -36,6 +37,10 @@ export function createBillingMcpTools(api: {
   planChange?(input: PlanChangeRequest): Promise<PlanChangeResponse>;
   getBillingSummary(input: { bearerToken: string }): Promise<unknown>;
   startTrial(input: {
+    bearerToken: string;
+    targetPlan: "solo" | "team" | "business";
+  }): Promise<unknown>;
+  switchTrialPlan?(input: {
     bearerToken: string;
     targetPlan: "solo" | "team" | "business";
   }): Promise<unknown>;
@@ -108,6 +113,24 @@ export function createBillingMcpTools(api: {
         }
         return {
           billing: await api.startTrial({
+            bearerToken: String(input["bearerToken"]),
+            targetPlan
+          })
+        };
+      } catch (error) {
+        mapMcpError(error);
+      }
+    },
+
+    async switch_trial_plan(input) {
+      try {
+        const targetPlan = input["targetPlan"] ?? input["target_plan"];
+        if (targetPlan !== "solo" && targetPlan !== "team" && targetPlan !== "business") {
+          throw new Error("mcp_tool_error:invalid_arguments");
+        }
+        if (!api.switchTrialPlan) throw new Error("mcp_tool_error:billing_not_configured");
+        return {
+          billing: await api.switchTrialPlan({
             bearerToken: String(input["bearerToken"]),
             targetPlan
           })

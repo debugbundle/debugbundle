@@ -237,7 +237,7 @@ The shared API/worker runtime logger projects request/response objects to method
 
 Public status pages must also enforce [the public publication trust rules](public-status-pages.md); anonymous projections are not an exception to sanitization or owner-only configuration.
 
-Billing first-purchase admission (local candidate): never trust a browser clock, disabled button, customer ID or failed subscription as purchase eligibility. Recheck the immutable trial start and processed paid-invoice history inside the organisation-locked reservation before returning/replaying Checkout. Return `paid_purchase_locked` without deleting ambiguous work. Payment/webhook reconciliation must continue to honour existing provider-confirmed payments. The gate cannot revoke previously issued hosted URLs.
+Billing first-purchase admission (`FR-BIL-10`, superseding the temporary 7-day wait): never trust a browser clock, disabled button, customer ID or failed subscription as purchase eligibility. Enforce verified owner email gating (`403 email_verification_required`), server-side Cloudflare Turnstile verification (`https://challenges.cloudflare.com/turnstile/v0/siteverify`, rejecting dummy test secret keys when `NODE_ENV=production`) on `POST /v1/auth/request-code`, `POST /v1/billing/checkout`, and `POST /v2/offers/checkout`, strict hourly sliding-window checkout limits (3/hour per user account, 5/hour per IP, `429 rate_limited` with `Retry-After`), and Stripe 3DS (`payment_method_options.card.request_three_d_secure: "any"`). Payment/webhook reconciliation must continue to honour existing provider-confirmed payments, and failed admission checks must not delete ambiguous reservations or revoke previously issued hosted URLs.
 
 ### Public referral offer context
 

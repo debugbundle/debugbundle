@@ -43,13 +43,20 @@ export function requireRequestMemberAuth(
   return pending;
 }
 
-const REQUEST_RATE_LIMIT_PER_MINUTE: Record<RequestRateLimitBucket, number> = {
+const BILLING_CHECKOUT_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1_000;
+
+const REQUEST_RATE_LIMIT_PER_WINDOW: Record<RequestRateLimitBucket, number> = {
   "retrieval-read": 300,
   "retrieval-write": 30,
   "management-read": 200,
   "management-write": 30,
-  "billing-checkout-account": 5,
-  "billing-checkout-ip": 10
+  "billing-checkout-account": 3,
+  "billing-checkout-ip": 5
+};
+
+const REQUEST_RATE_LIMIT_WINDOW_MS: Partial<Record<RequestRateLimitBucket, number>> = {
+  "billing-checkout-account": BILLING_CHECKOUT_RATE_LIMIT_WINDOW_MS,
+  "billing-checkout-ip": BILLING_CHECKOUT_RATE_LIMIT_WINDOW_MS
 };
 
 function toRetryAfterSeconds(retryAfterMs: number): string {
@@ -217,11 +224,13 @@ export async function enforceRequestRateLimit(
     return true;
   }
 
+  const windowMs = REQUEST_RATE_LIMIT_WINDOW_MS[input.bucket];
   const rateLimit = await dependencies.authRateLimiter.claimRequest({
     ip: request.ip,
     subject: input.subject,
     bucket: input.bucket,
-    limit: REQUEST_RATE_LIMIT_PER_MINUTE[input.bucket],
+    limit: REQUEST_RATE_LIMIT_PER_WINDOW[input.bucket],
+    ...(windowMs === undefined ? {} : { window_ms: windowMs }),
     now: new Date().toISOString()
   });
 
@@ -235,6 +244,44 @@ export async function enforceRequestRateLimit(
     .send({
       error: "rate_limited"
     });
+  return false;
+}
+
+export async function enforceTurnstileVerification(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  dependencies: Pick<ApiDependencies, "turnstileVerifier">,
+  input: {
+    token: string | undefined;
+    onRejected?: (
+      reason: "turnstile_token_required" | "turnstile_verification_failed"
+    ) => Promise<void>;
+  }
+): Promise<boolean> {
+  if (isSelfHostMode() || dependencies.turnstileVerifier === undefined) {
+    return true;
+  }
+
+  const verification = await dependencies.turnstileVerifier.verify({
+    token: input.token,
+    remoteIp: request.ip
+  });
+
+  if (verification.ok) {
+    return true;
+  }
+
+  const errorCode =
+    verification.reason === "missing_token"
+      ? "turnstile_token_required"
+      : "turnstile_verification_failed";
+  const statusCode = verification.reason === "missing_token" ? 400 : 403;
+
+  if (input.onRejected !== undefined) {
+    await input.onRejected(errorCode);
+  }
+
+  await reply.status(statusCode).send({ error: errorCode });
   return false;
 }
 

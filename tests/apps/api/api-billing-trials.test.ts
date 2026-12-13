@@ -84,6 +84,9 @@ function createServer(
       overrides.billingManagement?.createPortalLink ?? vi.fn().mockResolvedValue(null),
     startTrial:
       overrides.billingManagement?.startTrial ?? vi.fn().mockResolvedValue(buildBillingSummary()),
+    switchTrialPlan:
+      overrides.billingManagement?.switchTrialPlan ??
+      vi.fn().mockResolvedValue(buildBillingSummary()),
     increaseCapacity:
       overrides.billingManagement?.increaseCapacity ??
       vi.fn().mockResolvedValue(buildBillingSummary()),
@@ -273,7 +276,7 @@ describe("api billing trial routes", () => {
     expect(response.json()).toEqual({ error: "trial_unavailable" });
   });
 
-  it("allows valid trial conversions and rejects invalid downgraded trial checkout targets", async (): Promise<void> => {
+  it("allows converting any active trial to any paid tier including a lower tier", async (): Promise<void> => {
     const createCheckoutLink = vi.fn().mockResolvedValue({
       url: "https://billing.example.test/checkout"
     });
@@ -290,11 +293,11 @@ describe("api billing trial routes", () => {
                 active: true,
                 plan: "solo",
                 started_at: "2026-06-04T00:00:00.000Z",
-                ends_at: "2026-07-04T00:00:00.000Z",
+                ends_at: "2026-06-18T00:00:00.000Z",
                 used_at: "2026-06-04T00:00:00.000Z",
                 converted_at: null,
                 expired_at: null,
-                days_remaining: 30
+                days_remaining: 14
               }
             })
           )
@@ -307,11 +310,11 @@ describe("api billing trial routes", () => {
                 active: true,
                 plan: "team",
                 started_at: "2026-06-04T00:00:00.000Z",
-                ends_at: "2026-07-04T00:00:00.000Z",
+                ends_at: "2026-06-18T00:00:00.000Z",
                 used_at: "2026-06-04T00:00:00.000Z",
                 converted_at: null,
                 expired_at: null,
-                days_remaining: 30
+                days_remaining: 14
               }
             })
           ),
@@ -319,7 +322,7 @@ describe("api billing trial routes", () => {
       }
     });
 
-    const allowed = await app.inject({
+    const soloFromSolo = await app.inject({
       method: "POST",
       url: "/v1/billing/checkout",
       headers: buildBillingHeaders(),
@@ -328,7 +331,7 @@ describe("api billing trial routes", () => {
         target_plan: "solo"
       }
     });
-    const rejected = await app.inject({
+    const soloFromTeam = await app.inject({
       method: "POST",
       url: "/v1/billing/checkout",
       headers: buildBillingHeaders(),
@@ -338,10 +341,77 @@ describe("api billing trial routes", () => {
       }
     });
 
-    expect(allowed.statusCode).toBe(200);
-    expect(createCheckoutLink).toHaveBeenCalledTimes(1);
-    expect(rejected.statusCode).toBe(409);
-    expect(rejected.json()).toEqual({ error: "invalid_plan_change" });
+    expect(soloFromSolo.statusCode).toBe(200);
+    expect(soloFromTeam.statusCode).toBe(200);
+    expect(createCheckoutLink).toHaveBeenCalledTimes(2);
+    await app.close();
+  });
+
+  it("switches active trial tiers via POST /v1/billing/trial/plan and maps inactive/unavailable errors", async (): Promise<void> => {
+    const switchedSummary = buildBillingSummary({
+      plan: "business",
+      billing_state: "trialing",
+      trial: {
+        available: false,
+        active: true,
+        plan: "business",
+        started_at: "2026-06-04T00:00:00.000Z",
+        ends_at: "2026-06-18T00:00:00.000Z",
+        used_at: "2026-06-04T00:00:00.000Z",
+        converted_at: null,
+        expired_at: null,
+        days_remaining: 14
+      }
+    });
+    const switchTrialPlan = vi
+      .fn()
+      .mockResolvedValueOnce(switchedSummary)
+      .mockResolvedValueOnce("trial_not_active")
+      .mockResolvedValueOnce("trial_unavailable");
+    const app = createServer({
+      billingManagement: {
+        switchTrialPlan
+      }
+    });
+
+    try {
+      const ok = await app.inject({
+        method: "POST",
+        url: "/v1/billing/trial/plan",
+        headers: buildBillingHeaders(),
+        cookies: buildBillingCookies(),
+        payload: { target_plan: "business" }
+      });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json().billing.plan).toBe("business");
+      expect(switchTrialPlan).toHaveBeenCalledWith({
+        organization_id: "org_123",
+        target_plan: "business",
+        now: expect.any(String)
+      });
+
+      const notActive = await app.inject({
+        method: "POST",
+        url: "/v1/billing/trial/plan",
+        headers: buildBillingHeaders(),
+        cookies: buildBillingCookies(),
+        payload: { target_plan: "team" }
+      });
+      expect(notActive.statusCode).toBe(409);
+      expect(notActive.json()).toEqual({ error: "trial_not_active" });
+
+      const unavailable = await app.inject({
+        method: "POST",
+        url: "/v1/billing/trial/plan",
+        headers: buildBillingHeaders(),
+        cookies: buildBillingCookies(),
+        payload: { target_plan: "business" }
+      });
+      expect(unavailable.statusCode).toBe(409);
+      expect(unavailable.json()).toEqual({ error: "trial_unavailable" });
+    } finally {
+      await app.close();
+    }
   });
 
   it("rejects capacity mutations during an active no-card trial", async (): Promise<void> => {

@@ -15,7 +15,6 @@ import { CreditCardIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CalloutCard } from "../components/system/callout-card.js";
-import { BillingPurchaseNotice } from "../components/system/billing-purchase-notice.js";
 import { PageHeader } from "../components/system/page-header.js";
 import { PlanBadge } from "../components/system/plan-badge.js";
 import { UsageMeter } from "../components/system/usage-meter.js";
@@ -32,6 +31,7 @@ import {
   getBillingSummary,
   openBillingPortal,
   startBillingTrial,
+  switchBillingTrialPlan,
   type BillingSummaryRecord
 } from "../lib/api.js";
 import { showErrorToast, showSuccessToast } from "../lib/notify.js";
@@ -54,8 +54,6 @@ import {
   formatPlanName,
   formatTrialDaysRemaining,
   getBillingWindowRefreshDelay,
-  getBillingFirstPurchaseEligibility,
-  formatPurchaseUnlockDate,
   resolveRequestedTrialPlan,
   writePendingBillingCheckout
 } from "./billing-page-helpers.js";
@@ -76,6 +74,9 @@ export function BillingPage(): JSX.Element {
     sequence: number;
   } | null>(null);
   const [activeTrialStartPlan, setActiveTrialStartPlan] = useState<
+    "solo" | "team" | "business" | null
+  >(null);
+  const [activeTrialSwitchPlan, setActiveTrialSwitchPlan] = useState<
     "solo" | "team" | "business" | null
   >(null);
   const [isOpeningPortal, setIsOpeningPortal] = useState(false);
@@ -114,12 +115,6 @@ export function BillingPage(): JSX.Element {
       { replace: true }
     );
   }, [requestedPaidPlan, requestedInterval, setSearchParams]);
-  const purchaseEligibility = billing === null ? null : getBillingFirstPurchaseEligibility(billing);
-  const purchaseUnlocksAt =
-    purchaseEligibility?.allowed === false && !workspaceOffer?.early_purchase_allowed
-      ? purchaseEligibility.unlocks_at
-      : null;
-
   const { loadError, isRetrying, retry } = useBillingCheckoutSync({
     checkoutSessionId,
     checkoutStatus,
@@ -156,14 +151,10 @@ export function BillingPage(): JSX.Element {
         return;
       }
 
-      const delays = [usageWindowEndsAt, purchaseUnlocksAt]
-        .filter((value): value is string => value !== null)
-        .map((value) => getBillingWindowRefreshDelay(value))
-        .filter((value): value is number => value !== null);
-      if (delays.length === 0) {
+      const delay = getBillingWindowRefreshDelay(usageWindowEndsAt);
+      if (delay === null) {
         return;
       }
-      const delay = Math.min(...delays);
 
       timeoutId = window.setTimeout(() => {
         void refreshBillingSummary();
@@ -226,7 +217,7 @@ export function BillingPage(): JSX.Element {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("focus", handleFocus);
     };
-  }, [billing?.usage_window.ends_at, purchaseUnlocksAt, commitBilling]);
+  }, [billing?.usage_window.ends_at, commitBilling]);
 
   function handleCheckout(targetPlan: PaidTierName): void {
     setCheckoutRequest((previous) => ({
@@ -276,9 +267,28 @@ export function BillingPage(): JSX.Element {
     }
   }
 
+  async function handleSwitchTrialPlan(targetPlan: "solo" | "team" | "business"): Promise<void> {
+    setActiveTrialSwitchPlan(targetPlan);
+
+    try {
+      const nextBilling = await switchBillingTrialPlan(targetPlan);
+      commitBilling(nextBilling);
+      showSuccessToast(`Switched active trial to ${formatPlanName(targetPlan)}.`);
+    } catch (error) {
+      if (error instanceof Error && error.message === "trial_not_active") {
+        showErrorToast("Trial tier switching is only available during an active trial.");
+      } else if (error instanceof Error && error.message === "trial_unavailable") {
+        showErrorToast(`${formatPlanName(targetPlan)} trial is currently unavailable.`);
+      } else {
+        showErrorToast("Could not switch trial tier right now.");
+      }
+    } finally {
+      setActiveTrialSwitchPlan(null);
+    }
+  }
+
   const canChangeBilling = billing !== null;
-  const isPurchaseLocked =
-    purchaseEligibility?.allowed === false && !workspaceOffer?.early_purchase_allowed;
+  const isEmailVerified = session === null || session.email_verified_at !== null;
   const isTrialActive = billing?.trial.active === true;
   const canShowCustomerReferral = billing !== null && (billing.plan === "free" || isTrialActive);
   const activeTrialPlan = billing?.trial.plan;
@@ -286,6 +296,9 @@ export function BillingPage(): JSX.Element {
   const preferredTrialPlan = requestedTrialPlan ?? "solo";
   const alternateTrialPlans = (["solo", "team", "business"] as const).filter(
     (plan) => plan !== preferredTrialPlan
+  );
+  const switchableTrialPlans = (["solo", "team", "business"] as const).filter(
+    (plan) => plan !== activeTrialPlan
   );
   const isBillingManagedInternally =
     billing !== null &&
@@ -299,41 +312,44 @@ export function BillingPage(): JSX.Element {
   const trialCallout =
     billing === null ? null : isTrialActive ? (
       <CalloutCard
-        eyebrow="Trial active"
+        eyebrow="14-day trial active"
         title={`${trialDaysRemaining ?? "Active"} in your ${formatPlanName(activeTrialPlan ?? billing.plan)} trial`}
-        description={`Trial access stays active through ${formatDate(billing.trial.ends_at ?? billing.usage_window.ends_at)}. No credit card is required until you convert, and extra capacity remains locked during the trial.`}
+        description={`Trial access stays active through ${formatDate(billing.trial.ends_at ?? billing.usage_window.ends_at)}. You can switch between Solo, Team, and Business during your trial without resetting the end date, or convert to any paid plan right away. Extra capacity unlocks after paid conversion.`}
         tone="neutral"
       >
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
-            disabled={isPurchaseLocked}
+            disabled={!isEmailVerified}
             onClick={() => void handleCheckout(primaryTrialCheckoutPlan)}
           >
             <CreditCardIcon data-icon="inline-start" />
             {`Convert to ${formatPlanName(primaryTrialCheckoutPlan)} paid`}
           </Button>
-          {activeTrialPlan === "solo" ? (
+          {switchableTrialPlans.map((trialPlan) => (
             <Button
+              key={trialPlan}
               type="button"
               variant="outline"
-              disabled={isPurchaseLocked}
-              onClick={() => void handleCheckout("team")}
+              disabled={activeTrialSwitchPlan !== null}
+              onClick={() => void handleSwitchTrialPlan(trialPlan)}
             >
-              Upgrade to Team
+              {activeTrialSwitchPlan === trialPlan
+                ? "Switching trial..."
+                : `Try ${formatPlanName(trialPlan)}`}
             </Button>
-          ) : null}
+          ))}
         </div>
       </CalloutCard>
     ) : billing.plan === "free" && billing.trial.available ? (
       <CalloutCard
-        eyebrow="30-day no-card trial"
+        eyebrow="14-day no-card trial"
         title={
           requestedTrialPlan === null
             ? "Start a paid-plan trial before you subscribe"
             : `${formatPlanName(preferredTrialPlan)} trial ready to start`
         }
-        description="Trials include the full paid allowance for the selected plan. No credit card is required, and extra capacity stays unavailable until you convert to paid."
+        description="Start one 14-day no-card trial and switch freely between Solo, Team, and Business during your trial window. You can also subscribe to any paid plan immediately once your email is verified."
         tone="neutral"
       >
         <div className="flex flex-wrap gap-2">
@@ -367,15 +383,15 @@ export function BillingPage(): JSX.Element {
         title="This account has already used its free trial"
         description={
           billing.trial.plan === null
-            ? `A new ${formatPlanName(requestedTrialPlan)} trial cannot be started here.${isPurchaseLocked ? " Contact us for help subscribing." : " Paid checkout is still available."}`
-            : `This account already used the ${formatPlanName(billing.trial.plan)} trial.${isPurchaseLocked ? " Contact us for help subscribing." : ` Paid checkout is still available${billing.trial.expired_at === null ? "." : ` after it ended on ${formatDate(billing.trial.expired_at)}.`}`}`
+            ? `A new ${formatPlanName(requestedTrialPlan)} trial cannot be started here. Paid checkout is still available.`
+            : `This account already used its 14-day trial. Paid checkout is still available${billing.trial.expired_at === null ? "." : ` after it ended on ${formatDate(billing.trial.expired_at)}.`}`
         }
         tone="neutral"
       >
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
-            disabled={isPurchaseLocked}
+            disabled={!isEmailVerified}
             onClick={() => void handleCheckout(requestedTrialPlan)}
           >
             <CreditCardIcon data-icon="inline-start" />
@@ -431,8 +447,13 @@ export function BillingPage(): JSX.Element {
       ) : (
         <>
           {trialCallout}
-          {purchaseUnlocksAt !== null ? (
-            <BillingPurchaseNotice unlockDate={formatPurchaseUnlockDate(purchaseUnlocksAt)} />
+          {!isEmailVerified ? (
+            <CalloutCard
+              eyebrow="Email verification required"
+              title="Verify your email address before subscribing"
+              description="Paid checkout requires a verified email address on your owner account. Sign in with an email verification code to verify your address, then return to Billing."
+              tone="warning"
+            />
           ) : null}
 
           <div className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
@@ -465,7 +486,7 @@ export function BillingPage(): JSX.Element {
                       <>
                         <Button
                           type="button"
-                          disabled={!canChangeBilling || isPurchaseLocked}
+                          disabled={!canChangeBilling || !isEmailVerified}
                           onClick={() => void handleCheckout("solo")}
                         >
                           <CreditCardIcon data-icon="inline-start" />
@@ -474,7 +495,7 @@ export function BillingPage(): JSX.Element {
                         <Button
                           type="button"
                           variant="outline"
-                          disabled={!canChangeBilling || isPurchaseLocked}
+                          disabled={!canChangeBilling || !isEmailVerified}
                           onClick={() => void handleCheckout("team")}
                         >
                           Upgrade to Team
@@ -521,7 +542,7 @@ export function BillingPage(): JSX.Element {
                     }
                     offerClaim={workspaceOffer?.claim ?? null}
                     legacyDiscountEligible={workspaceOffer?.legacy_discount_eligible === true}
-                    earlyPurchaseAllowed={workspaceOffer?.early_purchase_allowed === true}
+                    emailVerified={isEmailVerified}
                     billing={billing}
                     requestedPlan={checkoutRequest}
                     onSubscriptionChange={setSubscription}

@@ -73,14 +73,16 @@ export function previewBillingOfferUpgrade(
 }
 export async function startBillingOfferCheckout(
   selection: BillingOfferSelection,
-  confirmationToken?: string
+  confirmationToken?: string,
+  turnstileToken?: string
 ): Promise<string> {
   const result = await request(
     "/v1/billing/checkout",
     "POST",
     {
       ...BillingOfferSelectionSchema.parse(selection),
-      ...(confirmationToken ? { confirmation_token: confirmationToken } : {})
+      ...(confirmationToken ? { confirmation_token: confirmationToken } : {}),
+      ...(turnstileToken ? { turnstile_token: turnstileToken } : {})
     },
     z.object({ url: z.string().url() }).strict()
   );

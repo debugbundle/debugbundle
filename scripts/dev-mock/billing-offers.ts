@@ -160,14 +160,14 @@ export function createBillingOfferMocks(context: Context) {
         const trial = blankTrial();
         trial.available = next.plan === "free";
         if (next.plan !== "free" && next.mode.startsWith("trial")) {
-          const days = next.mode === "trial" ? 8 : 0;
+          const days = next.mode === "trial" ? 4 : 0;
           Object.assign(trial, {
             active: true,
             plan: next.plan,
             started_at: new Date(Date.now() - days * 86400000).toISOString(),
             used_at: new Date(Date.now() - days * 86400000).toISOString(),
-            ends_at: new Date(Date.now() + (30 - days) * 86400000).toISOString(),
-            days_remaining: 30 - days
+            ends_at: new Date(Date.now() + (14 - days) * 86400000).toISOString(),
+            days_remaining: 14 - days
           });
         } else if (next.plan !== "free" && !internal)
           trial.converted_at = new Date(clock).toISOString();
@@ -288,16 +288,6 @@ export function createBillingOfferMocks(context: Context) {
         )
           return error("upgrade_confirmation_required");
       } else {
-        if (
-          !getFirstPurchaseEligibility(
-            {
-              trial_started_at: context.trial().started_at,
-              previously_paid: context.trial().converted_at !== null
-            },
-            Date.now()
-          ).allowed
-        )
-          return error("paid_purchase_locked");
         if (
           !canCheckoutToBillingPlan(
             { plan: context.plan(), trial: context.trial() },

@@ -48,6 +48,7 @@ describe("mcp billing tools", () => {
       "billing_plan_change",
       "get_billing_summary",
       "start_trial",
+      "switch_trial_plan",
       "increase_capacity",
       "schedule_capacity_reduction",
       "cancel_capacity_reduction"
@@ -89,9 +90,11 @@ describe("mcp billing tools", () => {
   });
 
   it("returns billing payloads for all operations", async () => {
+    const switchTrialPlan = vi.fn().mockResolvedValue({ ...billingFixture, plan: "team" });
     const tools = createBillingMcpTools({
       getBillingSummary: vi.fn().mockResolvedValue(billingFixture),
       startTrial: vi.fn().mockResolvedValue(billingFixture),
+      switchTrialPlan,
       increaseCapacity: vi.fn().mockResolvedValue({
         ...billingFixture,
         capacity_units: { ...billingFixture.capacity_units, additional_purchased: 4, total: 7 }
@@ -107,6 +110,14 @@ describe("mcp billing tools", () => {
     await expect(
       tools.start_trial({ bearerToken: "dbundle_mem_x", targetPlan: "team" })
     ).resolves.toEqual({ billing: billingFixture });
+
+    await expect(
+      tools.switch_trial_plan({ bearerToken: "dbundle_mem_x", targetPlan: "team" })
+    ).resolves.toEqual({ billing: { ...billingFixture, plan: "team" } });
+    expect(switchTrialPlan).toHaveBeenCalledExactlyOnceWith({
+      bearerToken: "dbundle_mem_x",
+      targetPlan: "team"
+    });
 
     await expect(
       tools.increase_capacity({ bearerToken: "dbundle_mem_x", targetAdditionalCapacityUnits: 4 })

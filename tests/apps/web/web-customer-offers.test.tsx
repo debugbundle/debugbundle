@@ -112,7 +112,7 @@ it("reviews an available promotion without a saved claim before sending a purcha
     />
   );
   await user.click(await screen.findByRole("button", { name: "Review price" }));
-  expect(await screen.findByText("$3.50")).toBeVisible();
+  expect(await screen.findByText("$13.30")).toBeVisible();
   expect(writes).toHaveLength(1);
   expect(navigate).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Continue to Stripe" }));
@@ -236,8 +236,8 @@ it.each([false, true])(
         name: fresh ? "Review price" : "Review introductory price"
       })
     );
-    expect(await screen.findByText("$153.60")).toBeVisible();
-    expect(screen.getByText("$192.00/year")).toBeVisible();
+    expect(await screen.findByText("$374.40")).toBeVisible();
+    expect(screen.getByText("$468.00/year")).toBeVisible();
     expect(
       screen.getByText(/only to the first eligible invoice, even after a trial/)
     ).toBeVisible();
@@ -264,17 +264,17 @@ it.each([false, true])(
     expect(navigate).not.toHaveBeenCalled();
   }
 );
-it("does not let a code alone override the seven-day purchase protection", async () => {
+it("allows immediate introductory price review on day 0 of a trial when email is verified and blocks it when unverified", async () => {
   const billing = createBillingSummary({ plan: "team", billing_state: "trialing" });
   billing.trial.active = true;
   billing.trial.plan = "team";
   billing.trial.started_at = new Date().toISOString();
-  billing.trial.ends_at = new Date(Date.now() + 30 * 86400000).toISOString();
-  render(
+  billing.trial.ends_at = new Date(Date.now() + 14 * 86400000).toISOString();
+  const { rerender } = render(
     <BillingSubscriptionControl
       billing={billing}
       offerClaim={offerClaim}
-      earlyPurchaseAllowed={false}
+      emailVerified={false}
       offerReady
       onNavigate={vi.fn()}
       onRefresh={vi.fn()}
@@ -282,7 +282,19 @@ it("does not let a code alone override the seven-day purchase protection", async
     />
   );
   expect(await screen.findByRole("button", { name: "Review introductory price" })).toBeDisabled();
-  expect(screen.getByText(/Paid purchases open after seven full trial days/)).toBeVisible();
+  expect(screen.getByText(/Verify your email address before starting a paid subscription/i)).toBeVisible();
+  rerender(
+    <BillingSubscriptionControl
+      billing={billing}
+      offerClaim={offerClaim}
+      emailVerified
+      offerReady
+      onNavigate={vi.fn()}
+      onRefresh={vi.fn()}
+      requestedPlan={{ plan: "team", sequence: 1 }}
+    />
+  );
+  expect(await screen.findByRole("button", { name: "Review introductory price" })).toBeEnabled();
 });
 it("allows a fresh review and successful purchase after a definitive pre-admission rejection", async () => {
   const user = userEvent.setup(),
@@ -337,12 +349,12 @@ it("allows a fresh review and successful purchase after a definitive pre-admissi
     />
   );
   await user.click(await screen.findByRole("button", { name: "Review introductory price" }));
-  await screen.findByText("$4.00");
+  await screen.findByText("$15.20");
   await user.click(screen.getByRole("button", { name: "Continue to Stripe" }));
   await screen.findByRole("alert");
   expect(screen.getByRole("button", { name: "Review introductory price" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "Review introductory price" }));
-  await screen.findByText("$3.50");
+  await screen.findByText("$13.30");
   await user.click(screen.getByRole("button", { name: "Continue to Stripe" }));
   await waitFor(() =>
     expect(navigate).toHaveBeenCalledWith("https://checkout.stripe.com/refreshed")

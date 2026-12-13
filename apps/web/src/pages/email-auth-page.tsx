@@ -12,9 +12,14 @@ import { Input } from "../components/ui/input.js";
 import { Notice } from "../components/ui/notice.js";
 import { Separator } from "../components/ui/separator.js";
 import { buildApiUrl, requestEmailCode, verifyEmailCode } from "../lib/api.js";
+import { ApiRequestError } from "../lib/api-client.js";
 import { showSuccessToast } from "../lib/notify.js";
 import { pendingGithubFinding, setGithubFindingReturn } from "../lib/security-finding-link.js";
 import { useSession } from "../lib/session.js";
+import {
+  resolveTurnstileSiteKey,
+  TurnstileWidget
+} from "../components/system/turnstile-widget.js";
 const GITHUB_START_HREF = buildApiUrl("/v1/auth/github/start");
 const SIGNUP_TRIAL_STORAGE_KEY = "debugbundle.auth.signup_trial";
 type AuthStep = "request" | "verify";
@@ -211,6 +216,9 @@ function EmailAuthPage({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [offerLoading, setOfferLoading] = useState(searchParams.has("offer"));
   const [postVerifyRedirectPath, setPostVerifyRedirectPath] = useState<string | null>(null);
+  const turnstileSiteKey = resolveTurnstileSiteKey();
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const postAuthPath = resolvePostAuthPath(searchParams.get("next"));
   const hasTrialQuery = searchParams.has("trial");
   const requestedTrialPlan =
@@ -291,6 +299,14 @@ function EmailAuthPage({
       return;
     }
 
+    if (step === "request" && turnstileSiteKey !== null && turnstileToken === null) {
+      setRequestError({
+        title: "Verification required",
+        description: "Complete the security verification check before requesting a sign-in code."
+      });
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -298,10 +314,12 @@ function EmailAuthPage({
         await requestEmailCode({
           email: normalizedEmail,
           accepted_terms: true,
-          ...(requestedTrialPlan === null ? {} : { requested_trial_plan: requestedTrialPlan })
+          ...(requestedTrialPlan === null ? {} : { requested_trial_plan: requestedTrialPlan }),
+          ...(turnstileToken === null ? {} : { turnstile_token: turnstileToken })
         });
         setStep("verify");
         setCode("");
+        setTurnstileToken(null);
         showSuccessToast("Sign-in code sent successfully.");
       } else {
         const nextPath = trialIntentRedirectPath;
@@ -315,19 +333,42 @@ function EmailAuthPage({
         writeStoredSignupTrialPlan(null);
         showSuccessToast("Signed in successfully.");
       }
-    } catch {
-      setRequestError(
-        step === "request"
-          ? {
-              title: "Code could not be sent",
-              description:
-                "We could not send a sign-in code right now. Check the address and try again."
-            }
-          : {
-              title: "Code was not accepted",
-              description: "That code is invalid or expired. Request a new code and try again."
-            }
-      );
+    } catch (error) {
+      if (step === "request" && turnstileSiteKey !== null) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((value) => value + 1);
+      }
+      if (
+        error instanceof ApiRequestError &&
+        (error.code === "turnstile_token_required" ||
+          error.code === "turnstile_verification_failed")
+      ) {
+        setRequestError({
+          title: "Verification check failed",
+          description: "Complete the security verification check and try again."
+        });
+      } else if (
+        error instanceof ApiRequestError &&
+        (error.status === 429 || error.code === "rate_limited")
+      ) {
+        setRequestError({
+          title: "Too many requests",
+          description: "Wait a moment before requesting another sign-in code."
+        });
+      } else {
+        setRequestError(
+          step === "request"
+            ? {
+                title: "Code could not be sent",
+                description:
+                  "We could not send a sign-in code right now. Check the address and try again."
+              }
+            : {
+                title: "Code was not accepted",
+                description: "That code is invalid or expired. Request a new code and try again."
+              }
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -346,17 +387,32 @@ function EmailAuthPage({
       return;
     }
 
+    if (turnstileSiteKey !== null && turnstileToken === null) {
+      setStep("request");
+      setRequestError({
+        title: "Verification required",
+        description: "Complete the security verification check to request a new sign-in code."
+      });
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
       await requestEmailCode({
         email: normalizedEmail,
         accepted_terms: true,
-        ...(requestedTrialPlan === null ? {} : { requested_trial_plan: requestedTrialPlan })
+        ...(requestedTrialPlan === null ? {} : { requested_trial_plan: requestedTrialPlan }),
+        ...(turnstileToken === null ? {} : { turnstile_token: turnstileToken })
       });
       setCode("");
+      setTurnstileToken(null);
       showSuccessToast("New sign-in code sent successfully.");
     } catch {
+      if (turnstileSiteKey !== null) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((value) => value + 1);
+      }
       setRequestError({
         title: "Code could not be resent",
         description: "We could not resend the sign-in code right now. Try again in a moment."
@@ -371,6 +427,10 @@ function EmailAuthPage({
     setCode("");
     setFieldErrors({});
     setRequestError(null);
+    if (turnstileSiteKey !== null) {
+      setTurnstileToken(null);
+      setTurnstileResetKey((value) => value + 1);
+    }
   }
 
   const emailErrorId = fieldErrors.email === undefined ? undefined : "email-auth-email-error";
@@ -418,7 +478,7 @@ function EmailAuthPage({
               title={`${formatRequestedTrialPlanName(requestedTrialPlan)} trial selected`}
               tone="info"
             >
-              You&apos;re starting with a 30-day no-card trial.
+              You&apos;re starting with a 14-day no-card trial.
             </Notice>
           )}
           {isVerifyStep ? (
@@ -489,6 +549,17 @@ function EmailAuthPage({
                   </Notice>
                 )}
               </Field>
+              <TurnstileWidget
+                siteKey={turnstileSiteKey}
+                action="auth_request_code"
+                resetKey={turnstileResetKey}
+                onToken={(token) => {
+                  setTurnstileToken(token);
+                  if (token !== null) {
+                    setRequestError(null);
+                  }
+                }}
+              />
             </>
           )}
           {requestError === null ? null : (

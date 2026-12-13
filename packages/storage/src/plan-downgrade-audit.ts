@@ -6,6 +6,7 @@ import type { Queryable } from "./types.js";
 
 export type PlanDowngradeTriggerSource =
   | "trial_expiry"
+  | "trial_plan_switch"
   | "stripe_sync"
   | "checkout_confirmation"
   | "admin_override";

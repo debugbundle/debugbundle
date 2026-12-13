@@ -85,6 +85,7 @@ export const CLI_USAGE_LINES = [
   "  debugbundle billing plan-change cancel --schedule-id <id> [--auth-file <path>] [--json]",
   "  debugbundle billing get [--auth-file <path>] [--json]",
   "  debugbundle billing trial start --plan <solo|team|business> [--auth-file <path>] [--json]",
+  "  debugbundle billing trial switch --plan <solo|team|business> [--auth-file <path>] [--json]",
   "  debugbundle billing capacity increase --target-additional-capacity-units <n> [--auth-file <path>] [--json]",
   "  debugbundle billing capacity schedule-reduction --target-additional-capacity-units <n> [--auth-file <path>] [--json]",
   "  debugbundle billing capacity cancel-reduction [--auth-file <path>] [--json]",

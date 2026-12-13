@@ -7,7 +7,6 @@ import {
   getBillingCatalogPrice,
   getTierCapabilities
 } from "../../packages/shared-types/src/index.js";
-import { getFirstPurchaseEligibility } from "../../packages/shared-types/src/first-purchase-eligibility.js";
 import type { PaidTierName, TierName } from "../../packages/shared-types/src/index.js";
 import { createBillingOfferMocks } from "./billing-offers.js";
 import type { BillingSummaryRecord } from "../../apps/web/src/lib/api-types.js";
@@ -191,26 +190,19 @@ export function createBillingMocks(data: ReturnType<typeof createDevMockFixtures
         }
       });
     }
-    if (method === "POST" && ["/v1/billing/checkout", "/v1/billing/trial/start"].includes(path)) {
+    if (
+      method === "POST" &&
+      ["/v1/billing/checkout", "/v1/billing/trial/start", "/v1/billing/trial/plan"].includes(path)
+    ) {
       const input = z
         .object({
           target_plan: z.enum(["solo", "team", "business"]),
-          confirmation_token: z.string().optional()
+          confirmation_token: z.string().optional(),
+          turnstile_token: z.string().optional()
         })
         .safeParse(payload);
       if (!input.success) return invalid();
       if (path.endsWith("/checkout")) {
-        if (
-          trial.active &&
-          !getFirstPurchaseEligibility(
-            {
-              trial_started_at: trial.started_at,
-              previously_paid: false
-            },
-            Date.now()
-          ).allowed
-        )
-          return reply({ error: "paid_purchase_locked" }, 409);
         if (plan === "solo" && !trial.active && input.data.target_plan === "team") {
           if (
             !upgradeQuote ||
@@ -227,17 +219,23 @@ export function createBillingMocks(data: ReturnType<typeof createDevMockFixtures
         checkouts.set(id, input.data.target_plan);
         return reply({ url: `/billing?checkout=success&session_id=${id}` });
       }
+      if (path.endsWith("/trial/plan")) {
+        if (!trial.active) return reply({ error: "trial_not_active" }, 409);
+        setPlan(input.data.target_plan);
+        trial = { ...trial, plan: input.data.target_plan };
+        return reply({ billing: billing() });
+      }
       setPlan(input.data.target_plan);
       trial = {
         available: false,
         active: true,
         plan: input.data.target_plan,
         started_at: now,
-        ends_at: new Date(Date.now() + 30 * 86400000).toISOString(),
+        ends_at: new Date(Date.now() + 14 * 86400000).toISOString(),
         used_at: now,
         converted_at: null,
         expired_at: null,
-        days_remaining: 30
+        days_remaining: 14
       };
       return reply({ billing: billing() });
     }

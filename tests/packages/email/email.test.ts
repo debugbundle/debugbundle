@@ -555,7 +555,7 @@ describe("email package", () => {
     const entryIds = new Set(SYSTEM_EMAIL_REVIEW_ENTRIES.map((entry) => entry.id));
 
     expect(entryIds.has("trial-started")).toBe(true);
-    expect(entryIds.has("trial-ending-soon-7-day")).toBe(true);
+    expect(entryIds.has("trial-ending-soon-3-day")).toBe(true);
     expect(entryIds.has("trial-ending-soon-1-day")).toBe(true);
     expect(entryIds.has("trial-expired")).toBe(true);
     expect(entryIds.has("trial-converted")).toBe(true);
@@ -572,7 +572,7 @@ describe("email package", () => {
       organizationName: "Acme <Prod>",
       trialPlan: "team",
       trialEndsAt: "2026-06-30",
-      daysRemaining: 7,
+      daysRemaining: 3,
       billingUrl: "https://app.debugbundle.test/billing?view=<trial>"
     });
     const expired = renderTrialExpiredEmail({
@@ -589,13 +589,13 @@ describe("email package", () => {
     });
 
     expect(started.subject).toContain("trial has started");
-    expect(started.text).toContain('Your 30-day team trial for "Acme <Prod>" is active now.');
+    expect(started.text).toContain('Your 14-day team trial for "Acme <Prod>" is active now.');
     expect(started.text).toContain("Extra purchased capacity requires paid conversion.");
     expect(started.html).toContain("Acme &lt;Prod&gt;");
     expect(started.html).toContain("View billing");
 
-    expect(reminder.subject).toContain("7 day(s) left");
-    expect(reminder.text).toContain("ends in 7 day(s)");
+    expect(reminder.subject).toContain("3 day(s) left");
+    expect(reminder.text).toContain("ends in 3 day(s)");
     expect(reminder.text).toContain("DebugBundle will pause:");
     expect(reminder.text).toContain(
       "Slack destinations plus Slack alert and weekly digest channels"

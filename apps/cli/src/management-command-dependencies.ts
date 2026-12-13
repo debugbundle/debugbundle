@@ -55,7 +55,8 @@ import type {
   getBillingSummaryWithAuthCommand as defaultGetBillingSummaryCommand,
   increaseBillingCapacityWithAuthCommand as defaultIncreaseBillingCapacityCommand,
   scheduleBillingCapacityReductionWithAuthCommand as defaultScheduleBillingCapacityReductionCommand,
-  startBillingTrialWithAuthCommand as defaultStartBillingTrialCommand
+  startBillingTrialWithAuthCommand as defaultStartBillingTrialCommand,
+  switchBillingTrialPlanWithAuthCommand as defaultSwitchBillingTrialPlanCommand
 } from "./billing-commands.js";
 import type {
   createProjectGitHubRuleWithAuthCommand as defaultCreateProjectGitHubRuleCommand,
@@ -147,6 +148,7 @@ import type {
 export type ManagementCommandDependencies = {
   getBillingSummaryCommand?: typeof defaultGetBillingSummaryCommand;
   startBillingTrialCommand?: typeof defaultStartBillingTrialCommand;
+  switchBillingTrialPlanCommand?: typeof defaultSwitchBillingTrialPlanCommand;
   increaseBillingCapacityCommand?: typeof defaultIncreaseBillingCapacityCommand;
   scheduleBillingCapacityReductionCommand?: typeof defaultScheduleBillingCapacityReductionCommand;
   cancelBillingCapacityReductionCommand?: typeof defaultCancelBillingCapacityReductionCommand;

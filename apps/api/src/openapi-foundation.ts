@@ -1,5 +1,6 @@
 import { billingPlanChangeOperations } from "./openapi-billing-plan-change.js";
 import { billingOfferOperations } from "./openapi-billing-offers.js";
+import { BillingTrialStartBodySchema } from "./schemas.js";
 import {
   BillingOfferSelectionSchema,
   BillingOfferQuoteSchema
@@ -458,6 +459,42 @@ export function foundationOperations(): OperationSpec[] {
 
     {
       method: "post",
+      path: "/v1/billing/trial/start",
+      operationId: "startBillingTrial",
+      summary: "Start an eligible 14-day no-card trial",
+      tags: ["Billing"],
+      security: anyMemberAuth,
+      requestBody: component("BillingTrialStartBody", BillingTrialStartBodySchema),
+      responses: {
+        "200": { description: "Updated billing summary.", schema: billingSummaryResponse },
+        "400": { description: "Invalid request body.", schema: apiError },
+        "401": { description: "Authentication is invalid.", schema: apiError },
+        "403": { description: "Owner access is required.", schema: apiError },
+        "404": { description: "Billing was not found or is unavailable.", schema: apiError },
+        "409": { description: "Account is no longer eligible to start a trial.", schema: apiError }
+      }
+    },
+
+    {
+      method: "post",
+      path: "/v1/billing/trial/plan",
+      operationId: "switchBillingTrialPlan",
+      summary: "Switch the active 14-day no-card trial tier without resetting the deadline",
+      tags: ["Billing"],
+      security: anyMemberAuth,
+      requestBody: component("BillingTrialSwitchBody", BillingTrialStartBodySchema),
+      responses: {
+        "200": { description: "Updated billing summary.", schema: billingSummaryResponse },
+        "400": { description: "Invalid request body.", schema: apiError },
+        "401": { description: "Authentication is invalid.", schema: apiError },
+        "403": { description: "Owner access is required.", schema: apiError },
+        "404": { description: "Billing was not found or is unavailable.", schema: apiError },
+        "409": { description: "No active trial or target trial tier unavailable.", schema: apiError }
+      }
+    },
+
+    {
+      method: "post",
       path: "/v1/billing/upgrade/preview",
       operationId: "previewBillingUpgrade",
       summary: "Preview a same-subscription Solo to Team upgrade",
@@ -544,17 +581,24 @@ export function foundationOperations(): OperationSpec[] {
             "Hosted Checkout URL for a new subscription, the same paid-upgrade invoice URL for authentication/payment recovery, or the billing return URL after that upgrade is applied.",
           schema: billingLinkResponse
         },
-        "400": { description: "Invalid request body.", schema: apiError },
+        "400": {
+          description: "Invalid request body or missing Turnstile verification token.",
+          schema: apiError
+        },
         "401": { description: "Browser session is missing or invalid.", schema: apiError },
-        "403": { description: "Owner access or a verified email is required.", schema: apiError },
+        "403": {
+          description: "Owner access, a verified email, or a valid Turnstile token is required.",
+          schema: apiError
+        },
         "404": { description: "Billing was not found or is unavailable.", schema: apiError },
         "409": {
           description:
-            "Invalid or unsafe plan change, first paid purchase locked until seven full trial days (paid_purchase_locked), or a durable checkout/subscription operation is still in progress.",
+            "Invalid or unsafe plan change, or a durable checkout/subscription operation is still in progress.",
           schema: apiError
         },
         "429": {
-          description: "Checkout admission limit reached; Retry-After is returned.",
+          description:
+            "Checkout admission limit reached (3/hour per user account, 5/hour per IP); Retry-After is returned.",
           schema: apiError
         },
         "503": {

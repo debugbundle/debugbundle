@@ -39,19 +39,30 @@ describe("local preview management data", () => {
     }
   );
 
-  it("keeps the first-purchase trial wait in the local simulation", () => {
+  it("allows immediate checkout and tier switching during the 14-day local trial", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date("2026-10-22T15:00:00Z"));
       const api = createDevMockApi();
-      expect(api.handle("POST", "/v1/billing/trial/start", { target_plan: "solo" }).status).toBe(
-        200
-      );
-      expect(api.handle("POST", "/v1/billing/checkout", { target_plan: "solo" })).toMatchObject({
-        status: 409,
-        body: { error: "paid_purchase_locked" }
+      const started = api.handle("POST", "/v1/billing/trial/start", { target_plan: "solo" });
+      expect(started.status).toBe(200);
+      const originalEndsAt = (started.body as { billing: { trial: { ends_at: string } } }).billing
+        .trial.ends_at;
+      expect(originalEndsAt).toBe("2026-11-05T15:00:00.000Z");
+
+      const switched = api.handle("POST", "/v1/billing/trial/plan", { target_plan: "team" });
+      expect(switched.status).toBe(200);
+      expect(switched.body).toMatchObject({
+        billing: {
+          plan: "team",
+          trial: {
+            active: true,
+            plan: "team",
+            ends_at: originalEndsAt
+          }
+        }
       });
-      vi.setSystemTime(new Date("2026-10-29T15:00:00Z"));
+
       expect(api.handle("POST", "/v1/billing/checkout", { target_plan: "solo" }).status).toBe(200);
     } finally {
       vi.useRealTimers();

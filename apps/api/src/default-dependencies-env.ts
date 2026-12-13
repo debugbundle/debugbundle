@@ -11,6 +11,7 @@ import {
   type Queryable
 } from "../../../packages/storage/src/index.js";
 import { buildPostgresSslConfig } from "../../../packages/storage/src/postgres-ssl.js";
+import { createTurnstileVerifierFromEnv } from "../../../packages/auth/src/index.js";
 import {
   createSesEmailTransport,
   formatProductFromEmail
@@ -164,6 +165,7 @@ export function createApiDependenciesFromEnv(
   const ingestionRateLimiter = createRedisIngestionRateLimiter({
     redisUrl: env["REDIS_URL"] ?? "redis://localhost:6379"
   });
+  const turnstileVerifier = createTurnstileVerifierFromEnv(env);
 
   const dependencies = createApiDependencies({
     smartReportConfig: configureSmartReports(env),
@@ -213,7 +215,8 @@ export function createApiDependenciesFromEnv(
       ? {}
       : { lifecycleWebhookFallbackSigningSecret }),
     authRateLimiter,
-    ingestionRateLimiter
+    ingestionRateLimiter,
+    ...(turnstileVerifier === undefined ? {} : { turnstileVerifier })
   });
 
   return {

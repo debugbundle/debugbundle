@@ -21,6 +21,7 @@ export interface AuthRateLimiter {
     subject?: string;
     bucket?: string;
     limit: number;
+    window_ms?: number;
     now?: string;
   }): Promise<IngestionRateLimitResult>;
   checkAvailability?(): Promise<void>;

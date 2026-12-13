@@ -408,6 +408,9 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       ? {}
       : { ingestionRateLimiter: input.ingestionRateLimiter }),
     ...(input.authRateLimiter === undefined ? {} : { authRateLimiter: input.authRateLimiter }),
+    ...(input.turnstileVerifier === undefined
+      ? {}
+      : { turnstileVerifier: input.turnstileVerifier }),
     auditLogging: auditLogStore,
     memberAuth,
     agentTokens: createAgentTokenStore(input.db),

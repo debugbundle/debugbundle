@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { getFirstPurchaseEligibility } from "../../shared-types/src/first-purchase-eligibility.js";
 import {
   OfferPolicySchema,
   ProgrammeError,
@@ -208,16 +207,15 @@ export async function readOfferPurchaseEligibility(
   organizationId: string
 ): Promise<{ allowed: boolean; previously_paid: boolean }> {
   const row = (
-    await tx.query<{ trial_started_at: string | null; previously_paid: boolean }>(
-      `SELECT to_jsonb(o)->>'trial_started_at' AS trial_started_at,
-      EXISTS(SELECT 1 FROM processed_billing_events receipt WHERE receipt.organization_id=o.id AND receipt.event_type='invoice.paid') AS previously_paid
+    await tx.query<{ previously_paid: boolean }>(
+      `SELECT EXISTS(SELECT 1 FROM processed_billing_events receipt WHERE receipt.organization_id=o.id AND receipt.event_type='invoice.paid') AS previously_paid
       FROM organizations o WHERE o.id=$1`,
       [organizationId]
     )
   ).rows[0];
   return row
     ? {
-        allowed: getFirstPurchaseEligibility(row, Date.now()).allowed,
+        allowed: true,
         previously_paid: row.previously_paid
       }
     : { allowed: false, previously_paid: false };

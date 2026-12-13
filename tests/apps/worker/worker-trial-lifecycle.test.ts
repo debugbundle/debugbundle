@@ -45,11 +45,11 @@ describe("worker trial lifecycle", () => {
       organization_id: "org_123",
       project_id: null,
       kind: "trial_ending_soon",
-      dedupe_key: "trial_ending_soon:2026-07-01T00:00:00.000Z:7",
+      dedupe_key: "trial_ending_soon:2026-07-01T00:00:00.000Z:3",
       payload: {
         trial_plan: "team",
         trial_ends_at: "2026-07-01T00:00:00.000Z",
-        days_remaining: 7
+        days_remaining: 3
       },
       status: "pending",
       attempt_count: 0,
@@ -68,6 +68,31 @@ describe("worker trial lifecycle", () => {
       .mockResolvedValue({ delivery_id: "op_123", created: true });
     const recordTrialLifecycleEvent = vi.fn().mockResolvedValue(true);
 
+    const claimTrialEndingSoonNotificationCandidates = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          organization_id: "org_reminder_3",
+          current_plan: "team",
+          trial_plan: "team",
+          trial_started_at: "2026-06-13T12:00:00.000Z",
+          trial_ends_at: "2026-06-27T12:00:00.000Z",
+          trial_converted_at: null,
+          trial_expired_at: null
+        }
+      ])
+      .mockResolvedValueOnce([
+        {
+          organization_id: "org_reminder_1",
+          current_plan: "solo",
+          trial_plan: "solo",
+          trial_started_at: "2026-06-11T12:00:00.000Z",
+          trial_ends_at: "2026-06-25T12:00:00.000Z",
+          trial_converted_at: null,
+          trial_expired_at: null
+        }
+      ]);
+
     const result = await scheduleTrialLifecycleEmails({
       now: new Date("2026-06-24T12:00:00.000Z"),
       batchSize: 10,
@@ -77,36 +102,13 @@ describe("worker trial lifecycle", () => {
             organization_id: "org_started",
             current_plan: "team",
             trial_plan: "team",
-            trial_started_at: "2026-06-01T12:00:00.000Z",
-            trial_ends_at: "2026-07-01T12:00:00.000Z",
+            trial_started_at: "2026-06-10T12:00:00.000Z",
+            trial_ends_at: "2026-06-24T12:00:00.000Z",
             trial_converted_at: null,
             trial_expired_at: null
           }
         ]),
-        claimTrialEndingSoonNotificationCandidates: vi
-          .fn()
-          .mockResolvedValueOnce([
-            {
-              organization_id: "org_reminder_7",
-              current_plan: "team",
-              trial_plan: "team",
-              trial_started_at: "2026-06-01T12:00:00.000Z",
-              trial_ends_at: "2026-07-01T12:00:00.000Z",
-              trial_converted_at: null,
-              trial_expired_at: null
-            }
-          ])
-          .mockResolvedValueOnce([
-            {
-              organization_id: "org_reminder_1",
-              current_plan: "solo",
-              trial_plan: "solo",
-              trial_started_at: "2026-06-01T12:00:00.000Z",
-              trial_ends_at: "2026-06-25T12:00:00.000Z",
-              trial_converted_at: null,
-              trial_expired_at: null
-            }
-          ]),
+        claimTrialEndingSoonNotificationCandidates,
         claimExpiredTrialCandidates: vi.fn().mockResolvedValue([
           {
             organization_id: "org_expired",
@@ -148,6 +150,26 @@ describe("worker trial lifecycle", () => {
     });
     expect(queueOrganizationOperationalEmailDelivery).toHaveBeenCalledTimes(5);
     expect(recordTrialLifecycleEvent).toHaveBeenCalledTimes(5);
+    expect(claimTrialEndingSoonNotificationCandidates).toHaveBeenNthCalledWith(1, {
+      reminder_days: 3,
+      now: "2026-06-24T12:00:00.000Z",
+      limit: 10
+    });
+    expect(claimTrialEndingSoonNotificationCandidates).toHaveBeenNthCalledWith(2, {
+      reminder_days: 1,
+      now: "2026-06-24T12:00:00.000Z",
+      limit: 10
+    });
+    expect(recordTrialLifecycleEvent).toHaveBeenCalledWith({
+      organization_id: "org_reminder_3",
+      event_type: "trial_ending_soon_3d_email",
+      dedupe_key: "2026-06-27T12:00:00.000Z:3"
+    });
+    expect(recordTrialLifecycleEvent).toHaveBeenCalledWith({
+      organization_id: "org_reminder_1",
+      event_type: "trial_ending_soon_1d_email",
+      dedupe_key: "2026-06-25T12:00:00.000Z:1"
+    });
     expect(recordTrialLifecycleEvent).toHaveBeenCalledWith({
       organization_id: "org_expired",
       event_type: "trial_expired",
@@ -269,7 +291,7 @@ describe("worker trial lifecycle", () => {
     expect(emailTransport.send).toHaveBeenCalledWith(
       expect.objectContaining({
         to: ["owner@example.com"],
-        subject: expect.stringContaining("7 day(s) left")
+        subject: expect.stringContaining("3 day(s) left")
       })
     );
     expect(markOperationalEmailDeliveryAttempt).toHaveBeenCalledWith(

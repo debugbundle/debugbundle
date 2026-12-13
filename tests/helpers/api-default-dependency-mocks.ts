@@ -222,7 +222,8 @@ vi.mock("../../packages/auth/src/index.js", () => ({
   createGitHubOAuthClient: createGitHubOAuthClientMock,
   createGitHubCliAuthService: createGitHubCliAuthServiceMock,
   createAccountDeletionChallengeService: createAccountDeletionChallengeServiceMock,
-  createWebSessionAuthService: createWebSessionAuthServiceMock
+  createWebSessionAuthService: createWebSessionAuthServiceMock,
+  createTurnstileVerifierFromEnv: () => undefined
 }));
 
 vi.mock("../../packages/email/src/index.js", () => ({

@@ -80,10 +80,10 @@ export function renderTrialStartedEmail(input: TrialStartedEmailInput): BillingE
   return {
     subject: `DebugBundle: your ${input.trialPlan} trial has started`,
     text: [
-      `Your 30-day ${input.trialPlan} trial for "${input.organizationName}" is active now.`,
+      `Your 14-day ${input.trialPlan} trial for "${input.organizationName}" is active now.`,
       `Trial end: ${input.trialEndsAt}.`,
       "",
-      "No credit card is required during the trial.",
+      "No credit card is required during the trial. You can switch between Solo, Team, and Business during your 14-day trial without resetting the end date, or subscribe to any paid plan at any time.",
       "Extra purchased capacity requires paid conversion.",
       "",
       `Manage billing: ${input.billingUrl}`
@@ -92,8 +92,8 @@ export function renderTrialStartedEmail(input: TrialStartedEmailInput): BillingE
       brandMarkUrl: input.brandMarkUrl,
       eyebrow: "Billing",
       title: "Trial started",
-      intro: `Your 30-day ${escapeHtml(input.trialPlan)} trial for "${escapeHtml(input.organizationName)}" is active now.`,
-      preheader: `${input.organizationName} started a ${input.trialPlan} trial ending on ${input.trialEndsAt}.`,
+      intro: `Your 14-day ${escapeHtml(input.trialPlan)} trial for "${escapeHtml(input.organizationName)}" is active now.`,
+      preheader: `${input.organizationName} started a 14-day ${input.trialPlan} trial ending on ${input.trialEndsAt}.`,
       bodyHtml: [
         renderEmailKeyValueList([
           { label: "Account", valueHtml: escapeHtml(input.organizationName) },
@@ -101,7 +101,7 @@ export function renderTrialStartedEmail(input: TrialStartedEmailInput): BillingE
           { label: "Trial end", valueHtml: escapeHtml(input.trialEndsAt) }
         ]),
         renderEmailParagraph(
-          "No credit card is required during the trial. Extra purchased capacity remains unavailable until you convert to a paid subscription."
+          "No credit card is required during the trial. You can switch between Solo, Team, and Business during your 14-day trial without resetting the end date, or subscribe to any paid plan at any time. Extra purchased capacity remains unavailable until you convert to a paid subscription."
         ),
         renderEmailButton({
           label: "View billing",

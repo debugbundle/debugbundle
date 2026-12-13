@@ -11,7 +11,9 @@ import {
   scheduleBillingCapacityReductionCommand,
   scheduleBillingCapacityReductionWithAuthCommand,
   startBillingTrialCommand,
-  startBillingTrialWithAuthCommand
+  startBillingTrialWithAuthCommand,
+  switchBillingTrialPlanCommand,
+  switchBillingTrialPlanWithAuthCommand
 } from "../../../apps/cli/src/billing-commands.js";
 import { BillingApiError } from "../../../packages/billing-client/src/index.js";
 
@@ -206,12 +208,14 @@ describe("cli billing commands", () => {
     const createHttpClient = vi.fn().mockReturnValue(httpClient);
     const getBillingSummary = vi.fn().mockResolvedValue(billingFixture);
     const startTrial = vi.fn().mockResolvedValue(billingFixture);
+    const switchTrialPlan = vi.fn().mockResolvedValue({ ...billingFixture, plan: "team" as const });
     const increaseCapacity = vi.fn().mockResolvedValue(billingFixture);
     const scheduleCapacityReduction = vi.fn().mockResolvedValue(billingFixture);
     const cancelCapacityReduction = vi.fn().mockResolvedValue(billingFixture);
     const createApi = vi.fn().mockReturnValue({
       getBillingSummary,
       startTrial,
+      switchTrialPlan,
       increaseCapacity,
       scheduleCapacityReduction,
       cancelCapacityReduction
@@ -222,6 +226,10 @@ describe("cli billing commands", () => {
       { readAuthState, createHttpClient, createApi }
     );
     const trialResult = await startBillingTrialWithAuthCommand(
+      { authFilePath: "/tmp/auth.json", targetPlan: "team" },
+      { readAuthState, createHttpClient, createApi }
+    );
+    const switchTrialResult = await switchBillingTrialPlanWithAuthCommand(
       { authFilePath: "/tmp/auth.json", targetPlan: "team" },
       { readAuthState, createHttpClient, createApi }
     );
@@ -246,6 +254,12 @@ describe("cli billing commands", () => {
       bearerToken: "dbundle_mem_saved",
       targetPlan: "team"
     });
+    expect(switchTrialPlan).toHaveBeenCalledWith({
+      bearerToken: "dbundle_mem_saved",
+      targetPlan: "team"
+    });
+    expect(switchTrialResult.exitCode).toBe(0);
+    expect(switchTrialResult.output).toContain("Trial plan switched.");
     expect(increaseCapacity).toHaveBeenCalledWith({
       bearerToken: "dbundle_mem_saved",
       targetAdditionalCapacityUnits: 4
@@ -317,6 +331,24 @@ describe("cli billing commands", () => {
     expect(blockedCapacityResult.exitCode).toBe(5);
     expect(blockedCapacityResult.output).toContain("trial_conversion_required");
     expect(blockedCapacityResult.output).toContain("billing page");
+
+    const switchOk = await switchBillingTrialPlanCommand(
+      { bearerToken: "dbundle_mem_x", targetPlan: "business", json: true },
+      { switchTrialPlan: vi.fn().mockResolvedValue({ ...billingFixture, plan: "business" }) }
+    );
+    expect(switchOk.exitCode).toBe(0);
+    expect(JSON.parse(switchOk.output)).toEqual({
+      billing: { ...billingFixture, plan: "business" }
+    });
+
+    const switchInactive = await switchBillingTrialPlanCommand(
+      { bearerToken: "dbundle_mem_x", targetPlan: "team" },
+      {
+        switchTrialPlan: vi.fn().mockRejectedValue(new BillingApiError(409, "trial_not_active"))
+      }
+    );
+    expect(switchInactive.exitCode).toBe(5);
+    expect(switchInactive.output).toContain("trial_not_active");
   });
 
   it("renders success output for schedule and cancel commands", async () => {

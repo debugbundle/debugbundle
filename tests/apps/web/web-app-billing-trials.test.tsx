@@ -114,11 +114,11 @@ describe("web app - billing trial flows", () => {
                 active: true,
                 plan: trialPlan,
                 started_at: "2026-06-04T00:00:00.000Z",
-                ends_at: "2026-07-04T00:00:00.000Z",
+                ends_at: "2026-06-18T00:00:00.000Z",
                 used_at: "2026-06-04T00:00:00.000Z",
                 converted_at: null,
                 expired_at: null,
-                days_remaining: 30
+                days_remaining: 14
               }
             })
           });
@@ -143,11 +143,83 @@ describe("web app - billing trial flows", () => {
         await screen.findByText(new RegExp(`${trialPlan} trial started successfully`, "i"))
       ).toBeInTheDocument();
       expect(
-        await screen.findByText(new RegExp(`30 days left in your ${trialPlan} trial`, "i"))
+        await screen.findByText(new RegExp(`14 days left in your ${trialPlan} trial`, "i"))
       ).toBeInTheDocument();
-      expect(screen.getByText(/paid subscriptions unlock on/i)).toBeInTheDocument();
+      expect(screen.queryByText(/paid subscriptions unlock/i)).toBeNull();
+      expect(
+        screen.getByRole("button", { name: new RegExp(`convert to ${trialPlan} paid`, "i") })
+      ).toBeEnabled();
     }
   );
+
+  it("switches tiers during an active 14-day trial without resetting the end date", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestUrl(input);
+
+      if (url.endsWith("/v1/auth/session")) {
+        return jsonResponse(200, {
+          session: createSession({ organization_plan: "solo" })
+        });
+      }
+
+      if (url.endsWith("/v1/billing") && init?.method === undefined) {
+        return jsonResponse(200, {
+          billing: createBillingSummary({
+            plan: "solo",
+            billing_state: "trialing",
+            trial: {
+              available: false,
+              active: true,
+              plan: "solo",
+              started_at: "2026-06-04T00:00:00.000Z",
+              ends_at: "2026-06-18T00:00:00.000Z",
+              used_at: "2026-06-04T00:00:00.000Z",
+              converted_at: null,
+              expired_at: null,
+              days_remaining: 10
+            }
+          })
+        });
+      }
+
+      if (url.endsWith("/v1/billing/trial/plan") && init?.method === "POST") {
+        expect(init.credentials).toBe("include");
+        expect(init.body).toBe(JSON.stringify({ target_plan: "team" }));
+
+        return jsonResponse(200, {
+          billing: createBillingSummary({
+            plan: "team",
+            billing_state: "trialing",
+            trial: {
+              available: false,
+              active: true,
+              plan: "team",
+              started_at: "2026-06-04T00:00:00.000Z",
+              ends_at: "2026-06-18T00:00:00.000Z",
+              used_at: "2026-06-04T00:00:00.000Z",
+              converted_at: null,
+              expired_at: null,
+              days_remaining: 10
+            }
+          })
+        });
+      }
+
+      return jsonResponse(404, { error: "not_found" });
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App initialEntries={["/billing"]} />);
+
+    expect(await screen.findByText(/10 days left in your solo trial/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^try team$/i }));
+
+    expect(await screen.findByText(/10 days left in your team trial/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^try solo$/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^try business$/i })).toBeEnabled();
+  });
 
   it("shows paid conversion only when the requested free trial was already used", async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -189,12 +261,12 @@ describe("web app - billing trial flows", () => {
     expect(
       await screen.findByText(/this account has already used its free trial/i)
     ).toBeInTheDocument();
-    expect(screen.getByText(/already used the team trial/i)).toBeInTheDocument();
+    expect(screen.getByText(/already used its 14-day trial/i)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /upgrade to team/i }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /start team trial/i })).toBeNull();
   });
 
-  it("guides an account without usable trial history to contact before purchasing", async () => {
+  it("allows verified accounts without usable trial history to purchase directly", async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = requestUrl(input);
 
@@ -239,9 +311,8 @@ describe("web app - billing trial flows", () => {
     expect(
       screen
         .getAllByRole("button", { name: /upgrade to solo/i })
-        .every((button) => button.hasAttribute("disabled"))
+        .every((button) => !button.hasAttribute("disabled"))
     ).toBe(true);
-    expect(screen.getByText(/contact us for help subscribing/i)).toBeInTheDocument();
     expect(screen.queryByText(/paid subscriptions unlock/i)).toBeNull();
   });
 

@@ -86,7 +86,7 @@ describe("web app - auth trial flows", () => {
       expect(
         await screen.findByText(new RegExp(`${trialPlan} trial selected`, "i"))
       ).toBeInTheDocument();
-      expect(screen.getByText(/30-day no-card trial/i)).toBeInTheDocument();
+      expect(screen.getByText(/14-day no-card trial/i)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: /continue with github/i })).toHaveAttribute(
         "href",
         expect.stringContaining(`/v1/auth/github/start?trial=${trialPlan}`)

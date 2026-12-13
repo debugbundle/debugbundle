@@ -34,7 +34,7 @@ describe("api-default-dependency-mocks billing-checkout", () => {
       organization_id: input.organization_id,
       target_plan: "business",
       started_at: input.now,
-      ends_at: "2026-12-08T00:00:00.000Z"
+      ends_at: "2026-11-22T00:00:00.000Z"
     });
     expect(stripe).not.toHaveBeenCalled();
   });

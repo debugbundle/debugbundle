@@ -331,6 +331,16 @@ export const MCP_TOOL_CATALOG = [
     })
   },
   {
+    name: "switch_trial_plan",
+    group: "billing",
+    description:
+      "Switch the active 14-day no-card trial tier between solo, team, and business without resetting the trial deadline.",
+    inputSchema: z.object({
+      bearerToken: z.string(),
+      targetPlan: z.enum(["solo", "team", "business"])
+    })
+  },
+  {
     name: "increase_capacity",
     group: "billing",
     description: "Increase additional capacity units.",

@@ -6,6 +6,23 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.35.0] - 2026-12-14
+
+### Added
+
+- Support switching between Solo, Team, and Business during an active 14-day no-card trial without resetting `trial_ends_at` via `POST /v1/billing/trial/plan`, `debugbundle billing trial switch`, MCP `switch_trial_plan`, and OpenClaw `debugbundle_switch_trial_plan`, with downgrade cleanup on lower-tier switches.
+- Retain retired Stripe Price IDs through `STRIPE_LEGACY_*_PRICE_IDS` configuration so existing grandfathered subscriptions remain readable across webhooks, sync, and upgrades while keeping retired prices unpurchasable for new checkouts.
+- Enforce optional Cloudflare Turnstile server-side verification (`TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`, rejecting Cloudflare dummy test secrets when `NODE_ENV=production`) on `/v1/auth/request-code`, `/v1/billing/checkout`, and `/v2/offers/checkout`, alongside `payment_method_options.card.request_three_d_secure: "any"` on Stripe Checkout Sessions.
+
+### Changed
+
+- Update the USD billing catalog to Solo $19/mo ($192/yr), Team $49/mo ($468/yr), and Business $149/mo ($1,488/yr), and update extra capacity units to $5/mo ($48/yr) across all paid plans.
+- Unify the one-time no-card trial at 14 days across Solo, Team, and Business with 3-day and 1-day expiry reminder emails (`trial_ending_soon_3d_email` and `trial_ending_soon_1d_email`), and permit immediate conversion to any paid tier once the owner's email is verified (removing the temporary 7-day wait).
+
+### Security
+
+- Enforce strict sliding-window checkout admission limits of 3 requests/hour per user account and 5 requests/hour per IP on `/v1/billing/checkout` and `/v2/offers/checkout`, returning `429 rate_limited` with `Retry-After` and audit logging before billing provider or Turnstile calls.
+
 ## [1.34.0] - 2026-12-13
 
 ### Added

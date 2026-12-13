@@ -65,7 +65,8 @@ export {
   openBillingPortal,
   scheduleBillingCapacityReduction,
   startBillingCheckout,
-  startBillingTrial
+  startBillingTrial,
+  switchBillingTrialPlan
 } from "./api-billing.js";
 export {
   createProjectGitHubRule,

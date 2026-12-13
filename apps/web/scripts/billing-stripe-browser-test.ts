@@ -202,23 +202,13 @@ try {
     billingLinks: { createCheckoutUrl: () => null, createPortalUrl: () => null },
     appBaseUrl
   });
-  assert.equal(
-    await billingManagement.createCheckoutLink({
-      organization_id: account.organization_id,
-      billing_email: "billing-browser@debugbundle.invalid",
-      current_plan: "free",
-      target_plan: "solo"
-    }),
-    "paid_purchase_locked"
-  );
-  // Only this disposable database is aged. Application admission has no test bypass.
   await billingStore.startTrialForOrganization({
     organization_id: account.organization_id,
     target_plan: "solo",
-    started_at: new Date(Date.now() - 8 * 86400000).toISOString(),
-    ends_at: new Date(Date.now() + 22 * 86400000).toISOString()
+    started_at: new Date().toISOString(),
+    ends_at: new Date(Date.now() + 14 * 86400000).toISOString()
   });
-  check("First purchase is locked before trial; disposable trial fixture is aged eight days");
+  check("Disposable 14-day trial fixture created; immediate conversion checkout is permitted");
   const unavailable = (): Promise<never> =>
     Promise.reject(new Error("unrelated_test_service_unavailable"));
   let checkoutReturned = false;
