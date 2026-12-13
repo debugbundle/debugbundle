@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, it, expect, vi } from "vitest";
 import {
   pendingGithubFinding,
   projectLoginPath
 } from "../../../apps/web/src/lib/security-finding-link.js";
+import {
+  securityAlertStatusLabel,
+  findingOrigin
+} from "../../../apps/web/src/components/system/security-investigation.js";
 import { App } from "../../../apps/web/src/app.js";
 import { resetBrowserSessionClientState } from "../../../apps/web/src/lib/api.js";
 import { createProject, createSession, jsonResponse, requestUrl } from "./web-test-helpers.js";
@@ -105,9 +109,7 @@ it("limits sign-in returns to valid, unexpired project finding IDs", () => {
   ).toBe("/login");
   expect(
     projectLoginPath({ pathname: "/projects/" + projectId + "/security/" + finding.id, search: "" })
-  ).toBe(
-    "/login?next=" + encodeURIComponent("/projects/" + projectId + "/security/" + finding.id)
-  );
+  ).toBe("/login?next=" + encodeURIComponent("/projects/" + projectId + "/security/" + finding.id));
   for (const stored of [
     "invalid",
     JSON.stringify({ project: projectId, finding: finding.id, expires: Date.now() - 1 }),
@@ -122,11 +124,16 @@ function mount(
   path: string,
   role: "viewer" | "owner" | "member" | "admin" = "owner",
   verified = true,
-  summary: { open_count: number; high_or_critical_open_count: number; total_count: number } | null = {
+  summary: {
+    open_count: number;
+    high_or_critical_open_count: number;
+    total_count: number;
+  } | null = {
     open_count: 6,
     high_or_critical_open_count: 2,
     total_count: 10
-  }
+  },
+  detailResponse: () => Response = () => Response.json(finding)
 ) {
   const calls: unknown[] = [];
   const source = {
@@ -159,7 +166,7 @@ function mount(
           return summary === null
             ? jsonResponse(503, { error: "security_unavailable" })
             : jsonResponse(200, summary);
-        if (op.op === "detail") return jsonResponse(200, finding);
+        if (op.op === "detail") return Promise.resolve(detailResponse());
         if (op.op === "sources") return jsonResponse(200, { sources: [{ ...source }] });
         if (op.op === "resolve" || op.op === "reopen" || op.op === "expect" || op.op === "snooze")
           return jsonResponse(200, { ok: true, updated: 1 });
@@ -216,3 +223,120 @@ it.each(["/alerts?security=", "/security?finding="])(
     expect(calls).toContainEqual({ op: "detail", id: finding.id });
   }
 );
+
+it.each([
+  ["Mark resolved", "resolve", "open", "resolved"],
+  ["Mark expected", "expect", "open", "expected"],
+  ["Snooze 7 days", "snooze", "open", "snoozed"],
+  ["Reopen", "reopen", "resolved", "open"]
+] as const)("refreshes the same finding after %s", async (label, op, initial, updated) => {
+  const user = userEvent.setup();
+  let first = true;
+  const calls = mount("/security/" + finding.id, "member", true, null, () => {
+    const status = first ? initial : updated;
+    first = false;
+    return Response.json({
+      ...finding,
+      status,
+      snoozed_until: status === "snoozed" ? "2026-12-20T12:00:00Z" : null,
+      resolved_at: status === "resolved" ? finding.last_at : null,
+      expected_at: status === "expected" ? finding.last_at : null
+    });
+  });
+  const button = await screen.findByRole("button", { name: label });
+  const started = Date.now();
+  await user.click(button);
+  await waitFor(() => expect(calls).toHaveLength(3));
+  expect(calls).toEqual([
+    { op: "detail", id: finding.id },
+    expect.objectContaining({ op, id: finding.id }),
+    { op: "detail", id: finding.id }
+  ]);
+  if (op === "snooze") {
+    const until = Date.parse((calls[1] as { snoozed_until: string }).snoozed_until);
+    expect(until).toBeGreaterThanOrEqual(started + 7 * 86400000);
+    expect(until).toBeLessThanOrEqual(Date.now() + 7 * 86400000);
+    expect(await screen.findByText("Finding snoozed")).toBeInTheDocument();
+  }
+  if (op === "expect") expect(await screen.findByText("Marked expected")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("button", { name: label })).toBeNull());
+});
+
+it("reports an expired finding without exposing triage controls", async () => {
+  mount("/security/" + finding.id, "member", true, null, () =>
+    Response.json({ error: "finding_not_found" }, { status: 404 })
+  );
+  expect(await screen.findByText(/older than 30 days/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Mark resolved" })).toBeNull();
+});
+
+it("explains historical server decisions and links nearby incidents to the right environment", async () => {
+  mount("/security/" + finding.id, "member", true, null, () =>
+    Response.json({
+      ...finding,
+      name: "auth.sign_in_failed",
+      action: null,
+      key_version: 2,
+      reasons: ["repeat"],
+      source_revoked: true,
+      nearby_incidents: 2,
+      recurred_at: finding.last_at,
+      deployed_at: finding.first_at,
+      rule: {
+        version: 1,
+        clock: "received_at",
+        window_seconds: 300,
+        repeat: 10,
+        spread: 30,
+        distinct: 15
+      },
+      investigation: {
+        ...finding.investigation,
+        evidence_kind: "server_decision",
+        count_unit: "failed_sign_ins",
+        first_matches: null,
+        current_request_coverage: null,
+        current_source: { revision: 2, enabled: false, limited: true },
+        limitations: ["unidentified_accounts_excluded", "first_matches_unavailable"]
+      }
+    })
+  );
+  expect(await screen.findByText("Source revoked")).toBeInTheDocument();
+  expect(screen.getByText(/Reference key version 2/)).toBeInTheDocument();
+  expect(screen.getByText(/Hourly limit reached/)).toBeInTheDocument();
+  expect(screen.getByText(/Counts exclude sign-in attempts/)).toBeInTheDocument();
+  expect(screen.getByText(/Initial trigger counts are unavailable/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "2 incidents in production" })).toHaveAttribute(
+    "href",
+    "/projects/proj_123/incidents?environment=production"
+  );
+});
+
+it("distinguishes framework reports and each delivery state in investigation summaries", () => {
+  expect(findingOrigin({ name: "framework.decision" })).toBe("Framework decision");
+  expect(securityAlertStatusLabel("daily")).toBe("Queued for daily summary");
+  expect(securityAlertStatusLabel("pending")).toBe("Alert pending");
+  expect(securityAlertStatusLabel("suppressed")).toBe("Alert suppressed");
+  expect(securityAlertStatusLabel("limited")).toBe("Alert allowance reached");
+  expect(securityAlertStatusLabel("failed")).toBe("Alert delivery failed");
+  expect(securityAlertStatusLabel("none")).toBe("No matching alert rule");
+});
+
+it("validates the custom snooze time before submitting it and refreshes the finding", async () => {
+  const calls = mount("/security/" + finding.id, "member");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Snooze until..." }));
+  const input = screen.getByLabelText("Snooze until (UTC)");
+  const submit = screen.getByRole("button", { name: "Snooze finding" });
+  await user.clear(input);
+  expect(submit).toBeDisabled();
+  const until = new Date(Date.now() + 2 * 86400000).toISOString();
+  await user.type(input, until);
+  await user.click(submit);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(calls).toEqual([
+    { op: "detail", id: finding.id },
+    { op: "snooze", id: finding.id, snoozed_until: until },
+    { op: "detail", id: finding.id }
+  ]);
+});

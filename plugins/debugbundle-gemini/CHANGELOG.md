@@ -1,5 +1,10 @@
 # DebugBundle for Gemini CLI changelog
 
+## [1.9.0] - 2026-12-13
+
+- Investigate project security findings with the CLI or developer MCP. Check project permissions before triage or source changes.
+- Use the published MCP 1.32.0.
+
 ## [1.8.3] - 2026-12-06
 
 - Check for several reports from the same failed page load before recommending capture rules.

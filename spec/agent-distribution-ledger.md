@@ -1,5 +1,28 @@
 # Agent distribution ledger
 
+## Application Security — 13 December 2026
+
+[CLI](https://github.com/debugbundle/debugbundle/actions/runs/49142971464)
+and [MCP](https://github.com/debugbundle/debugbundle/actions/runs/49142974616)
+1.32.0 passed fresh npm installs from `9da5b5a1`. Both archives matched the
+registry integrity values. The developer plugins use MCP 1.32.0 and cover
+project security triage. The hosted OpenAI catalog stays on its existing
+read-only surface. [Release ledger](release-1.34.0.md)
+
+The official Registry, ClawHub skill and OpenClaw plugin resolve 1.32.0.
+Both final ClawScan reviews and skill moderation are clean. The skill review
+classified three scanner alerts as consistent with its stated purpose.
+Six of seven searches placed DebugBundle in the top ten. The remaining
+query, "incident response", ranked 17th. The public plugin passed native
+scoped requests on OpenClaw 2026.12.10 with normal installation checks.
+
+Fresh Codex, Claude Code and Gemini clients discovered 243 tools with the
+published MCP. The [Gemini 1.9.0 release](https://github.com/debugbundle/debugbundle-gemini/releases/tag/v1.9.0)
+at `05500dda` matches all five source files. The downloaded ZIP matched
+SHA-256 `787f3d8ccbb747ab2b5baa5a2b727db011eaf25bf8cf64944d2c224506e565ae`.
+Public Git installation, MCP connection, update and removal passed. Gallery
+indexing and Core marketplace publication have separate checks.
+
 ## Page-load triage and managed guidance repair — 6 December 2026
 
 CLI and MCP 1.31.1 publish from `f4f52abec04da640f7288587bdf0f9b341d99f10`.
@@ -210,9 +233,9 @@ This is the maintained inventory for first-party developer agent packages that b
 
 | Host        | Package version | MCP pin  | Maintained source                                                           | Public channel                                                                                                  | Release and update route                                                                                                                                                   |
 | ----------- | --------------- | -------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | `1.9.3`         | `1.31.1` | [`plugins/debugbundle-codex/`](../plugins/debugbundle-codex/)               | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Candidate validation passes across Node 22, 24 and 26. Public marketplace promotion follows Core qualification. |
-| Claude Code | `1.25.3`        | `1.31.1` | [`apps/mcp/claude-code/debugbundle/`](../apps/mcp/claude-code/debugbundle/) | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Native candidate validation passes. Public marketplace promotion follows Core qualification. |
-| Gemini CLI  | `1.8.3`         | `1.31.1` | [`plugins/debugbundle-gemini/`](../plugins/debugbundle-gemini/)             | standalone Git repository [`debugbundle/debugbundle-gemini`](https://github.com/debugbundle/debugbundle-gemini) | Public main/tag/ZIP match five core files; public Git install/update passes Node 24; candidate compatibility passes 22/24/26. Gallery indexing is separate. |
+| Codex       | `1.10.0`         | `1.32.0` | [`plugins/debugbundle-codex/`](../plugins/debugbundle-codex/)               | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Publish through the qualified Core default branch. Verify fresh install, discovery and removal. |
+| Claude Code | `1.26.0`        | `1.32.0` | [`apps/mcp/claude-code/debugbundle/`](../apps/mcp/claude-code/debugbundle/) | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Publish through the qualified Core default branch. Verify the marketplace with a fresh Claude client. |
+| Gemini CLI  | `1.9.0`         | `1.32.0` | [`plugins/debugbundle-gemini/`](../plugins/debugbundle-gemini/)             | standalone Git repository [`debugbundle/debugbundle-gemini`](https://github.com/debugbundle/debugbundle-gemini) | Match all five Core files to the public tag and ZIP. Verify install, update and removal. Gallery indexing is separate. |
 
 ## Earlier release evidence
 

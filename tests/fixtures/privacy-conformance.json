@@ -2,6 +2,19 @@
   "policy": "telemetry-privacy-v1",
   "cases": [
     {
+      "id": "security_source_and_reference_keys",
+      "input": {
+        "message": "Source dbundle_sec_SYNTHETIC_SECRET retry",
+        "referenceKey": "SYNTHETIC_SECRET",
+        "reference_key": "SYNTHETIC_SECRET"
+      },
+      "expected": {
+        "message": "Source [REDACTED] retry",
+        "referenceKey": "[REDACTED]",
+        "reference_key": "[REDACTED]"
+      }
+    },
+    {
       "id": "project_invitation_token_text",
       "input": { "message": "Invitation dbundle_invite_SYNTHETIC_SECRET retry" },
       "expected": { "message": "Invitation [REDACTED] retry" }

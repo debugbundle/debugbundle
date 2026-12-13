@@ -26,3 +26,29 @@ before API and worker startup. Check readiness, mixed-version access and the
 rollback pair. Keep the additive schema on application rollback. Preserve
 existing feature settings. Consumer applications and WordPress installations
 are outside this rollout.
+
+## Release checks
+
+The [shared packages](https://github.com/debugbundle/debugbundle/actions/runs/49141615650)
+and [JavaScript SDKs](https://github.com/debugbundle/debugbundle-js/actions/runs/49142570502)
+passed public installation checks. The Node and Browser archives pin both
+shared releases. The API, worker, dashboard and site passed capture, delivery
+and privacy checks using the installed SDKs. All 12 companion privacy
+fixtures match the 28-case corpus.
+
+The [WordPress.org delivery](https://github.com/debugbundle/debugbundle-wordpress/actions/runs/49144059034)
+published 2.3.0. The public ZIP contains the Browser 3.4.0 asset with SHA-256
+`bfef4217f21b152ab96c4ab73b83c7615ce8a7b65fe88f49d5f2a9f0602ade73`
+and PHP 2.3.0 from `20bbd811`. The [agent ledger](agent-distribution-ledger.md)
+records the npm, MCP Registry, ClawHub and developer client checks.
+
+The isolated storage and security integration run passed 47 tests, including
+the installed Node SDK. The forward migration checksum is
+`b0fe29e39e9699161e0996a0f5a56b6b91de95d77fd1d65d900bd91b8024c938`.
+Compare the 110 previous ledger entries unchanged and verify the single new
+entry before promoting the dashboard.
+
+[Rust 1.2.0](https://github.com/debugbundle/debugbundle-rust/actions/runs/49150609268)
+passed installed application tests. The crates.io API, sparse index and downloaded
+archive matched SHA-256 `a8755b6fb52e70d07560dcc5cf597a271b897a249a6794ba315cd923f1f75b36`
+before the SDK manifest was updated.

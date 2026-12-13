@@ -89,7 +89,7 @@ All 9 server SDKs support both referenced decisions (requiring `referenceKey`, `
 | Rust, Tower, Axum, Actix (`sdks/debugbundle-rust`) | Applicable (local encoder) | `debugbundle::security(...)` / `security_framework()` | `security_framework()` | `privacy.rs` | `cargo test` vector & privacy tests |
 | Browser, Android, Swift, React Native, Relays | Client-only — no security sender; excluded from `recordRequestSecurity` | Inapplicable | Inapplicable | Covered across `@debugbundle/redaction`, Kotlin, Swift (case-sensitive token regex), and RN TS | Native privacy unit tests; release rebuild required for `@debugbundle/redaction` & WP browser assets |
 
-**Release packaging note:** `sdks/debugbundle-js` pins published `@debugbundle/redaction@2.8.0` until the next package release. Publish `@debugbundle/redaction` first (and bump `tests/fixtures/privacy-conformance.json` + WordPress bundled browser assets) before releasing dependent JS/WordPress distributions.
+**Release packaging.** Node and Browser 3.4.0 use `@debugbundle/redaction@2.9.0` and `@debugbundle/shared-types@3.11.0`. Rebuild WordPress 2.3.0 from Browser 3.4.0 and PHP 2.3.0 after their registry checks pass.
 
 ## Project security protocol (`POST /v1/projects/{id}/security`)
 
