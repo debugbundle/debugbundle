@@ -14,7 +14,8 @@ export type AlertConditionType =
   | "incident_regressed"
   | "error_spike"
   | "severity_threshold"
-  | "regression_after_deploy";
+  | "regression_after_deploy"
+  | "security_finding";
 
 export interface AlertRuleRecord extends Record<string, unknown> {
   scope?: AlertScope | null;

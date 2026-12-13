@@ -12,7 +12,13 @@ import {
   resolveApiBaseUrl,
   resolveApiResourceUrl
 } from "../../../apps/web/src/lib/api.ts";
-import { resolveDocumentationUrl } from "../../../apps/web/src/lib/external-links.ts";
+import {
+  resolveDocumentationUrl,
+  resolvePublicContactUrl,
+  resolvePublicHomeUrl,
+  resolvePublicPrivacyUrl,
+  resolvePublicTermsUrl
+} from "../../../apps/web/src/lib/external-links.ts";
 import {
   createBillingSummary,
   createMemberTokenRecord,
@@ -117,12 +123,26 @@ describe("web app - auth routes", () => {
         new URL("https://app.debugbundle.com/dashboard")
       )
     ).toBe("https://docs.example.test/custom");
+
+    const prodEnv = { DEV: false, MODE: "production" };
+    const prodLocation = new URL("https://app.debugbundle.com/login");
+    expect(resolvePublicHomeUrl(prodEnv, prodLocation)).toBe("https://debugbundle.com/");
+    expect(resolvePublicTermsUrl(prodEnv, prodLocation)).toBe("https://debugbundle.com/terms/");
+    expect(resolvePublicPrivacyUrl(prodEnv, prodLocation)).toBe("https://debugbundle.com/privacy/");
+    expect(resolvePublicContactUrl(prodEnv, prodLocation)).toBe("https://debugbundle.com/contact/");
+
+    const localEnv = { DEV: true, MODE: "development" };
+    const localLocation = new URL("http://localhost:5291/login");
+    expect(resolvePublicHomeUrl(localEnv, localLocation)).toBe("http://localhost:5292/");
+    expect(resolvePublicTermsUrl(localEnv, localLocation)).toBe("http://localhost:5292/terms/");
+    expect(resolvePublicPrivacyUrl(localEnv, localLocation)).toBe("http://localhost:5292/privacy/");
+    expect(resolvePublicContactUrl(localEnv, localLocation)).toBe("http://localhost:5292/contact/");
   });
 
   it.each([
-    ["/login", /continue to debugbundle/i],
-    ["/signup", /^create your account$/i]
-  ])("renders the public auth route %s", async (path, heading) => {
+    ["/login", /continue to debugbundle/i, /pick up right where your investigation left off/i],
+    ["/signup", /^create your account$/i, /turn production errors into agent-ready debug bundles/i]
+  ])("renders the public auth route %s with split brand context", async (path, heading, brandHeadline) => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       if (requestUrl(input).endsWith("/v1/auth/session")) {
         return jsonResponse(401, { error: "invalid_session" });
@@ -137,6 +157,20 @@ describe("web app - auth routes", () => {
 
     const title = await screen.findByRole("heading", { name: heading });
     expect(title.closest(".min-h-screen")).toHaveClass("px-4", "sm:px-6");
+    const brandAside = screen.getByRole("complementary", { name: /debugbundle overview/i });
+    expect(within(brandAside).getByRole("heading", { name: brandHeadline })).toBeInTheDocument();
+    expect(within(brandAside).getByText("Built for coding agents")).toBeInTheDocument();
+    expect(within(brandAside).getByText("Application security included")).toBeInTheDocument();
+    expect(within(brandAside).getByText("Redacted before sharing")).toBeInTheDocument();
+    const brandLogoLink = within(brandAside).getByRole("link", { name: "DebugBundle" });
+    const homeFooterLink = within(brandAside).getByRole("link", { name: "debugbundle.com" });
+    expect(brandLogoLink).toHaveAttribute("href", "http://localhost:5292/");
+    expect(brandLogoLink).not.toHaveAttribute("target");
+    expect(homeFooterLink).toHaveAttribute("href", "http://localhost:5292/");
+    expect(homeFooterLink).not.toHaveAttribute("target");
+    expect(
+      brandAside.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).not.toBe(0);
     expect(screen.getByRole("link", { name: /continue with github/i })).toHaveAttribute(
       "data-size",
       "lg"
@@ -452,9 +486,9 @@ describe("web app - auth routes", () => {
 
     expect(
       (await screen.findByRole("link", { name: /terms of service/i })).getAttribute("href")
-    ).toBe("https://debugbundle.com/terms");
+    ).toBe("http://localhost:5292/terms/");
     expect(screen.getByRole("link", { name: /privacy policy/i }).getAttribute("href")).toBe(
-      "https://debugbundle.com/privacy"
+      "http://localhost:5292/privacy/"
     );
 
     await user.type(screen.getByLabelText(/email address/i), "owen@example.com");

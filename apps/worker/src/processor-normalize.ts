@@ -178,6 +178,17 @@ export async function processNextNormalizeEventsJob(
     job.received_at ?? event.occurred_at,
     eventClass
   );
+  if (
+    event.event_type === "request_event" &&
+    job.received_at &&
+    (!captureRule || captureRule.outcome === "allow" || captureRule.outcome === "threshold")
+  ) {
+    await dependencies.recordRequestSecurity?.({
+      projectId: job.project_id,
+      event,
+      receivedAt: job.received_at
+    });
+  }
   if (job.request_route_evidence === true && job.received_at && event.event_type === "request_event") {
     await dependencies.recordRequestRouteEvidence?.({
       projectId: job.project_id,

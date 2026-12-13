@@ -76,19 +76,23 @@ runIntegration("observed report health recovery", () => {
       await pool.query<{ at: Date }>("SELECT clock_timestamp() AS at")
     ).rows[0]!.at.toISOString();
   };
-  const read = async () =>
+  const read = async (period = lastCompletedReportPeriod("daily", "2026-11-07T00:00:00.000Z")) =>
     createReportHealthStore(db).readRecoveries({
       origin_ids: [fixture.project],
-      period: lastCompletedReportPeriod("daily", "2026-11-07T00:00:00.000Z"),
+      period,
       cutoff_at: await cutoff()
     });
   it("records only a real failing-to-passing transition after the configured success threshold", async () => {
-    await execute("2026-11-06T10:00:00.000Z", "timeout");
-    await execute("2026-11-06T10:01:00.000Z", "success");
-    expect(await read()).toEqual([]);
-    const recovered = await execute("2026-11-06T10:02:00.000Z", "success");
+    // Raw retention uses the database clock. Keep this recovery in the last completed UTC day.
+    const period = lastCompletedReportPeriod("daily", await cutoff());
+    const at = (minute: number) =>
+      new Date(Date.parse(period.starts_at) + (600 + minute) * 60_000).toISOString();
+    await execute(at(0), "timeout");
+    await execute(at(1), "success");
+    expect(await read(period)).toEqual([]);
+    const recovered = await execute(at(2), "success");
     expect(recovered?.next_status).toBe("passing");
-    const rows = await read();
+    const rows = await read(period);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       source_type: "health",
@@ -97,8 +101,17 @@ runIntegration("observed report health recovery", () => {
       retained: true
     });
     expect(JSON.stringify(rows)).not.toContain("private.example.test");
-    await execute("2026-11-06T10:03:00.000Z", "success");
-    expect(await read()).toHaveLength(1);
+    await execute(at(3), "success");
+    expect(await read(period)).toHaveLength(1);
+  });
+  it("keeps the recovery but marks an aged raw result unavailable before cleanup", async () => {
+    const past = new Date(Date.parse(await cutoff()) - 31 * 86_400_000);
+    const period = lastCompletedReportPeriod("daily", past.toISOString());
+    const start = Date.parse(period.starts_at);
+    await execute(new Date(start).toISOString(), "timeout");
+    await execute(new Date(start + 60_000).toISOString(), "success");
+    await execute(new Date(start + 120_000).toISOString(), "success");
+    expect(await read(period)).toMatchObject([{ status: "observed_recovery", retained: false }]);
   });
   afterEach(() => vi.unstubAllEnvs());
   it("preserves observed recovery for opted-in self-hosted Free reports", async () => {

@@ -111,6 +111,15 @@ export function AlertRuleFields({
               </SelectGroup>
             </SelectContent>
           </Select>
+          <FieldDescription>
+            {conditionType === "security_finding"
+              ? "Deliver application security findings of any selected severity, including low-severity probes."
+              : conditionType === "new_incident" ||
+                  conditionType === "incident_regressed" ||
+                  conditionType === "severity_threshold"
+                ? "Automatically includes medium, high, and critical application security findings."
+                : "Matches runtime incident events for this project."}
+          </FieldDescription>
         </Field>
         {conditionType === "severity_threshold" ? (
           <Field>

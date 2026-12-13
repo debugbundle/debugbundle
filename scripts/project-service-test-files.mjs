@@ -6,6 +6,8 @@ export const PROJECT_SERVICE_TEST_FILES = [
   "tests/integration/availability-checks.integration.test.ts",
   "tests/integration/availability-maintenance.integration.test.ts",
   "tests/integration/incident-trends.integration.test.ts",
+  "tests/integration/security-events.integration.test.ts",
+  "tests/integration/request-security.integration.test.ts",
   "tests/integration/object-namespace-deletion-state.integration.test.ts",
   "tests/integration/project-invite-resend.integration.test.ts",
   "tests/integration/raw-ingestion-admission.integration.test.ts",

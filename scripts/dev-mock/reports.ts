@@ -37,7 +37,10 @@ import { renderReportHtml } from "../../packages/smart-reports/src/report-html.j
 import { renderReportPdfInChild } from "../../packages/smart-reports/src/report-pdf-process.js";
 import { OrganizationPersonSchema } from "../../packages/shared-types/src/organization.js";
 import { reportPolicy } from "../../packages/smart-reports/src/report-policy.js";
-import { legacyReportDocument } from "../../packages/smart-reports/src/report-document.js";
+import {
+  legacyReportDocument,
+  v2ReportDocument
+} from "../../packages/smart-reports/src/report-document.js";
 
 const reply = (body: unknown, status = 200): MockResponse => ({
   status,
@@ -412,10 +415,13 @@ export function createReportMocks(
         if (!["ready", "factual_only"].includes(run.status)) return error("report_not_found", 404);
         if (method === "GET" && action === "document") {
           const view = content(run);
+          const requestedVersion = query.get("version");
           return reply(
-            query.get("version") === "2"
+            requestedVersion === "3"
               ? view
-              : { ...view, document: legacyReportDocument(view.document) }
+              : requestedVersion === "2"
+                ? { ...view, document: v2ReportDocument(view.document) }
+                : { ...view, document: legacyReportDocument(view.document) }
           );
         }
         if (method === "GET" && action === "deliveries")

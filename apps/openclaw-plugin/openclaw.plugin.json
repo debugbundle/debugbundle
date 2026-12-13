@@ -2,7 +2,7 @@
   "id": "debugbundle",
   "name": "DebugBundle",
   "description": "Use DebugBundle for runtime error reporting, incident response, live app monitoring, health checks, debug bundles, and product analytics.",
-  "version": "1.31.1",
+  "version": "1.32.0",
   "configSchema": {
     "type": "object",
     "properties": {
@@ -227,6 +227,8 @@
       "debugbundle_create_saved_analytics_funnel",
       "debugbundle_update_saved_analytics_funnel",
       "debugbundle_archive_saved_analytics_funnel",
+      "debugbundle_get_project_security",
+      "debugbundle_manage_project_security",
       "debugbundle_list_request_route_suggestions",
       "debugbundle_get_capture_policy",
       "debugbundle_update_capture_policy",
@@ -737,6 +739,12 @@
       "optional": true
     },
     "debugbundle_archive_saved_analytics_funnel": {
+      "optional": true
+    },
+    "debugbundle_get_project_security": {
+      "optional": true
+    },
+    "debugbundle_manage_project_security": {
       "optional": true
     },
     "debugbundle_list_request_route_suggestions": {

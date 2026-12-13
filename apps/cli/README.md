@@ -1,5 +1,17 @@
 # @debugbundle/cli
 
+## Application security
+
+Check `debugbundle --help` for `security` and open **Project → Security**. See [Application Security](https://debugbundle.com/docs/application-security/) for detection thresholds, lifecycle, unified alerting, and server SDK integration.
+
+Check `request_coverage` and any `limited` sources before interpreting counts. Automatic sources monitor eligible captured server requests without a credential. Only server sources support rotation or revocation. Use `summary` to count open, high/critical, and total findings over 30 days, or `sources` to check monitoring status. Each source uses a single `--enabled <true|false>` control (`configure`). Qualifying medium, high, and critical findings automatically use your existing project alert rules (or configure an alert rule with `--condition security_finding` to include low-severity probes).
+
+Use `debugbundle security list --project <id> [--status open|resolved|snoozed|expected|all] --json` for findings and sources. Other actions are `detail`, `preview`, `resolve`, `resolve_many`, `reopen`, `reopen_many`, `expect`, `snooze` (`--until <ISO8601>`), `configure` (`--enabled <true|false>`), and `revoke`. Use `--id`, `--ids`, `--status`, `--limit`, `--offset`, `--until`, `--enabled`, or `--input <json>`.
+
+Use `detail` for the full investigation record. Compare `investigation.first_matches` with the latest counts, read `limitations` and verify `next_steps` before inferring a cause. Missing evidence is unknown.
+
+Canonical project members can read findings and members with write access can triage findings (`resolve`, `reopen`, `expect`, `snooze`). Source pause/resume (`configure`) and `revoke` require a verified owner or administrator with a project-scoped `project:admin` token. Issue and rotate one-time server source secrets interactively in **Project → Security** and keep secrets out of automation prompts and command arguments.
+
 ## Local artifact safety in 1.19.4
 
 Retained bundle and reproduction paths must stay in their canonical local artifact

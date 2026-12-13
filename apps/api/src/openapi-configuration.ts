@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  SecurityOperationSchema,
+  SecurityResultSchema,
+  SecurityEventSchema
+} from "../../../packages/shared-types/src/security-events.js";
 import { RequestRouteSuggestionsSchema } from "../../../packages/shared-types/src/request-route-suggestions.js";
 import {
   AvailabilityCheckCreateBodySchema,
@@ -96,7 +102,10 @@ export function configurationOperations(): OperationSpec[] {
       path: "/v1/projects/{id}/availability-checks/{checkId}",
       operationId: "getAvailabilityCheck",
       summary: "Get one hosted health check",
-      query: AvailabilityCheckListQuerySchema.pick({ include_incident_severity: true, include_maintenance: true }),
+      query: AvailabilityCheckListQuerySchema.pick({
+        include_incident_severity: true,
+        include_maintenance: true
+      }),
       tags: ["Health"],
       security: anyMemberAuth,
       params: ProjectAvailabilityCheckParamsSchema,
@@ -371,6 +380,74 @@ export function configurationOperations(): OperationSpec[] {
       }
     },
 
+    {
+      method: "post",
+      path: "/v1/security/events",
+      operationId: "submitSecurityEvents",
+      summary: "Submit server decisions with a dedicated source secret",
+      tags: ["Security"],
+      security: [{ securitySource: [] }],
+      requestBody: component(
+        "SecurityBatch",
+        z.strictObject({ events: z.array(SecurityEventSchema).min(1).max(25) })
+      ),
+      responses: {
+        "202": {
+          description: "Indexed admission results. Check every item before retrying.",
+          schema: component(
+            "SecurityReceipts",
+            z.object({
+              results: z.array(
+                z.object({
+                  index: z.number(),
+                  status: z.enum([
+                    "accepted",
+                    "duplicate",
+                    "conflict",
+                    "invalid",
+                    "limited",
+                    "stale"
+                  ])
+                })
+              )
+            })
+          )
+        },
+        "400": { description: "Invalid batch.", schema: apiError },
+        "401": { description: "Invalid or inactive source.", schema: apiError },
+        "403": { description: "Server only.", schema: apiError },
+        "413": { description: "Batch exceeds 32 KiB.", schema: apiError },
+        "429": { description: "Rate limited.", schema: apiError },
+        "503": { description: "Private ingestion unavailable.", schema: apiError }
+      }
+    },
+    {
+      method: "post",
+      path: "/v1/projects/{id}/security",
+      operationId: "projectSecurity",
+      summary: "List, inspect, and triage security findings, preview route coverage, and manage security sources",
+      tags: ["Security"],
+      security: anyMemberAuth,
+      params: ProjectParamsSchema,
+      requestBody: component("SecurityOperation", SecurityOperationSchema),
+      responses: {
+        "200": {
+          description:
+            "Canonical project security result. Project members can read summary, sources, list, detail, and preview. Members with write access can triage findings (resolve, resolve_many, reopen, reopen_many, expect, snooze). Verified owners and admins can configure (pause/resume) or revoke sources, and create or rotate source credentials in an interactive browser session.",
+          schema: component(
+            "SecurityResult",
+            z.union([SecurityResultSchema, z.object({ id: z.string(), secret: z.string() })])
+          )
+        },
+        "400": { description: "Invalid operation or snooze timestamp.", schema: apiError },
+        "401": { description: "Authentication required.", schema: apiError },
+        "403": { description: "Insufficient authority or non-canonical project.", schema: apiError },
+        "404": { description: "Security finding not found.", schema: apiError },
+        "409": { description: "Security source unavailable or limit reached.", schema: apiError },
+        "429": { description: "Rate limited.", schema: apiError },
+        "503": { description: "Security settings or preview unavailable.", schema: apiError }
+      }
+    },
     {
       method: "get",
       path: "/v1/projects/{id}/capture-policy",

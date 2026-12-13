@@ -1,6 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { legacyReportDocument } from "../../../../packages/smart-reports/src/report-document.js";
+import {
+  legacyReportDocument,
+  v2ReportDocument
+} from "../../../../packages/smart-reports/src/report-document.js";
 import {
   ReportContentViewSchema,
   reportLinkLocation
@@ -18,7 +21,7 @@ const identity = ReportOrganizationParamsSchema.extend({ runId: z.uuid() });
 const sourceIdentity = identity.extend({ reference: ReportReferenceSchema });
 const issueSourceLocation = z
   .string()
-  .regex(/^\/projects\/([0-9a-f-]{36})\/(incidents|improvements)\/([0-9a-f-]{36})$/)
+  .regex(/^\/projects\/([0-9a-f-]{36})\/(incidents|improvements|security)\/([0-9a-f-]{36})$/)
   .refine((value) => {
     const parts = value.split("/");
     return z.uuid().safeParse(parts[2]).success && z.uuid().safeParse(parts[4]).success;
@@ -57,16 +60,26 @@ export function registerReportContentRoutes(
           return reply.code(303).redirect(destination);
         }
         const query = z
-          .object({ version: z.enum(["1", "2"]).default("1") })
+          .object({ version: z.enum(["1", "2", "3"]).default("1") })
           .strict()
           .safeParse(format === "document" ? request.query : {});
         if (!query.success) return reply.code(400).send({ error: "invalid_report_query" });
         const view = ReportContentViewSchema.parse(await dependencies.reportContent.view(input));
         if (format === "document") {
+          if (query.data.version === "3") return reply.send(view);
+          const legacyRefs = view.available_source_refs.filter((ref) =>
+            view.document.report.sources.some((source) => source.ref === ref)
+          );
           return reply.send(
             query.data.version === "2"
-              ? view
-              : { ...view, document: legacyReportDocument(view.document) }
+              ? {
+                  document: v2ReportDocument(view.document),
+                  available_source_refs: legacyRefs
+                }
+              : {
+                  document: legacyReportDocument(view.document),
+                  available_source_refs: legacyRefs
+                }
           );
         }
         reply.header(

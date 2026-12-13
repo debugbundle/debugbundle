@@ -247,6 +247,8 @@ function formatAlertConditionLabel(conditionType: string): string {
       return "Error spike";
     case "severity_threshold":
       return "Severity threshold reached";
+    case "security_finding":
+      return "Security finding";
     default:
       return "Alert triggered";
   }
@@ -264,6 +266,8 @@ function formatAlertSubject(conditionType: string): string {
       return "[DebugBundle Alert] An incident spike was detected";
     case "severity_threshold":
       return "[DebugBundle Alert] An incident crossed the severity threshold";
+    case "security_finding":
+      return "[DebugBundle Alert] A security finding was detected";
     default:
       return "[DebugBundle Alert] An alert was triggered";
   }
@@ -281,6 +285,8 @@ function formatAlertIntro(conditionType: string): string {
       return "DebugBundle detected an incident spike that matched your alert rule.";
     case "severity_threshold":
       return "DebugBundle detected an incident that crossed your configured severity threshold.";
+    case "security_finding":
+      return "DebugBundle detected an application security finding that matched your alert rule.";
     default:
       return "DebugBundle triggered an alert that matched your configured rule.";
   }

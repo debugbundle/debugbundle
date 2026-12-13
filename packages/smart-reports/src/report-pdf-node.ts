@@ -303,6 +303,26 @@ export async function renderReportPdf(
           "#737373"
         );
       }
+      if (doc.report.security) {
+        heading("Application security");
+        for (const p of doc.report.security.projects) {
+          const projectName =
+            facts.projects.find((project) => project.ref === p.project_ref)?.name ?? p.project_ref;
+          paragraph(
+            `${projectName}: ${p.new_findings.current} new (prev ${p.new_findings.previous}), ${p.recurring_episodes.current} recurring (prev ${p.recurring_episodes.previous}), ${p.resolved_findings.current} resolved (prev ${p.resolved_findings.previous}), ${p.open_total} open (${p.open_high_or_critical} high/critical).`,
+            9
+          );
+        }
+        for (const item of doc.report.security.findings) {
+          const projectName =
+            facts.projects.find((project) => project.ref === item.project_ref)?.name ?? item.project_ref;
+          const scope = item.service && item.environment ? ` (${item.service}, ${item.environment})` : "";
+          paragraph(
+            `${projectName}${scope}: ${item.title} — ${item.severity}, ${item.status}, ${item.episode_count} ${item.episode_count === 1 ? "episode" : "episodes"} [${item.ref}]`,
+            9
+          );
+        }
+      }
       heading("Coverage and limitations");
       for (const note of facts.selection_notes) paragraph(note, 9);
       for (const limitation of doc.narrative?.limitations ?? [])

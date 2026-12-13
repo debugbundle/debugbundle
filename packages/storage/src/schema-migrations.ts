@@ -1,7 +1,20 @@
-import { INCIDENT_TRENDS_MIGRATION, incidentTrendsSchemaAvailable } from "./incident-trends-schema.js";
-import { PROJECT_INVITE_RESEND_MIGRATION, projectInviteResendSchemaAvailable } from "./project-invite-resend-schema.js";
-import { REQUEST_ROUTE_EVIDENCE_MIGRATION, requestRouteEvidenceSchemaAvailable } from "./request-route-evidence-schema.js";
-import { OBJECT_DELETION_MIGRATION, objectDeletionSchemaAvailable } from "./object-deletion-schema.js";
+import { SECURITY_MIGRATION, securitySchemaAvailable } from "./security-schema.js";
+import {
+  INCIDENT_TRENDS_MIGRATION,
+  incidentTrendsSchemaAvailable
+} from "./incident-trends-schema.js";
+import {
+  PROJECT_INVITE_RESEND_MIGRATION,
+  projectInviteResendSchemaAvailable
+} from "./project-invite-resend-schema.js";
+import {
+  REQUEST_ROUTE_EVIDENCE_MIGRATION,
+  requestRouteEvidenceSchemaAvailable
+} from "./request-route-evidence-schema.js";
+import {
+  OBJECT_DELETION_MIGRATION,
+  objectDeletionSchemaAvailable
+} from "./object-deletion-schema.js";
 import {
   PROBE_ACTIVATION_USAGE_MIGRATION,
   probeActivationUsageSchemaAvailable
@@ -30,8 +43,14 @@ import {
   AVAILABILITY_MAINTENANCE_MIGRATION,
   availabilityMaintenanceSchemaAvailable
 } from "./availability-maintenance-schema.js";
-import { AVAILABILITY_SEVERITY_MIGRATION, availabilitySeveritySchemaAvailable } from "./availability-severity-schema.js";
-import { ALERT_ENVIRONMENT_MIGRATION, alertEnvironmentSchemaAvailable } from "./alert-environment-schema.js";
+import {
+  AVAILABILITY_SEVERITY_MIGRATION,
+  availabilitySeveritySchemaAvailable
+} from "./availability-severity-schema.js";
+import {
+  ALERT_ENVIRONMENT_MIGRATION,
+  alertEnvironmentSchemaAvailable
+} from "./alert-environment-schema.js";
 import { OFFER_PUBLICATION_MIGRATION } from "./offer-publication-migration.js";
 import {
   OFFER_PROGRAMME_MIGRATION,
@@ -228,7 +247,8 @@ export const STORAGE_SCHEMA_MIGRATIONS: readonly StorageSchemaMigration[] = [
   AVAILABILITY_MAINTENANCE_MIGRATION,
   PROJECT_INVITE_RESEND_MIGRATION,
   REQUEST_ROUTE_EVIDENCE_MIGRATION,
-  INCIDENT_TRENDS_MIGRATION
+  INCIDENT_TRENDS_MIGRATION,
+  SECURITY_MIGRATION
 ].sort((left, right) => left.id.localeCompare(right.id));
 
 function validateStorageSchemaMigrations(migrations: readonly StorageSchemaMigration[]): void {
@@ -331,20 +351,23 @@ async function reconcileMigrationLedgerInTransaction(
   const analyticsIngestionAdmissionReady = await analyticsIngestionAdmissionSchemaAvailable(db);
   const availabilityMaintenanceReady = await availabilityMaintenanceSchemaAvailable(db);
   const projectInviteResendReady = await projectInviteResendSchemaAvailable(db);
+  const securityReady = await securitySchemaAvailable(db);
   const trendsReady = await incidentTrendsSchemaAvailable(db);
   const requestRouteEvidenceReady = await requestRouteEvidenceSchemaAvailable(db);
   const verifiedBaseline = STORAGE_SCHEMA_MIGRATIONS.filter(
     (migration) =>
-      // Publication reconciliation is data-only; schema shape cannot prove it ran.
+      // Schema shape cannot prove publication reconciliation ran.
       migration.id !== OFFER_PUBLICATION_MIGRATION.id &&
       (migration.id !== PROBE_ACTIVATION_USAGE_MIGRATION.id || probeActivationUsageReady) &&
       (migration.id !== WEBHOOK_DELIVERY_USAGE_MIGRATION.id || webhookDeliveryUsageReady) &&
       (migration.id !== BUNDLE_REQUEST_USAGE_MIGRATION.id || bundleRequestUsageReady) &&
       (migration.id !== ALERT_DELIVERY_USAGE_MIGRATION.id || alertDeliveryUsageReady) &&
       (migration.id !== RAW_INGESTION_ADMISSION_MIGRATION.id || rawIngestionAdmissionReady) &&
-      (migration.id !== ANALYTICS_INGESTION_ADMISSION_MIGRATION.id || analyticsIngestionAdmissionReady) &&
+      (migration.id !== ANALYTICS_INGESTION_ADMISSION_MIGRATION.id ||
+        analyticsIngestionAdmissionReady) &&
       (migration.id !== AVAILABILITY_MAINTENANCE_MIGRATION.id || availabilityMaintenanceReady) &&
       (migration.id !== PROJECT_INVITE_RESEND_MIGRATION.id || projectInviteResendReady) &&
+      (migration.id !== SECURITY_MIGRATION.id || securityReady) &&
       (migration.id !== INCIDENT_TRENDS_MIGRATION.id || trendsReady) &&
       (migration.id !== REQUEST_ROUTE_EVIDENCE_MIGRATION.id || requestRouteEvidenceReady) &&
       (migration.id !== OBJECT_DELETION_MIGRATION.id || objectDeletionReady) &&
@@ -579,12 +602,17 @@ export async function assertStorageSchemaMigrationsApplied(db: Queryable): Promi
     throw new Error("availability_maintenance_schema_incomplete");
   if (!(await projectInviteResendSchemaAvailable(db)))
     throw new Error("project_invite_resend_schema_incomplete");
-  if (!(await incidentTrendsSchemaAvailable(db))) throw new Error("incident_trends_schema_incomplete");
+  if (!(await securitySchemaAvailable(db))) throw new Error("security_schema_incomplete");
+  if (!(await incidentTrendsSchemaAvailable(db)))
+    throw new Error("incident_trends_schema_incomplete");
   if (!(await requestRouteEvidenceSchemaAvailable(db)))
     throw new Error("request_route_evidence_schema_incomplete");
-  if (!(await objectDeletionSchemaAvailable(db))) throw new Error("object_deletion_schema_incomplete");
-  if (!(await availabilitySeveritySchemaAvailable(db))) throw new Error("availability_severity_schema_incomplete");
-  if (!(await alertEnvironmentSchemaAvailable(db))) throw new Error("alert_environment_schema_incomplete");
+  if (!(await objectDeletionSchemaAvailable(db)))
+    throw new Error("object_deletion_schema_incomplete");
+  if (!(await availabilitySeveritySchemaAvailable(db)))
+    throw new Error("availability_severity_schema_incomplete");
+  if (!(await alertEnvironmentSchemaAvailable(db)))
+    throw new Error("alert_environment_schema_incomplete");
   if (!(await captureRuleThresholdSchemaAvailable(db)))
     throw new Error("capture_rule_threshold_schema_incomplete");
   if (!(await referralSchemaAvailable(db))) throw new Error("referral_schema_incomplete");

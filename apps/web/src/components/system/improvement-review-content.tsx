@@ -35,6 +35,54 @@ export function ImprovementReviewContent({ bundle }: { bundle: ReviewPlanDocumen
               ? "No provider call was needed. Existing unresolved priorities and available observations remain below."
               : "Recorded evidence and deterministic priorities are available. AI guidance is unavailable; no automatic paid retry is made."}
       </Notice>
+      {bundle.security_recommendations && bundle.security_recommendations.length > 0 ? (
+        <section className="flex flex-col gap-3" aria-label="Preventative security recommendations">
+          <h3 className="font-semibold">Preventative security recommendations</h3>
+          <ol className="flex list-decimal flex-col gap-4 pl-5">
+            {bundle.security_recommendations.map((rec) => {
+              const root = `/projects/${bundle.facts.project_id}`;
+              const href =
+                rec.link_target === "finding" && rec.finding_id
+                  ? `${root}/security/${rec.finding_id}`
+                  : rec.link_target === "capture_policy"
+                    ? `${root}/settings`
+                    : `${root}/security`;
+              const linkLabel =
+                rec.link_target === "finding"
+                  ? "Open security finding"
+                  : rec.link_target === "capture_policy"
+                    ? "Review capture policy"
+                    : "Open security tab";
+              return (
+                <li key={rec.ref} className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{rec.title}</span>
+                    <Badge
+                      variant={
+                        rec.severity === "critical" || rec.severity === "high"
+                          ? "destructive"
+                          : rec.severity === "medium"
+                            ? "warning"
+                            : "secondary"
+                      }
+                    >
+                      {rec.severity}
+                    </Badge>
+                  </div>
+                  <p className="text-sm text-muted-foreground">{rec.reason}</p>
+                  <p className="text-sm">{rec.action}</p>
+                  <p className="text-sm text-muted-foreground">
+                    <strong>Verify:</strong> {rec.verification}
+                  </p>
+                  <Link className="text-sm underline underline-offset-4" to={href}>
+                    {linkLabel}
+                  </Link>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ) : null}
       {bundle.context !== null && bundle.plans.length > 0 ? (
         <section className="flex flex-col gap-3" aria-label="Review next steps">
           <h3 className="font-semibold">Next steps</h3>

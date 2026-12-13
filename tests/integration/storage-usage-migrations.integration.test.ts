@@ -11,6 +11,7 @@ import {
   migrateStorageSchema
 } from "../../packages/storage/src/schema-migrations.js";
 import { PROBE_ACTIVATION_USAGE_MIGRATION } from "../../packages/storage/src/probe-activation-usage-schema.js";
+import { SECURITY_MIGRATION } from "../../packages/storage/src/security-schema.js";
 import {
   createIntegrationPool,
   createQueryable,
@@ -22,6 +23,112 @@ runIntegration("storage usage migrations", () => {
   const pool = createIntegrationPool();
   afterAll(async () => {
     await pool.end();
+  });
+
+  it("applies the application security migration cleanly, validates trigger evidence, and preserves admitted usage after deletion", async () => {
+    await restoreStoragePredecessor(pool);
+    const db = createQueryable(pool);
+    await migrateStorageSchema(db);
+    await pool.query(
+      `DROP TABLE IF EXISTS report_security_facts, security_alert_deliveries,
+        security_findings, security_request_observations, security_receipts, security_sources`
+    );
+    await pool.query("ALTER TABLE alert_delivery_usage DROP COLUMN IF EXISTS security");
+    await pool.query("DELETE FROM storage_migration_ledger WHERE id = $1", [SECURITY_MIGRATION.id]);
+    const projectId = randomUUID();
+    const organizationId = randomUUID();
+    const sourceId = randomUUID();
+    const findingId = randomUUID();
+    const ordinaryDeliveryId = randomUUID();
+    const securityDeliveryId = randomUUID();
+    await seedOwnedProject({
+      pool,
+      projectId,
+      organizationId,
+      organizationName: "Installed workspace",
+      organizationSlug: projectId,
+      projectName: "Existing application",
+      projectSlug: projectId
+    });
+    await pool.query(
+      `INSERT INTO alert_delivery_usage(kind,delivery_id,project_id,organization_id,admission_id,accounted_at)
+       VALUES ('direct',$1,$2,$3,$1,now())`,
+      [ordinaryDeliveryId, projectId, organizationId]
+    );
+    await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
+      `storage_schema_missing_migrations: ${SECURITY_MIGRATION.id}`
+    );
+    expect((await migrateStorageSchema(db)).applied).toEqual([SECURITY_MIGRATION.id]);
+    await expect(assertStorageSchemaMigrationsApplied(db)).resolves.toBeUndefined();
+    expect(
+      (
+        await pool.query(
+          "SELECT delivery_id, security FROM alert_delivery_usage WHERE organization_id=$1",
+          [organizationId]
+        )
+      ).rows
+    ).toEqual([{ delivery_id: ordinaryDeliveryId, security: false }]);
+    await pool.query(
+      "INSERT INTO security_sources(id,project_id,service,environment) VALUES ($1,$2,'api','test')",
+      [sourceId, projectId]
+    );
+    await pool.query(
+      `INSERT INTO security_findings(id,source_id,revision,name,action,key_version,group_key,severity,
+        first_at,last_at,window_start,window_end,rule,total,distinct_count,largest,reasons)
+        VALUES ($1,$2,1,'auth.sign_in_failed','',1,'','high',
+          now(),now(),now(),now(),'{}',12,1,12,ARRAY['repeat'])`,
+      [findingId, sourceId]
+    );
+    await pool.query(
+      `INSERT INTO alert_delivery_usage(kind,delivery_id,project_id,organization_id,admission_id,accounted_at,security)
+       VALUES ('direct',$1,$2,$3,$1,now(),true)`,
+      [securityDeliveryId, projectId, organizationId]
+    );
+    const result = await pool.query(
+      "SELECT total,trigger_evidence,status,episode_count FROM security_findings WHERE id=$1",
+      [findingId]
+    );
+    expect(result.rows).toEqual([
+      { total: 12, trigger_evidence: null, status: "open", episode_count: 1 }
+    ]);
+    const update = (json: string) =>
+      pool.query("UPDATE security_findings SET trigger_evidence=$1 WHERE id=$2", [json, findingId]);
+    for (const invalid of ["[]", "null", JSON.stringify({ repeat: "x".repeat(16384) })])
+      await expect(update(invalid)).rejects.toMatchObject({
+        constraint: "security_trigger_evidence_object"
+      });
+    await update('{"repeat":{"total":12}}');
+    await pool.query(
+      "ALTER TABLE security_findings RENAME COLUMN trigger_evidence TO absent_evidence"
+    );
+    try {
+      await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
+        "security_schema_incomplete"
+      );
+    } finally {
+      await pool.query(
+        "ALTER TABLE security_findings RENAME COLUMN absent_evidence TO trigger_evidence"
+      );
+    }
+    await pool.query("DELETE FROM storage_migration_ledger");
+    expect((await migrateStorageSchema(db)).applied).toEqual([
+      "202611180001_reconcile_offer_publication"
+    ]);
+    await assertStorageSchemaMigrationsApplied(db);
+    await pool.query("DELETE FROM security_sources WHERE id=$1", [sourceId]);
+    const usage = await pool.query(
+      "SELECT kind,delivery_id FROM alert_delivery_usage WHERE organization_id=$1 AND security",
+      [organizationId]
+    );
+    expect(usage.rows).toEqual([{ kind: "direct", delivery_id: securityDeliveryId }]);
+    await pool.query("ALTER TABLE alert_delivery_usage ALTER COLUMN security SET DEFAULT true");
+    try {
+      await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
+        "security_schema_incomplete"
+      );
+    } finally {
+      await pool.query("ALTER TABLE alert_delivery_usage ALTER COLUMN security SET DEFAULT false");
+    }
   });
 
   it("backfills allowance usage and requires compatibility triggers at startup", async () => {

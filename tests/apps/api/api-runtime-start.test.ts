@@ -166,7 +166,7 @@ describe("api runtime start", () => {
     });
 
     // Startup validates each installed guard alongside the ordered ledger.
-    expect(queryMock).toHaveBeenCalledTimes(43);
+    expect(queryMock).toHaveBeenCalledTimes(44);
     for (const guard of [
       "referral_creator_email_deliveries",
       "referral_creator_email_state",
@@ -188,7 +188,13 @@ describe("api runtime start", () => {
       "availability_results_classify_maintenance",
       "last_resent_at",
       "request_route_evidence_expiry_idx",
-      "incident_trend_changes_window"
+      "incident_trend_changes_window",
+      "security_pending",
+      "security_request_window",
+      "security_trigger_evidence_object",
+      "security_alert_deliveries",
+      "report_security_facts",
+      "a.attname = 'security'"
     ])
       expect(queryMock).toHaveBeenCalledWith(expect.stringContaining(guard), []);
     expect(queryMock).toHaveBeenCalledWith(
@@ -220,6 +226,21 @@ describe("api runtime start", () => {
     expect(s3SendMock).toHaveBeenCalledOnce();
     expect(endMock).toHaveBeenCalledOnce();
     expect(listenMock).toHaveBeenCalledWith({ host: "0.0.0.0", port: 3010 });
+  });
+
+  it("refuses to listen when application security storage is incomplete despite a complete ledger", async () => {
+    queryMock.mockImplementation(async (sql: string) =>
+      sql.includes("security_pending")
+        ? { rows: [{ available: false }] }
+        : buildMigratedRuntimeSchemaRows(sql)
+    );
+    await expect(
+      startApiServerFromEnv({
+        DEBUGBUNDLE_PROBE_TRIGGER_SECRET: "test-probe-secret",
+        ANALYTICS_HASH_SECRET: "test-analytics-secret"
+      })
+    ).rejects.toThrow("security_schema_incomplete");
+    expect(listenMock).not.toHaveBeenCalled();
   });
 
   it("refuses to listen when incident trend storage is missing despite a complete ledger", async () => {

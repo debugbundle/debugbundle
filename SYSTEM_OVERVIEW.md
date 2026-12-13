@@ -1,3 +1,9 @@
+**[Core 1.34.0 release candidate](spec/release-1.34.0.md)**
+
+[Project security](contracts/security-events.md) automatically groups eligible accepted server HTTP request failures (excluding browser/mobile client SDKs) into pattern-grouped findings during worker normalisation, alongside optional authenticated framework callbacks and server `.security` SDK decisions (including identity-free mode). Canonical project members view the Overview summary and investigate findings in **Project → Security** (`/projects/:id/security/:findingId`), members with write access triage findings (`Mark resolved`, `Reopen`, `Snooze`, `Mark expected`, bulk actions), and verified owners/admins manage server source credentials and source Active/Paused state. Qualifying `medium`+ findings automatically route through existing enabled project alert rules (Email with short/daily batching, Slack, Discord, HMAC-signed Webhook) with a protective 20% (min 5) security share sub-cap in `monthly_alert_deliveries`, while `low` probe patterns stay quiet unless targeted by a `security_finding` rule; Improvement Opportunities remain outside alert delivery. Immutable numeric `report_security_facts` automatically populate Reports/Smart Reports (`v3`, preserving strict `v1`/`v2`/OpenAI `v1`) and deterministic preventative recommendations on Smart Improvements `/plan` (preserving `improvement_review.v1` `/bundle`). Apply `202612130001_add_application_security` before starting the API and worker.
+
+**Hosted baseline**
+
 Core 1.33.1 is published and live from immutable core `7638ffef` and retained
 site `aac0028d` (site 1.13.2). [The release ledger](spec/release-1.33.1.md)
 records qualification, workflows and independent production verification.

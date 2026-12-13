@@ -43,6 +43,7 @@ function resolveTitle(pathname: string): string {
   // /incidents/:id
   if (/^\/incidents\/[^/]+$/.test(pathname)) return "Incident";
   if (/^\/projects\/[^/]+\/improvements\/[^/]+$/.test(pathname)) return "Improvement";
+  if (/^\/projects\/[^/]+\/security\/[^/]+$/.test(pathname)) return "Security finding";
 
   return "DebugBundle";
 }
@@ -55,6 +56,7 @@ const projectTabLabels: Record<string, string> = {
   webhooks: "Webhooks",
   github: "GitHub",
   health: "Health",
+  security: "Security",
   incidents: "Incidents",
   improvements: "Improvements",
   analytics: "Analytics",

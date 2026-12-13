@@ -3,14 +3,14 @@
   "selected_agents": [],
   "selection_declared": false,
   "canonical": {
-    "references/cli.md": "1c9ef0777fd0964d4005717d99dbf7c1d35ddef1585262b71fdffcfb7d78cc7a",
-    "references/mcp.md": "ad14bbb64524f02bca9c0ef4b99d5fe73e3c97a6d5a7d66ca8ea33c3f5f4e521",
+    "references/cli.md": "549c9f6a56fc829999eb42b28f03ce1bf904bcabeef0c0c6b4bd7e5fbd799aa6",
+    "references/mcp.md": "fd668113391537d6c8f5b14a1c4e7d61768044d41767c40091762953a35901e4",
     "references/bundle-schema.md": "5153042a4dbfbaf433de1c55b75448c7adaef74f4c380e9ecd29ca79c3dcbeb3",
     "references/profile-enrichment.md": "424a207cf49561457bdad67c5b7bdeb343b0daa74e286f0e41e8440bc008a72b",
     "assets/schemas/improvement-analysis.json": "7eccd1cbf8044ebfa38dc9d941ad6fb612082f54fc3a67efec00324eb0d02b83",
     "assets/schemas/performance-analysis.json": "1c24f8ad8915d379a2c6e63537babf09bc1eccf76e7b52b60d455d8bc9d2f8ee",
     "evals/evals.json": "66104ff39c5f2c312314304eab3e7f1079a7ab138a2c39f5f61d759ef3b44817",
-    "SKILL.md": "dc93b5feff92475fb2b988e547f9b5d6d0d5ba6b67b55829adf319c2e1a9608f"
+    "SKILL.md": "0c8e9ab0a23f0e1f8786bbf517551dc59e7af1961b3d5b80ebb510607e07c79d"
   },
   "instructions": {}
 }

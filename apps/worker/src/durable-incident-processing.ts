@@ -7,6 +7,7 @@ import {
   lockEvidenceContextEvent
 } from "../../../packages/storage/src/evidence-context-store.js";
 import { createWorkerJobStore } from "../../../packages/storage/src/worker-job-store.js";
+import { recordRequestSecurity } from "../../../packages/storage/src/request-security.js";
 import { recordRequestRouteEvidence } from "../../../packages/storage/src/request-route-evidence-store.js";
 import { z } from "zod";
 import { EventClassSchema, EventTypeSchema } from "../../../packages/shared-types/src/index.js";
@@ -141,6 +142,7 @@ export function createDurableIncidentProcessing(input: {
             createBrowserRecoveryStore(tx).record(projectId, event),
           recordEvidenceContext: (projectId, event, receivedAt, eventClass) =>
             createEvidenceContextStore(tx).record(projectId, event, receivedAt, eventClass),
+          recordRequestSecurity: (evidence) => recordRequestSecurity(tx, evidence),
           recordRequestRouteEvidence: (evidence) => recordRequestRouteEvidence(tx, evidence),
           requestAnomalyCounter: input.requestAnomalyCounter,
           deferImprovement: ({ project_id, event, event_class, object_key }) =>

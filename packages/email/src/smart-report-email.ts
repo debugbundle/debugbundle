@@ -145,6 +145,29 @@ export function renderSmartReportEmail(input: {
       )
     );
   }
+  if (doc.report.security) {
+    text.push("", "Application security");
+    body.push(renderEmailSubheading("Application security"));
+    for (const p of doc.report.security.projects) {
+      const name = facts.projects.find((item) => item.ref === p.project_ref)?.name ?? p.project_ref;
+      const line = `${p.new_findings.current} new (prev ${p.new_findings.previous}), ${p.recurring_episodes.current} recurring, ${p.resolved_findings.current} resolved, ${p.open_total} open (${p.open_high_or_critical} high/critical)`;
+      text.push(`${name}: ${line}`);
+      body.push(renderEmailParagraph(`${escapeHtml(name)}: ${escapeHtml(line)}`));
+    }
+    if (doc.report.security.findings.length > 0) {
+      const top = doc.report.security.findings.slice(0, 3);
+      text.push(
+        ...top.map((item) => `${item.title} — ${item.severity}, ${item.status}`)
+      );
+      body.push(
+        renderEmailOrderedList(
+          top.map((item) =>
+            reference(`${item.title} — ${item.severity}, ${item.status}`, item.ref)
+          )
+        )
+      );
+    }
+  }
   const limitations = [
     ...facts.selection_notes,
     ...(narrative?.limitations.map((item) => item.text) ?? [])

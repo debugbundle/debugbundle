@@ -43,6 +43,18 @@ For browser resource failures, follow the skill's Browser resource failures guid
 
 Use probes for future observations from labels and bounded data already instrumented and deployed in the application. Prefer narrow patterns, service/environment scope, and explicit TTLs. Empty data proves no matching retained observation, not delivery to every SDK or label execution.
 
+## Application security findings
+
+- `debugbundle security list --project <project-id> --json`
+- `debugbundle security summary --project <project-id> --json`
+- `debugbundle security sources --project <project-id> --json`
+- `debugbundle security detail --project <project-id> --input '{"id":"<finding-id>"}' --json`
+- `debugbundle security preview --project <project-id> --input '{"scope":{"service":"api","environment":"production","method":"POST","path":"/login","status":403}}' --json`
+
+In `detail`, read `investigation.evidence_kind` and `count_unit`. Compare each reason’s `first_matches` window with the latest counts. Missing or null evidence is unknown. Check `current_source`, `current_request_coverage`, `limitations` and `next_steps`. Corroborate timing before inferring cause.
+`list` supports `--status open|resolved|snoozed|expected|all`, `--limit`, and `--offset` (or `--input`); `detail` also accepts `--id <finding-id>`. `summary` counts open findings and highest severity from the past 30 days. `sources` reads source status only. Use static paths without identifiers. Preview checks incident coverage without changing capture or confirming delivery.
+Only with explicit authorization, use `resolve`, `resolve_many`, `reopen`, `reopen_many`, `expect`, or `snooze --id <id> --until <ISO8601>` to triage findings, or `configure --id <id> --enabled <true|false>` and permanent `revoke --id <id>` (verified owner/admin with `project:admin` scope). Create or rotate credentials in Project → Security.
+
 ## Notifications
 
 - `debugbundle alert list --project-id <id> [--limit <n>] [--include-scope <true|false>] [--auth-file <path>] [--json]`

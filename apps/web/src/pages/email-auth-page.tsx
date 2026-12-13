@@ -2,6 +2,7 @@ import { SignupOfferControl } from "../components/system/signup-offer-control.js
 import React, { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useSearchParams, useLocation, useNavigate } from "react-router-dom";
 import { LoaderCircleIcon } from "lucide-react";
+import { AuthBrandPanel, type AuthBrandVariant } from "../components/system/auth-brand-panel.js";
 import { AuthLayout } from "../components/system/auth-layout.js";
 import { CalloutCard } from "../components/system/callout-card.js";
 import { GitHubMark } from "../components/system/github-mark.js";
@@ -12,6 +13,7 @@ import { Notice } from "../components/ui/notice.js";
 import { Separator } from "../components/ui/separator.js";
 import { buildApiUrl, requestEmailCode, verifyEmailCode } from "../lib/api.js";
 import { showSuccessToast } from "../lib/notify.js";
+import { pendingGithubFinding, setGithubFindingReturn } from "../lib/security-finding-link.js";
 import { useSession } from "../lib/session.js";
 const GITHUB_START_HREF = buildApiUrl("/v1/auth/github/start");
 const SIGNUP_TRIAL_STORAGE_KEY = "debugbundle.auth.signup_trial";
@@ -101,9 +103,14 @@ function omitAuthFieldError(
 }
 
 function GithubLink({
+  returnPath,
   trialPlan,
   disabled = false
-}: { trialPlan?: RequestedTrialPlan | null; disabled?: boolean } = {}): JSX.Element {
+}: {
+  returnPath?: string;
+  trialPlan?: RequestedTrialPlan | null;
+  disabled?: boolean;
+} = {}): JSX.Element {
   const href =
     trialPlan === undefined || trialPlan === null
       ? GITHUB_START_HREF
@@ -117,6 +124,7 @@ function GithubLink({
         tabIndex={disabled ? -1 : undefined}
         onClick={(event) => {
           if (disabled) event.preventDefault();
+          else setGithubFindingReturn(returnPath ?? null);
         }}
       >
         <GitHubMark data-icon="inline-start" />
@@ -128,9 +136,10 @@ function GithubLink({
 
 function AuthMethodDivider(): JSX.Element {
   return (
-    <div className="relative text-center text-sm">
-      <Separator className="absolute inset-x-0 top-1/2 -translate-y-1/2" />
-      <span className="bg-card text-muted-foreground relative z-10 px-2">or</span>
+    <div className="flex items-center gap-3 text-sm text-muted-foreground">
+      <Separator className="flex-1" />
+      <span>or</span>
+      <Separator className="flex-1" />
     </div>
   );
 }
@@ -177,6 +186,7 @@ function EmailAuthPage({
   alternateLinkHref,
   alternateLinkLabel,
   alternatePrompt,
+  brandVariant,
   showTrialIntentPanel = false
 }: {
   title: string;
@@ -184,6 +194,7 @@ function EmailAuthPage({
   alternateLinkHref: string;
   alternateLinkLabel: string;
   alternatePrompt: string;
+  brandVariant: AuthBrandVariant;
   showTrialIntentPanel?: boolean;
 }): JSX.Element {
   const { session, setSession } = useSession();
@@ -372,26 +383,34 @@ function EmailAuthPage({
     : description;
 
   return (
-    <AuthLayout title={layoutTitle} description={layoutDescription} className="px-4 sm:px-6">
-      <SignupOfferControl
-        autoLoad={showTrialIntentPanel || searchParams.has("offer")}
-        presentedCode={searchParams.get("offer")}
-        onLoading={setOfferLoading}
-        onCodeCleared={() => {
-          if (!searchParams.has("offer")) return;
-          const next = new URLSearchParams(searchParams);
-          next.delete("offer");
-          // Consume the URL hint only after the cookie is cleared, so refresh and
-          // alternate auth links cannot restore it. Preserve trial and return intent.
-          void navigate(
-            { pathname: location.pathname, search: next.toString(), hash: location.hash },
-            {
-              replace: true,
-              state: location.state as unknown
-            }
-          );
-        }}
-      />
+    <AuthLayout
+      layout="split"
+      aside={<AuthBrandPanel variant={brandVariant} />}
+      title={layoutTitle}
+      description={layoutDescription}
+      className="px-4 sm:px-6"
+    >
+      {isVerifyStep ? null : (
+        <SignupOfferControl
+          autoLoad={showTrialIntentPanel || searchParams.has("offer")}
+          presentedCode={searchParams.get("offer")}
+          onLoading={setOfferLoading}
+          onCodeCleared={() => {
+            if (!searchParams.has("offer")) return;
+            const next = new URLSearchParams(searchParams);
+            next.delete("offer");
+            // Consume the URL hint only after the cookie is cleared, so refresh and
+            // alternate auth links cannot restore it. Preserve trial and return intent.
+            void navigate(
+              { pathname: location.pathname, search: next.toString(), hash: location.hash },
+              {
+                replace: true,
+                state: location.state as unknown
+              }
+            );
+          }}
+        />
+      )}
       <form className="flex flex-col gap-6" onSubmit={(event) => void handleSubmit(event)}>
         <FieldGroup>
           {!showTrialIntentPanel || requestedTrialPlan === null ? null : (
@@ -410,6 +429,8 @@ function EmailAuthPage({
                 id="email-auth-code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
+                placeholder="000000"
+                className="h-11 font-mono text-base tracking-[0.25em]"
                 value={code}
                 aria-invalid={fieldErrors.code !== undefined || undefined}
                 aria-describedby={codeErrorId}
@@ -434,6 +455,7 @@ function EmailAuthPage({
                 <GithubLink
                   disabled={isSubmitting || offerLoading}
                   trialPlan={requestedTrialPlan}
+                  returnPath={trialIntentRedirectPath}
                 />
               </Field>
               <AuthMethodDivider />
@@ -479,7 +501,7 @@ function EmailAuthPage({
               type="submit"
               size="lg"
               className="w-full"
-              disabled={isSubmitting || offerLoading}
+              disabled={isSubmitting || (!isVerifyStep && offerLoading)}
               aria-describedby={requestErrorId}
             >
               {isSubmitting ? <LoaderCircleIcon className="animate-spin" /> : null}
@@ -491,7 +513,7 @@ function EmailAuthPage({
                   type="button"
                   variant="outline"
                   className="sm:flex-1"
-                  disabled={isSubmitting || offerLoading}
+                  disabled={isSubmitting}
                   onClick={() => void handleResendCode()}
                 >
                   Resend code
@@ -500,7 +522,7 @@ function EmailAuthPage({
                   type="button"
                   variant="ghost"
                   className="sm:flex-1"
-                  disabled={isSubmitting || offerLoading}
+                  disabled={isSubmitting}
                   onClick={handleUseDifferentEmail}
                 >
                   Use a different email
@@ -532,6 +554,7 @@ export function LoginPage(): JSX.Element {
       alternatePrompt="Don't have an account?"
       alternateLinkHref="/signup"
       alternateLinkLabel="Sign up here"
+      brandVariant="login"
     />
   );
 }
@@ -544,6 +567,7 @@ export function SignupPage(): JSX.Element {
       alternatePrompt="Already have an account?"
       alternateLinkHref="/login"
       alternateLinkLabel="Login here"
+      brandVariant="signup"
       showTrialIntentPanel
     />
   );
@@ -554,8 +578,10 @@ export function GithubAuthCallbackPage(): JSX.Element {
   const [searchParams] = useSearchParams();
   const error = searchParams.get("error");
   const [isRefreshing, setIsRefreshing] = useState(error === null);
+  const [finding] = useState(pendingGithubFinding);
 
   useEffect(() => {
+    setGithubFindingReturn(null);
     if (error !== null) {
       setIsRefreshing(false);
       return;
@@ -571,7 +597,7 @@ export function GithubAuthCallbackPage(): JSX.Element {
   }, [error, refreshSession]);
 
   if (session !== null) {
-    return <Navigate replace to="/dashboard" />;
+    return <Navigate replace to={error === null && finding ? finding : "/dashboard"} />;
   }
 
   const descriptionByError: Record<string, string> = {

@@ -1,4 +1,8 @@
-import { buildAgentInterfaceGuidance } from "./agent-interface-guidance.js";
+import {
+  buildAgentInterfaceGuidance,
+  securityCliReference,
+  securityMcpReference
+} from "./agent-interface-guidance.js";
 
 export const PROFILE_FILE_PATH = ".debugbundle/profile.json";
 export const CONNECTION_FILE_PATH = ".debugbundle/local/connection.json";
@@ -58,7 +62,7 @@ export function buildSkill(): string {
     "  incident response, live app monitoring, and production monitoring focused on runtime",
     "  errors and failures, customer-facing incidents, and endpoint health—not generic",
     "  infrastructure metrics. Investigate exceptions, alerts, logs, observability signals,",
-    "  health checks, and debug bundles; review product analytics; and guide evidence-based",
+    "  health checks, security findings, and debug bundles. Review product analytics and guide evidence-based",
     "  fixes primarily through CLI, with MCP where needed, and the local project scaffold. Do not use for deterministic",
     "  local source, UI, layout, copy, calculation, refactor, or test-only issues unless",
     "  runtime evidence is needed.",
@@ -154,7 +158,7 @@ export function buildSkill(): string {
     "- Inspect the primary failure, routes, and passive evidence first: one resource can span pages, route coverage may be incomplete, and historical incidents stay separate. Related tracker evidence does not explain an application exception.",
     '- Distinguish observed evidence from unknown causes: treat enforced CSP (`disposition: "enforce"`) separately from report-only CSP (`disposition: "report"`, which does not block), check observed resource-timing HTTP status, explicit recovery outcomes, and `visibility_state: "unloaded"` (`pagehide` teardown aborts). When the cause is still unknown, say "possibly blocked by privacy tools." Network/CSP/provider failures remain possible; provider recognition proves neither Pi-hole blocking nor optionality.',
     "- Review exact resource host/path/type, service, environment and opacity, or the returned exact fingerprint when evidence is incomplete; never widen to a whole host. All resource incidents can offer explicit controls. Provider recognition does not establish that a dependency is optional; do not suppress authentication, app assets or unknown dependencies automatically.",
-    "- For single-visitor transient resource failures or deploy-hashed application assets (such as `/assets/`), prefer an opt-in `threshold` rule (`resource_threshold` suggestion or `--action threshold` with `--threshold-count`, `--threshold-window-seconds`, and `--threshold-group-by <resource|fingerprint>`) over `demote` or `drop`. Events below threshold wait without opening incidents or alerts, while real repeated outages still open one incident with prior-window occurrences and routes backfilled. Pair broader prefix rules with higher-specificity `action: \"allow\"` carve-outs when critical paths (such as checkout or authentication assets) must still open on the first failure.",
+    '- For single-visitor transient resource failures or deploy-hashed application assets (such as `/assets/`), prefer an opt-in `threshold` rule (`resource_threshold` suggestion or `--action threshold` with `--threshold-count`, `--threshold-window-seconds`, and `--threshold-group-by <resource|fingerprint>`) over `demote` or `drop`. Events below threshold wait without opening incidents or alerts, while real repeated outages still open one incident with prior-window occurrences and routes backfilled. Pair broader prefix rules with higher-specificity `action: "allow"` carve-outs when critical paths (such as checkout or authentication assets) must still open on the first failure.',
     "- For confirmed optional dependencies, context (`demote`) retains diagnostics without new incidents/alerts/automation and may remain billable; `drop` discards future matches and should be chosen only when evidence has no diagnostic value. When one confirmed optional dependency loads across primary and fallback CDN addresses, group them in one rule using `matcher.resource_urls` (1–10 exact `{ host, path_equals }` entries) instead of widening to a host. Explain the tradeoff; neither deletes history. Use the returned suggestion ID.",
     "- If legacy resource events show a redacted `tag_name` splitting one resource into per-route incidents, check the app's SDK `redactFields` configuration and recommend moving narrow private domain keys (such as `tag`) to exact-key `redactExactFields` alongside a protected SDK release that preserves schema-validated protocol fields.",
     "- Check existing/disabled rules. Empty suggestions or pending/failed bundles do not justify broader rules. Applying requires user authorization and owner/admin access; preview is read-only. Verify subsequent matching and protected captures before claiming improvement; live tests need authorization.",
@@ -284,6 +288,7 @@ export function buildCliReference(): string {
     "",
     "Use probes for future observations from labels and bounded data already instrumented and deployed in the application. Prefer narrow patterns, service/environment scope, and explicit TTLs. Empty data proves no matching retained observation, not delivery to every SDK or label execution.",
     "",
+    securityCliReference,
     "## Notifications",
     "",
     "- `debugbundle alert list --project-id <id> [--limit <n>] [--include-scope <true|false>] [--auth-file <path>] [--json]`",
@@ -440,6 +445,7 @@ export function buildMcpReference(): string {
     "",
     "Use probes for future calls to already deployed, bounded checkpoint instrumentation. An empty section means no matching retained observation; check versions, scope, policy, expiry and delivery receipts before inferring why.",
     "",
+    securityMcpReference,
     "## Notification Tools",
     "",
     "- `list_alerts`, `create_alert`, `update_alert`, `delete_alert` — manage incident alert rules. `list_alert_groups` and `get_alert_group` inspect project-scoped delivery groups without raw payloads or destination secrets.",

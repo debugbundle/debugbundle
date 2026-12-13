@@ -384,6 +384,13 @@ new failure IDs remain visible.
 
 **Public status page:** An opt-in, owner-controlled availability projection anchored to one project, with explicit same-owner/account project and check selections. It publishes names and bounded availability aggregates, never check diagnostics.
 
+## Application security terms
+
+- **Security source** groups evidence for one original project, service and environment. An automatic source has no secret and counts eligible reported requests. A server source authenticates a backend integration with a dedicated write-only secret shared by replicas.
+- **Framework decision** is a server report of a completed, allowlisted authentication or authorisation outcome without an identity. It cannot establish how many distinct people were affected.
+- **Security finding** means a private, pattern-grouped summary (`open`, `resolved`, `snoozed`, `expected`) of qualifying server request observations or backend decisions from one source. It uses receipt time, deterministic severity (`low`, `medium`, `high`, `critical`), unified project alert routing and separate delivery state. Its private investigation records the first qualifying window for each reason separately from the latest matching counts and current coverage. A finding alone cannot establish malicious intent.
+- **Sensitive route watch** means a saved comparison of capture policy, winning rule and configured incident destinations for a method, path, status, service and environment. Its coverage is rechecked on read.
+
 ## Notification delivery terms
 
 - **Notification coverage.** A read-only preview of eligible channels for a new or regressed incident at a selected service, environment and severity. Provider delivery is recorded separately.

@@ -1,3 +1,9 @@
+**[Core 1.34.0 release candidate](spec/release-1.34.0.md)**
+
+[Application security](contracts/security-events.md) uses `packages/shared-types/src/security-events.ts`, `packages/shared-types/src/request-security.ts`, `packages/shared-types/src/security-investigation.ts`, and `packages/event-normalizer/src/security-watch.ts`. API routes in `apps/api/src/routes/security.ts` call `packages/storage/src/security-store.ts`. The normalisation worker calls `packages/storage/src/request-security.ts` (excluding browser/mobile client SDKs), and the delivery lane runs `security-worker.ts` (pattern-grouped episodes + `report_security_facts`) and `security-delivery.ts` (unified routing through `alert_rules` across Email, Slack, Discord, and HMAC-signed Webhook with `security_alert_deliveries` deduplication and 20%/min-5 monthly allowance protection). `packages/storage/src/report-security-facts.ts`, `packages/smart-reports/src/report-security.ts`, and `packages/smart-improvements/src/security-planning.ts` integrate security trends into Reports (`version=3`, preserving strict `v1`/`v2`/OpenAI `v1`) and preventative recommendations into Weekly Reviews (`/plan`, preserving `/bundle`). Web UI uses `project-security-page.tsx`, `project-security-detail-page.tsx`, `security-card.tsx`, `security-monitoring-card.tsx`, `security-investigation.tsx`, shared `snooze-dialog.tsx`, and `lib/api-security.ts`; Overview reads `summary` for all project members. Local simulator lives in `scripts/dev-mock/security.ts`; CLI and MCP (`group: "security"`) share `packages/alert-client/src/security.ts`. Upgrade via `202612130001_add_application_security`.
+
+**Hosted baseline**
+
 Core 1.33.1 is published and live from immutable core `7638ffef` and retained
 site `aac0028d` (site 1.13.2). [The release ledger](spec/release-1.33.1.md)
 records qualification, workflows and independent production verification.

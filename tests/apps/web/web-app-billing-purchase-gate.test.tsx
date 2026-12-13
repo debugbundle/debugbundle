@@ -70,7 +70,7 @@ it("shows the exact unlock date, locks both trial purchase choices and refreshes
   expect(await screen.findByText(/paid subscriptions unlock on/i)).toHaveTextContent("2026");
   expect(screen.getByRole("link", { name: "Contact us" })).toHaveAttribute(
     "href",
-    "https://debugbundle.com/contact/"
+    "http://localhost:5292/contact/"
   );
   expect(screen.getByRole("button", { name: "Convert to Solo paid" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Upgrade to Team" })).toBeDisabled();

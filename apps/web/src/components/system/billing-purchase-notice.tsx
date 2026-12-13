@@ -1,3 +1,4 @@
+import { resolvePublicContactUrl } from "../../lib/external-links.js";
 import { CalloutCard } from "./callout-card.js";
 import { Button } from "../ui/button.js";
 
@@ -17,7 +18,7 @@ export function BillingPurchaseNotice({ unlockDate }: { unlockDate: string | nul
     >
       <div>
         <Button asChild variant="outline">
-          <a href="https://debugbundle.com/contact/">Contact us</a>
+          <a href={resolvePublicContactUrl()}>Contact us</a>
         </Button>
       </div>
     </CalloutCard>

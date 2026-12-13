@@ -28,6 +28,7 @@ import { createImprovementReviewMocks } from "./improvement-reviews.js";
 import { createReferralOfferMocks } from "./referral-offers.js";
 import { createAdminAnalyticsMocks } from "./admin-analytics.js";
 import { createMockMaintenance } from "./availability-maintenance.js";
+import { createSecurityMock } from "./security.js";
 import { createMockCapturePolicy } from "./capture-policy.js";
 import { buildMockCaptureRuleSuggestions } from "./resource-preview.js";
 
@@ -65,6 +66,7 @@ export function createDevMockApi(scenario: PreviewScenario = "storefront") {
   const improvementReviews = createImprovementReviewMocks(data, management.isSignedIn);
   const maintenance = createMockMaintenance(data.session.user_id, management.isSignedIn);
   const capturePolicy = createMockCapturePolicy(data.projects, management.isSignedIn);
+  const security = createSecurityMock(data, management.isSignedIn, capturePolicy, notifications);
   const improvementSettings = new Map(
     data.projects.map((project) => [
       String(project["project_id"]),
@@ -193,6 +195,8 @@ export function createDevMockApi(scenario: PreviewScenario = "storefront") {
     if (admin) return admin;
     const maintenanceResponse = maintenance(method, path, query, payload);
     if (maintenanceResponse) return maintenanceResponse;
+    if (projectMatch?.[1] && route === "/v1/security" && method === "POST")
+      return security(projectMatch[1], payload);
     const capture = capturePolicy(method, route, projectId, payload);
     if (capture) return capture;
     const review = improvementReviews.handle(method, path, query, payload);

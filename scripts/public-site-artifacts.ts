@@ -272,6 +272,7 @@ function buildLlmsTxt(rustVersion: string): string {
       `- ${toMarkdownLink("Webhooks", toAbsoluteUrl("/docs/webhooks/"))}`,
       `- ${toMarkdownLink("Webhook events", toAbsoluteUrl("/docs/webhooks/events/"))}`,
       `- ${toMarkdownLink("Alerts", toAbsoluteUrl("/docs/alerts/"))}`,
+      `- ${toMarkdownLink("Application Security", toAbsoluteUrl("/docs/application-security/"))} — Check request coverage before interpreting bursts. Private findings require a verified project owner or administrator.`,
       `- ${toMarkdownLink("GitHub automation", toAbsoluteUrl("/docs/agent-workflows/automation-recipes/"))}`,
       `- ${toMarkdownLink("Agent workflows", toAbsoluteUrl("/docs/agent-workflows/"))}`,
       `- ${toMarkdownLink("Agent skill file", toAbsoluteUrl("/docs/agent-workflows/skill-file/"))}`,

@@ -81,7 +81,7 @@ it("renders the shared health view anonymously without session or management req
   fireEvent.click(screen.getByRole("button", { name: "Expand Frontend checks" }));
   expect(screen.getByText("Checkout")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Powered by DebugBundle" }).getAttribute("href")).toBe(
-    "https://debugbundle.com"
+    "http://localhost:5292/"
   );
   expect(screen.queryByRole("link", { name: "Open" })).toBeNull();
   expect(screen.queryByText("Subscribe to updates")).toBeNull();

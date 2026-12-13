@@ -34,7 +34,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 if [ "${PROJECT_SERVICE_UNIT:-0}" = "1" ]; then
   # OAuth security tests resolve public CIMD hosts before using their HTTP mock.
-  docker network create --label "com.debugbundle.test-owner=$test_name" "$test_name" >/dev/null
+  # Docker hosts with exhausted automatic pools can specify an unused test subnet.
+  docker network create ${PROJECT_SERVICE_TEST_SUBNET:+--subnet="$PROJECT_SERVICE_TEST_SUBNET"} --label "com.debugbundle.test-owner=$test_name" "$test_name" >/dev/null
 else
   docker network create --internal --label "com.debugbundle.test-owner=$test_name" "$test_name" >/dev/null
 fi

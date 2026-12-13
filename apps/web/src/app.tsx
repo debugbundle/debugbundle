@@ -1,3 +1,4 @@
+import { projectLoginPath } from "./lib/security-finding-link.js";
 import { decodeProjectRouteKey } from "./lib/project-url.js";
 import { InternalPage, LegacyInternalRoute } from "./pages/internal-page.js";
 import { InternalAccessProvider } from "./lib/internal-access.js";
@@ -220,8 +221,8 @@ function RootGate(): JSX.Element {
     lastHandledInvalidationCount.current = sessionInvalidationCount;
     if (session !== null || isPublicAuthPath(location.pathname)) return;
     showInfoToast("Your session expired. Please sign in again.");
-    void navigate("/login", { replace: true });
-  }, [location.pathname, navigate, sessionInvalidationCount, session]);
+    void navigate(projectLoginPath(location), { replace: true });
+  }, [location, navigate, sessionInvalidationCount, session]);
 
   if (sessionLoadError && session === null) {
     return (
@@ -263,9 +264,10 @@ function RootRedirect(): JSX.Element {
 
 function ProtectedLayout(): JSX.Element {
   const { session, setSession } = useSession();
+  const location = useLocation();
 
   if (session === null) {
-    return <Navigate replace to="/login" />;
+    return <Navigate replace to={projectLoginPath(location)} />;
   }
 
   return (

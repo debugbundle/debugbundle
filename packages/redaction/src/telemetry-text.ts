@@ -8,6 +8,7 @@ const BUILTIN_LABELS = [
   "accessToken",
   "refreshToken",
   "privateKey",
+  "referenceKey",
   "clientSecret"
 ];
 const ASSIGNMENT = new RegExp(
@@ -20,7 +21,7 @@ const PEM =
 const PEM_COMPLETE = new RegExp(PEM.source, "i");
 const PEM_START = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i;
 const DEBUGBUNDLE_TOKEN =
-  /\bdbundle_(?:proj|mem|probe|agent|invite|org_invite|org_transfer)_[A-Za-z0-9_-]+\b/g;
+  /\bdbundle_(?:proj|mem|sec|probe|agent|invite|org_invite|org_transfer)_[A-Za-z0-9_-]+\b/g;
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/-]{6,}/gi;
 const URL_TEXT = /\bhttps?:\/\/[^\s<>"']+/gi;
 // Do not treat numeric substrings inside UUIDs, hashes, or identifier slugs as cards.

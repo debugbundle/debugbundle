@@ -55,11 +55,47 @@ export function resolveDocumentationUrl(
   return HOSTED_DOCUMENTATION_URL;
 }
 
+export function resolvePublicSiteUrl(
+  pathname = "/",
+  env: WebExternalLinksEnv = import.meta.env,
+  currentLocation: URL | Location = window.location
+): string {
+  return new URL(pathname, resolveDocumentationUrl(env, currentLocation)).href;
+}
+
+export function resolvePublicHomeUrl(
+  env: WebExternalLinksEnv = import.meta.env,
+  currentLocation: URL | Location = window.location
+): string {
+  return resolvePublicSiteUrl("/", env, currentLocation);
+}
+
+export function resolvePublicTermsUrl(
+  env: WebExternalLinksEnv = import.meta.env,
+  currentLocation: URL | Location = window.location
+): string {
+  return resolvePublicSiteUrl("/terms/", env, currentLocation);
+}
+
+export function resolvePublicPrivacyUrl(
+  env: WebExternalLinksEnv = import.meta.env,
+  currentLocation: URL | Location = window.location
+): string {
+  return resolvePublicSiteUrl("/privacy/", env, currentLocation);
+}
+
+export function resolvePublicContactUrl(
+  env: WebExternalLinksEnv = import.meta.env,
+  currentLocation: URL | Location = window.location
+): string {
+  return resolvePublicSiteUrl("/contact/", env, currentLocation);
+}
+
 export function resolvePricingUrl(
   env: WebExternalLinksEnv = import.meta.env,
   currentLocation: URL | Location = window.location
 ): string {
-  return new URL("/pricing/", resolveDocumentationUrl(env, currentLocation)).href;
+  return resolvePublicSiteUrl("/pricing/", env, currentLocation);
 }
 
 /** Keep referral review on the same public site as the configured docs/pricing. */
@@ -67,5 +103,5 @@ export function resolveReferralTermsUrl(
   env: WebExternalLinksEnv = import.meta.env,
   currentLocation: URL | Location = window.location
 ): string {
-  return new URL("/terms/#referrals", resolveDocumentationUrl(env, currentLocation)).href;
+  return resolvePublicSiteUrl("/terms/#referrals", env, currentLocation);
 }

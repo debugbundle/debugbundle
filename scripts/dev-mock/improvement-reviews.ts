@@ -3,6 +3,7 @@ import {
   ReviewContextSchema,
   ReviewPlanDocumentSchema
 } from "../../packages/smart-improvements/src/review-planning-contract.js";
+import { planSecurityRecommendations } from "../../packages/smart-improvements/src/security-planning.js";
 import { planReview } from "../../packages/smart-improvements/src/review-planning.js";
 import type { createDevMockFixtures } from "./fixtures.js";
 import type { MockResponse } from "./api.js";
@@ -287,12 +288,52 @@ export function createImprovementReviewMocks(
           });
         }
       }
+      const previewSecurityRecommendations = (privacyMode: "full" | "restricted") =>
+        planSecurityRecommendations({
+          privacy_mode: privacyMode,
+          findings: [
+            {
+              id: "92000000-0000-4000-8000-000000000901",
+              name: "auth.sign_in_failed",
+              action: "",
+              severity: "high",
+              status: "open",
+              service: "api",
+              environment: "production",
+              episode_count: 3,
+              total: 42,
+              reasons: ["repeat", "spread"]
+            },
+            {
+              id: "92000000-0000-4000-8000-000000000902",
+              name: "request.rate_limited",
+              action: "",
+              severity: "medium",
+              status: "open",
+              service: "api",
+              environment: "production",
+              episode_count: 2,
+              total: 18,
+              reasons: ["rate_limit_burst"]
+            }
+          ],
+          limited_source_count: 0,
+          has_active_server_sources: true,
+          auth_request_coverage_inactive: true
+        });
       return reply(
         match[3]
           ? {
               bundle:
                 row.bundle && match[3] === "plan"
-                  ? ReviewPlanDocumentSchema.parse({ ...row.bundle, context: null, plans: [] })
+                  ? ReviewPlanDocumentSchema.parse({
+                      ...row.bundle,
+                      context: null,
+                      plans: [],
+                      security_recommendations: previewSecurityRecommendations(
+                        row.bundle.facts.privacy_mode
+                      )
+                    })
                   : row.bundle,
               status: row.record.status
             }

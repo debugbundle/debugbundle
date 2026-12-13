@@ -45,6 +45,7 @@ import { registerAnalyticsSavedFunnelRoutes } from "./routes/analytics-saved-fun
 import { registerAvailabilityCheckRoutes } from "./routes/availability-checks.js";
 import { registerAvailabilityMaintenanceRoutes } from "./routes/availability-maintenance.js";
 import { registerBillingRoutes } from "./routes/billing.js";
+import { registerSecurityRoutes } from "./routes/security.js";
 import { registerCapturePolicyRoutes } from "./routes/capture-policy.js";
 import { registerCaptureRuleRoutes } from "./routes/capture-rules.js";
 import { registerGitHubRoutes } from "./routes/github.js";
@@ -546,6 +547,7 @@ export function createApiServer(
   registerAnalyticsSavedFunnelRoutes(app, dependencies);
   registerAnalyticsFlowRoutes(app, dependencies);
   registerCapturePolicyRoutes(app, dependencies);
+  registerSecurityRoutes(app, dependencies);
   registerCaptureRuleRoutes(app, dependencies);
   registerImprovementSettingsRoutes(app, dependencies);
   registerWeeklyReportChannelRoutes(app, dependencies);

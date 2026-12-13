@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { CaptureRuleActionSchema } from "../../shared-types/src/capture-rule-schemas.js";
 import { ReviewArtifactSchema, ReviewSourceSchema } from "./review-contract.js";
+import { ReviewSecurityRecommendationSchema } from "./security-planning.js";
+export {
+  ReviewSecurityRecommendationSchema,
+  type ReviewSecurityRecommendation
+} from "./security-planning.js";
 
 const ref = ReviewSourceSchema.shape.ref;
 const count = z.number().int().safe().nonnegative();
@@ -180,7 +185,8 @@ export type ReviewPlan = z.infer<typeof ReviewPlanSchema>;
  * their released shape. Older reviews have no configuration snapshot. */
 export const ReviewPlanDocumentSchema = ReviewArtifactSchema.safeExtend({
   context: ReviewContextSchema.nullable(),
-  plans: z.array(ReviewPlanSchema).max(5)
+  plans: z.array(ReviewPlanSchema).max(5),
+  security_recommendations: z.array(ReviewSecurityRecommendationSchema).max(5).optional()
 }).superRefine((value, ctx) => {
   if (value.context === null) {
     if (value.plans.length)

@@ -3,8 +3,10 @@ name: debugbundle
 description: >-
   Use the read-only DebugBundle OpenAI connection to investigate production runtime
   incidents, deterministic redacted debug bundles and reproductions, runtime
-  improvements, aggregate product analytics, public endpoint-health failures, or saved reports;
-  route explicitly authorized changes through an available local CLI. Do not use it for deterministic
+  improvements, aggregate product analytics, public endpoint-health failures, or saved reports.
+  Route private application security findings and explicitly
+  authorized changes through an available local CLI with separate access.
+  Do not use it for deterministic
   local source-only issues, generic infrastructure metrics, raw logs, or
   individual analytics journeys.
 metadata:
@@ -29,6 +31,12 @@ Use DebugBundle when the user needs authorized runtime evidence about a producti
 
 - When “failed to load” incidents recur under different asset filenames, check whether one navigation produced several reports before suggesting a rule for each filename. Inspect the event sequence for that navigation or trace and follow the resource warning through the loader to the user-visible outcome. If the link is unclear, reproduce one page load locally. A shared route or close timestamps alone cannot establish a common cause.
 - If one failed render emits two stylesheet warnings and a render error, recommend capturing one actionable render incident with both warnings attached as context. Identify which loader or error handler reports each event. Verify the proposed fix by repeating the failure with renamed assets and inspecting the resulting incident and its breadcrumbs. Check that an independent asset or render failure still surfaces.
+
+### Application security findings
+
+- For suspicious traffic or failed sign-ins, check installed support, then run `debugbundle security list --project <project-id> --json` (ordinary MCP `get_project_security`). Project members read findings; write members triage; source controls need verified `project:admin` access. Hosted OpenAI MCP is excluded.
+- Check `request_coverage` and `limited` sources. Balanced reveals 429 bursts; 401/403 spikes and 404 probes depend on capture. Use `preview` for routes. In `detail`, compare `investigation.first_matches` with latest counts, deployments and nearby incidents. HTTP symptoms cannot prove intent.
+- Optional framework hooks and server `.security` calls add lockouts and revoked-credential evidence. Keep secrets out of prompts. Review in Project → Security. Medium+ findings route via Project → Alerts rules automatically; low-severity probes are opt-in via `security_finding` rules. Triage or change sources only when authorized.
 
 ### Notification setup
 

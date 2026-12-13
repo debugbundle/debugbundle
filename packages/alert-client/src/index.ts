@@ -13,7 +13,8 @@ export const AlertConditionTypeSchema = z.enum([
   "incident_regressed",
   "error_spike",
   "severity_threshold",
-  "regression_after_deploy"
+  "regression_after_deploy",
+  "security_finding"
 ]);
 export const AlertSeverityLifecycleScopeSchema = z.enum([
   "new_incident",

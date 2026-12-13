@@ -19,6 +19,7 @@ import type {
 import type { ReportRunRecord } from "./report-run.js";
 import { redactReportData } from "./report-redaction.js";
 import { containsReportIdentity, protectRestrictedReportFacts } from "./report-identity.js";
+import { protectRestrictedReportSecurity } from "./report-security.js";
 
 export interface ReportGenerationPorts {
   state(): Promise<ReportProcessingState>;
@@ -86,6 +87,13 @@ export async function generateSmartReport(
     await ports.check();
     report = CanonicalReportFactsSchema.parse(await ports.context(await ports.facts()));
     report.facts = protectRestrictedReportFacts(report.facts, state.identities);
+    if (report.security) {
+      report.security = protectRestrictedReportSecurity(
+        report.security,
+        report.facts.privacy_mode,
+        state.identities
+      );
+    }
     bindFacts(state, report);
     await ports.check();
     await ports.persist("facts", bytes(report), report.expires_at);
@@ -121,6 +129,7 @@ export async function generateSmartReport(
       prepared = await model.prepare({
         model: "gpt-6.1-terra",
         facts: report.facts,
+        ...(report.security ? { security: report.security } : {}),
         identities: state.identities
       });
     } catch (error) {

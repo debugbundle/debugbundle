@@ -1,6 +1,7 @@
 import { OFFER_MCP_TOOL_NAMES, OFFER_MCP_TOOL_CATALOG } from "./offer-tools.js";
 import {
-  AVAILABILITY_MAINTENANCE_MCP_TOOL_NAMES, AVAILABILITY_MAINTENANCE_MCP_TOOL_CATALOG
+  AVAILABILITY_MAINTENANCE_MCP_TOOL_NAMES,
+  AVAILABILITY_MAINTENANCE_MCP_TOOL_CATALOG
 } from "./availability-maintenance-tools.js";
 import {
   NOTIFICATION_MCP_TOOL_NAMES,
@@ -39,6 +40,10 @@ import { ANALYTICS_SAVED_FUNNEL_MCP_TOOL_CATALOG } from "./analytics-saved-funne
 import { ANALYTICS_SAVED_FUNNEL_MCP_TOOL_NAMES } from "./analytics-saved-funnel-tools.js";
 import { BILLING_MCP_TOOL_NAMES } from "./billing-tools.js";
 import { CAPTURE_RULE_MCP_TOOL_NAMES } from "./capture-rule-tools.js";
+import {
+  SecurityReadSchema,
+  SecurityChangeSchema
+} from "../../../packages/shared-types/src/security-events.js";
 import { CAPTURE_POLICY_MCP_TOOL_NAMES } from "./capture-policy-tools.js";
 import { GITHUB_MCP_TOOL_NAMES } from "./github-tools.js";
 import { HEALTH_CHECK_MCP_TOOL_NAMES } from "./health-check-tools.js";
@@ -81,6 +86,8 @@ type McpToolName =
   | (typeof ANALYTICS_SAVED_FUNNEL_MCP_TOOL_NAMES)[number]
   | (typeof BILLING_MCP_TOOL_NAMES)[number]
   | (typeof CAPTURE_RULE_MCP_TOOL_NAMES)[number]
+  | "get_project_security"
+  | "manage_project_security"
   | (typeof CAPTURE_POLICY_MCP_TOOL_NAMES)[number]
   | (typeof GITHUB_MCP_TOOL_NAMES)[number]
   | (typeof HEALTH_CHECK_MCP_TOOL_NAMES)[number]
@@ -120,6 +127,7 @@ type McpToolGroup =
   | "probes"
   | "projects"
   | "retrieval"
+  | "security"
   | "services"
   | "setup"
   | "slack"
@@ -163,9 +171,44 @@ export const MCP_TOOL_CATALOG = [
   ...ANALYTICS_SETTINGS_MCP_TOOL_CATALOG,
   ...ANALYTICS_SAVED_FUNNEL_MCP_TOOL_CATALOG,
   {
+    name: "get_project_security",
+    group: "security",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    },
+    description:
+      "Count open findings with summary, read source status with sources, list findings with status/limit/offset filtering, inspect first matches, latest counts, coverage limits and next checks with detail, or preview route coverage with preview.",
+    inputSchema: z.object({
+      bearerToken: z.string(),
+      projectId: z.string(),
+      operation: SecurityReadSchema
+    })
+  },
+  {
+    name: "manage_project_security",
+    group: "security",
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false
+    },
+    description:
+      "Triage security findings (resolve, resolve_many, reopen, reopen_many, expect, snooze) or manage security sources (configure enabled, revoke). Finding triage requires project write access; source administration requires a verified owner or admin with project-scoped project:admin access. Credential issuance and rotation require an interactive browser session.",
+    inputSchema: z.object({
+      bearerToken: z.string(),
+      projectId: z.string(),
+      operation: SecurityChangeSchema
+    })
+  },
+  {
     name: "list_request_route_suggestions",
     group: "capture_policy",
-    description: "Review retained evidence for possible post-deploy 404 regressions without editing policy.",
+    description:
+      "Review retained evidence for possible post-deploy 404 regressions without editing policy.",
     inputSchema: z.object({ bearerToken: z.string(), projectId: z.string() })
   },
   {

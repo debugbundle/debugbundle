@@ -29,6 +29,7 @@ export function SignupOfferControl({
   const [offer, setOffer] = useState<PublicOfferPreview | null>(null),
     [code, setCode] = useState(presentedCode ?? ""),
     [enabled, setEnabled] = useState(false),
+    [wasDetected, setWasDetected] = useState(presentedCode !== null),
     [initializing, setInitializing] = useState(true),
     [error, setError] = useState<string | null>(null),
     [replace, setReplace] = useState(false),
@@ -66,11 +67,13 @@ export function SignupOfferControl({
         } else next = (await offerApi.execute("context", {})).offer;
         if (current === generation.current) {
           setOffer(next);
+          if (next !== null || presentedCode !== null) setWasDetected(true);
           setEnabled(capabilities.enabled || next !== null);
           setCode(next?.code ?? presentedCode ?? "");
         }
       } catch {
         if (current === generation.current && presentedCode) {
+          setWasDetected(true);
           setEnabled(true);
           setError(
             "Your code could not be checked. Keep it and apply it in Billing after signing in; your account can still be created."
@@ -123,7 +126,10 @@ export function SignupOfferControl({
         setClearing(false);
       }
     });
-  if (!enabled) return null;
+  // Keep clean auth screens uncluttered: only render when an offer was detected via URL or cookie.
+  const hasDetectedOffer =
+    wasDetected || offer !== null || error !== null || presentedCode !== null;
+  if (!enabled || !hasDetectedOffer) return null;
   return (
     <div className="flex flex-col gap-3">
       {offer?.available ? (

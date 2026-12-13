@@ -183,7 +183,8 @@ export function registerAlertRoutes(app: FastifyInstance, dependencies: ApiDepen
         | "incident_regressed"
         | "error_spike"
         | "severity_threshold"
-        | "regression_after_deploy";
+        | "regression_after_deploy"
+        | "security_finding";
       severity_min?: "low" | "medium" | "high" | "critical";
       severity_lifecycle_scope?: "new_incident" | "incident_regressed" | "both" | null;
       cooldown_seconds: number;
@@ -333,7 +334,8 @@ export function registerAlertRoutes(app: FastifyInstance, dependencies: ApiDepen
         | "incident_regressed"
         | "error_spike"
         | "severity_threshold"
-        | "regression_after_deploy";
+        | "regression_after_deploy"
+        | "security_finding";
       severity_min?: "low" | "medium" | "high" | "critical" | null;
       severity_lifecycle_scope?: "new_incident" | "incident_regressed" | "both" | null;
       cooldown_seconds?: number;

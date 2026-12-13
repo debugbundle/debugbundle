@@ -10,10 +10,12 @@ import { FieldDescription } from "../components/ui/field.js";
 import { acceptProjectInvite } from "../lib/project-sharing-api.js";
 import { showErrorToast, showSuccessToast } from "../lib/notify.js";
 import { logout } from "../lib/api.js";
+import {
+  resolvePublicHomeUrl,
+  resolvePublicPrivacyUrl,
+  resolvePublicTermsUrl
+} from "../lib/external-links.js";
 import { useSession } from "../lib/session.js";
-
-const TERMS_OF_SERVICE_URL = "https://debugbundle.com/terms";
-const PRIVACY_POLICY_URL = "https://debugbundle.com/privacy";
 
 export function ProjectInvitePage(): JSX.Element {
   const { session, setSession } = useSession();
@@ -131,11 +133,15 @@ function InviteShell({
   description: string;
   children: React.ReactNode;
 }): JSX.Element {
+  const homeUrl = resolvePublicHomeUrl();
+  const termsUrl = resolvePublicTermsUrl();
+  const privacyUrl = resolvePublicPrivacyUrl();
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-muted p-6 text-foreground md:p-10">
       <div className="flex w-full max-w-md flex-col gap-6">
         <div className="flex justify-center">
-          <BrandLockup href="/login" />
+          <BrandLockup href={homeUrl} />
         </div>
 
         <Card>
@@ -148,11 +154,11 @@ function InviteShell({
 
         <FieldDescription className="px-6 text-center text-balance">
           By continuing, you agree to our{" "}
-          <a href={TERMS_OF_SERVICE_URL} className="underline underline-offset-4 hover:text-foreground" target="_blank" rel="noreferrer">
+          <a href={termsUrl} className="underline underline-offset-4 hover:text-foreground" target="_blank" rel="noreferrer">
             Terms of Service
           </a>{" "}
           and{" "}
-          <a href={PRIVACY_POLICY_URL} className="underline underline-offset-4 hover:text-foreground" target="_blank" rel="noreferrer">
+          <a href={privacyUrl} className="underline underline-offset-4 hover:text-foreground" target="_blank" rel="noreferrer">
             Privacy Policy
           </a>.
         </FieldDescription>

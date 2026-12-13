@@ -17,6 +17,7 @@ import {
   containsReportIdentity,
   protectRestrictedReportFacts
 } from "../../smart-reports/src/report-identity.js";
+import { protectRestrictedReportSecurity } from "../../smart-reports/src/report-security.js";
 import { readReportIdentities } from "./report-identity-store.js";
 import { reportRunRecord } from "./report-run-record.js";
 import { reportArtifactDigest } from "./report-artifact-key.js";
@@ -90,6 +91,33 @@ export function createReportContentStore(
             : `/projects/${z.uuid().parse(current.canonical_project_id)}/${source.source_type === "incident" ? "incidents" : "improvements"}/${source.source_id}`
         );
     }
+    const securityFindings = document.report.security?.findings ?? [];
+    if (securityFindings.length > 0) {
+      const retainedSecurity = (
+        await db.query<{ id: string; project_id: string }>(
+          `SELECT f.id, s.project_id
+           FROM security_findings f
+           JOIN security_sources s ON s.id = f.source_id
+           WHERE f.id = ANY($1::uuid[])
+             AND s.project_id = ANY($2::uuid[])
+             AND s.project_id = debugbundle_canonical_project(s.project_id)
+             AND f.last_at > clock_timestamp() - interval '30 days'`,
+          [
+            securityFindings.map((item) => item.finding_id),
+            [...new Set(securityFindings.map((item) => item.project_id))]
+          ]
+        )
+      ).rows;
+      for (const item of securityFindings) {
+        if (
+          retainedSecurity.some(
+            (row) => row.id === item.finding_id && row.project_id === item.project_id
+          )
+        ) {
+          links.set(item.ref, `/projects/${z.uuid().parse(item.project_id)}/security/${item.finding_id}`);
+        }
+      }
+    }
     await readPublishedReportRun(db, input);
     return links;
   }
@@ -121,13 +149,18 @@ export function createReportContentStore(
         document.report.expires_at !== run.expires_at
       )
         throw new Error("report_artifact_scope_invalid");
-      const safe = { facts: document.report.facts, narrative: document.narrative };
+      const safe = {
+        facts: document.report.facts,
+        narrative: document.narrative,
+        ...(document.report.security === undefined ? {} : { security: document.report.security })
+      };
       // A strengthened mandatory sanitizer withholds the complete older report.
       // Never silently post-filter prose generated from a wider evidence set.
       if (
         JSON.stringify({
           facts: redactReportModelFacts(safe.facts),
-          narrative: redactReportData(safe.narrative)
+          narrative: redactReportData(safe.narrative),
+          ...(safe.security === undefined ? {} : { security: redactReportData(safe.security) })
         }) !== JSON.stringify(safe)
       )
         throw new SmartReportError("report_not_found");
@@ -135,7 +168,11 @@ export function createReportContentStore(
         const identities = await readReportIdentities(db, run.scope, run.id);
         if (
           JSON.stringify(protectRestrictedReportFacts(document.report.facts, identities)) !==
-          JSON.stringify(document.report.facts)
+            JSON.stringify(document.report.facts) ||
+          (document.report.security !== undefined &&
+            JSON.stringify(
+              protectRestrictedReportSecurity(document.report.security, "restricted", identities)
+            ) !== JSON.stringify(document.report.security))
         )
           throw new SmartReportError("report_not_found");
         if (document.narrative !== null && containsReportIdentity(document.narrative, identities)) {

@@ -158,6 +158,43 @@ table[data-actions-pinned] {
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+.auth-brand-glow {
+  background: radial-gradient(
+    85% 65% at 15% 12%,
+    rgba(90, 106, 133, 0.08) 0%,
+    transparent 68%
+  );
+}
+
+.dark .auth-brand-glow {
+  background: radial-gradient(
+    85% 65% at 15% 12%,
+    rgba(148, 163, 184, 0.08) 0%,
+    transparent 68%
+  );
+}
+
+.auth-brand-signal {
+  color: var(--foreground);
+  opacity: 0.16;
+}
+
+.dark .auth-brand-signal {
+  opacity: 0.22;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-brand-signal__dots-animated {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-brand-signal__dots-static {
+    display: none;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

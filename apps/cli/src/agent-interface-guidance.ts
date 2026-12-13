@@ -21,6 +21,12 @@ export function buildAgentInterfaceGuidance(): string {
     "- When “failed to load” incidents recur under different asset filenames, check whether one navigation produced several reports before suggesting a rule for each filename. Inspect the event sequence for that navigation or trace and follow the resource warning through the loader to the user-visible outcome. If the link is unclear, reproduce one page load locally. A shared route or close timestamps alone cannot establish a common cause.",
     "- If one failed render emits two stylesheet warnings and a render error, recommend capturing one actionable render incident with both warnings attached as context. Identify which loader or error handler reports each event. Verify the proposed fix by repeating the failure with renamed assets and inspecting the resulting incident and its breadcrumbs. Check that an independent asset or render failure still surfaces.",
     "",
+    "### Application security findings",
+    "",
+    "- For suspicious traffic or failed sign-ins, check installed support, then run `debugbundle security list --project <project-id> --json` (ordinary MCP `get_project_security`). Project members read findings; write members triage; source controls need verified `project:admin` access. Hosted OpenAI MCP is excluded.",
+    "- Check `request_coverage` and `limited` sources. Balanced reveals 429 bursts; 401/403 spikes and 404 probes depend on capture. Use `preview` for routes. In `detail`, compare `investigation.first_matches` with latest counts, deployments and nearby incidents. HTTP symptoms cannot prove intent.",
+    "- Optional framework hooks and server `.security` calls add lockouts and revoked-credential evidence. Keep secrets out of prompts. Review in Project → Security. Medium+ findings route via Project → Alerts rules automatically; low-severity probes are opt-in via `security_finding` rules. Triage or change sources only when authorized.",
+    "",
     "### Notification setup",
     "",
     "- Offer notification setup after hosted capture or health-check setup. Use `debugbundle alert coverage` (ordinary MCP `get_alert_coverage`) for the selected service, environment and severity. Review existing rule coverage for both new and repeat outages. Explain any off, paused or unverified state.",
@@ -40,3 +46,31 @@ export function buildAgentInterfaceGuidance(): string {
     ""
   ].join("\n");
 }
+
+const investigationGuidance =
+  "In `detail`, read `investigation.evidence_kind` and `count_unit`. Compare each reason’s `first_matches` window with the latest counts. Missing or null evidence is unknown. Check `current_source`, `current_request_coverage`, `limitations` and `next_steps`. Corroborate timing before inferring cause.";
+export const securityCliReference = [
+  "## Application security findings",
+  "",
+  "- `debugbundle security list --project <project-id> --json`",
+  "- `debugbundle security summary --project <project-id> --json`",
+  "- `debugbundle security sources --project <project-id> --json`",
+  '- `debugbundle security detail --project <project-id> --input \'{"id":"<finding-id>"}\' --json`',
+  '- `debugbundle security preview --project <project-id> --input \'{"scope":{"service":"api","environment":"production","method":"POST","path":"/login","status":403}}\' --json`',
+  "",
+  investigationGuidance,
+  "`list` supports `--status open|resolved|snoozed|expected|all`, `--limit`, and `--offset` (or `--input`); `detail` also accepts `--id <finding-id>`. `summary` counts open findings and highest severity from the past 30 days. `sources` reads source status only. Use static paths without identifiers. Preview checks incident coverage without changing capture or confirming delivery.",
+  "Only with explicit authorization, use `resolve`, `resolve_many`, `reopen`, `reopen_many`, `expect`, or `snooze --id <id> --until <ISO8601>` to triage findings, or `configure --id <id> --enabled <true|false>` and permanent `revoke --id <id>` (verified owner/admin with `project:admin` scope). Create or rotate credentials in Project → Security.",
+  ""
+].join("\n");
+
+export const securityMcpReference = [
+  "## Application security findings (ordinary developer MCP)",
+  "",
+  '- `get_project_security` takes `projectId` and `operation`. Start with `{"op":"list","status":"open"}`. Use `summary` for open counts or `sources` for monitoring status only. Use `detail` with a finding `id` or `preview` with a route `scope`.',
+  investigationGuidance,
+  "- `manage_project_security` requires explicit authorization for finding triage (`resolve`, `resolve_many`, `reopen`, `reopen_many`, `expect`, `snooze`) or source administration (`configure` with `enabled`, or permanent `revoke`).",
+  "",
+  "Canonical project members can read findings and members with write access can triage findings; source administration requires a verified project owner or administrator with project-scoped `project:admin` access. Hosted OpenAI MCP and restricted agent-read mode expose neither tool. Create and rotate credentials only in Project → Security.",
+  ""
+].join("\n");

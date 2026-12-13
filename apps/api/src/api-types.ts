@@ -270,6 +270,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
       opportunity_id: string;
     }): Promise<boolean>;
   };
+  security?: import("../../../packages/storage/src/security-store.js").SecurityStore;
   readAlertCoverage?: ReturnType<typeof createAlertCoverageReader>;
   alertManagement?:
     | {

@@ -562,6 +562,22 @@ export * from "./analytics-query.js";
 
 export * from "./public-status.js";
 export * from "./alert-scope.js";
+export { RequestSecurityCoverageSchema } from "./request-security.js";
+export {
+  SecurityFirstMatchSchema,
+  SecurityInvestigationSchema,
+  type SecurityInvestigation
+} from "./security-investigation.js";
+export {
+  SecurityEventSchema,
+  SecurityBatchSchema,
+  SecurityFindingSchema,
+  SecurityOperationSchema,
+  SecurityResultSchema,
+  type SecurityEvent,
+  type SecurityFinding,
+  type SecurityOperation
+} from "./security-events.js";
 export * from "./billing-offers.js";
 
 export {

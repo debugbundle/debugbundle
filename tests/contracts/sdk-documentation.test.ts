@@ -1,6 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { REQUEST_PRESETS_V1 } from "../../packages/shared-types/src/request-security.js";
+import {
+  SecurityReadSchema,
+  FRAMEWORK_PRESETS_V1,
+  SECURITY_PRESETS_V1
+} from "../../packages/shared-types/src/security-events.js";
+import { buildCliReference } from "../../apps/cli/src/local-scaffold.js";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -130,6 +137,67 @@ if (process.env["DEBUGBUNDLE_REQUIRE_SDK_DOCS"] === "1") {
   });
 }
 withSite("Public site SDK documentation", () => {
+  it("connects the public skill guide to the security workflow and the CLI read examples", () => {
+    const agent = readFileSync(join(site, "content/docs/agent-workflows/skill-file.mdx"), "utf8");
+    const cli = readFileSync(join(site, "content/docs/cli/index.mdx"), "utf8");
+    expect(agent).toContain("/docs/application-security");
+    expect(agent).toContain("request_coverage");
+    expect(agent).toContain("get_project_security");
+    expect(agent).toContain("Hosted OpenAI MCP");
+    const commands = buildCliReference().match(/debugbundle security [^`\n]+ --json/g) ?? [];
+    expect(commands.map((command) => command.split(" ")[2]).sort()).toEqual(
+      SecurityReadSchema.options.map((schema) => schema.shape.op.value).sort()
+    );
+    for (const command of commands) expect(cli).toContain(command);
+  });
+
+  it("documents automatic request coverage separately from private SDK actions", () => {
+    const guide = readFileSync(join(site, "content/docs/application-security.mdx"), "utf8");
+    const alerts = readFileSync(join(site, "content/docs/alerts.mdx"), "utf8");
+    expect(alerts).toContain("/docs/application-security");
+    expect(alerts).toContain("security_finding");
+    const api = readFileSync(join(site, "content/docs/api/alerts.mdx"), "utf8");
+    const sdk = readFileSync(join(site, "content/docs/sdks/universal-interface.mdx"), "utf8");
+    expect(guide).toContain("/docs/sdks/universal-interface#server-security-decisions");
+    expect(sdk).toContain("debugbundle.security.signInFailed");
+    expect(sdk).toContain("single-event JSON");
+    expect(sdk).toContain("/v1/security/events");
+    expect(sdk).toContain("Browser and mobile");
+    expect(guide).toContain("Automatic request monitoring");
+    expect(guide).toContain(REQUEST_PRESETS_V1["request.rate_limited"].repeat + " reported 429");
+    expect(guide).toContain("existing enabled project alert rules");
+    expect(guide).toContain("security_finding");
+    expect(api).toContain("/v1/security/events");
+    expect(api).toContain("framework.decision");
+    expect(api).toContain("request_coverage");
+  });
+
+  it("keeps the application security guide in sync with the worker's detection thresholds", () => {
+    const guide = readFileSync(join(site, "content/docs/application-security.mdx"), "utf8");
+    const requests = REQUEST_PRESETS_V1;
+    for (const [status, rule] of [
+      [401, requests["request.unauthorized"]],
+      [403, requests["request.access_denied"]],
+      [429, requests["request.rate_limited"]]
+    ] as const) {
+      expect(guide).toContain(`${rule.repeat} reported ${status}`);
+    }
+    const probes = requests["request.probe_pattern"];
+    expect(guide).toContain(
+      `${probes.repeat} qualifying GET 404s across at least ${probes.distinct} categories`
+    );
+    for (const [action, rule] of Object.entries(FRAMEWORK_PRESETS_V1)) {
+      expect(guide).toContain(`\`${action}\` | ${rule.repeat} |`);
+    }
+    const signIn = SECURITY_PRESETS_V1["auth.sign_in_failed"];
+    expect(guide).toContain(`${signIn.repeat} failures for one known account`);
+    expect(guide).toContain(
+      `${signIn.spread} failures across at least ${signIn.distinct} known accounts`
+    );
+    expect(guide).toContain(`${SECURITY_PRESETS_V1["admin.action_denied"].repeat} denials`);
+    expect(guide).toContain("first confirmed use of a revoked credential");
+  });
+
   it("keeps local setup separate from verification and describes transport exceptions", () => {
     const source = readFileSync(join(site, "content/docs/quickstart.mdx"), "utf8");
     const groups = [...source.matchAll(/<Tabs items=\{\['Node\.js'[^\n]*>([\s\S]*?)<\/Tabs>/g)];
@@ -264,6 +332,15 @@ const withSdks = surfaces.every((surface) =>
   ? describe
   : describe.skip;
 withSdks("SDK repository and package READMEs", () => {
+  it("points server SDK readers to the same security guide without temporary release labels", () => {
+    for (const [, label, , repo] of surfaces) {
+      if (["Browser", "Android", "iOS", "React Native"].includes(label)) continue;
+      const readme = readFileSync(join(root, "sdks", repo, "README.md"), "utf8");
+      expect(readme, label).toMatch(/^## Server security decisions$/m);
+      expect(readme, label).toContain("https://debugbundle.com/docs/application-security/");
+    }
+  });
+
   it.each(surfaces)(
     "matches the advertised %s release to its package manifest",
     (_id, label, page, repo) => {
