@@ -1,3 +1,4 @@
+import { resourceId } from "./storefront.js";
 import { z } from "zod";
 import {
   AnalyticsFilterOptionsQuerySchema,
@@ -50,6 +51,29 @@ export function mockUsageSeries(range: {
       conversions: 3 + ((7 * index) % 14)
     });
   }
+  if (range.granularity === "day") {
+    const sessions = [
+      13, 16, 11, 18, 19, 12, 14, 17, 9, 14, 19, 17, 14, 19, 22, 14, 16, 20, 15, 17, 21, 17, 13, 17,
+      22, 15, 20, 25, 16, 18
+    ];
+    const spread = (total: number, index: number) => {
+      const previous = sessions.slice(0, index).reduce((sum, value) => sum + value, 0);
+      return (
+        Math.round(((previous + sessions[index]!) * total) / 500) -
+        Math.round((previous * total) / 500)
+      );
+    };
+    points.forEach((point, index) => {
+      const offset =
+        (index + sessions.length - (points.length % sessions.length)) % sessions.length;
+      Object.assign(point, {
+        sessions: sessions[offset],
+        active_visitors: spread(420, offset),
+        pageviews: spread(1420, offset),
+        conversions: spread(82, offset)
+      });
+    });
+  }
   return { bucket_seconds: width / 1000, points };
 }
 
@@ -78,7 +102,7 @@ export function createAnalyticsMocks(data: ReturnType<typeof createDevMockFixtur
           steps: [
             {
               step_key: "browse",
-              display_name: "Browse events",
+              display_name: "Browse products",
               origin: "https://app.example.test"
             },
             {
@@ -142,7 +166,7 @@ export function createAnalyticsMocks(data: ReturnType<typeof createDevMockFixtur
       analysis_kind: AnalyticsBundleAnalysisKindSchema.parse(record["analysis_kind"]),
       project: {
         project_id: projectUuid(String(record["project_id"])),
-        service: "saycheese-frontend",
+        service: "storefront-web",
         environment: "production"
       },
       analysis_window: window(query),
@@ -169,7 +193,12 @@ export function createAnalyticsMocks(data: ReturnType<typeof createDevMockFixtur
         }
       ],
       representative_journeys: [{ sample_id: "journey_demo" }],
-      linked_incidents: [{ incident_id: "inc_normal", title: "Checkout resource failed to load" }],
+      linked_incidents: [
+        {
+          incident_id: data.scenario === "stress" ? "inc_normal" : resourceId,
+          title: "Checkout resource failed to load"
+        }
+      ],
       linked_deploys: [],
       recommendations: [
         {
@@ -208,10 +237,10 @@ export function createAnalyticsMocks(data: ReturnType<typeof createDevMockFixtur
       if (!project || !projectId) return missing();
       const matches =
         projectId === "00000000-0000-4000-8000-000000000001" &&
-        (!parsed.data.service || parsed.data.service === "saycheese-frontend") &&
+        (!parsed.data.service || parsed.data.service === "storefront-web") &&
         (!parsed.data.environment || parsed.data.environment === "production");
       const observed: Record<string, string[]> = {
-        route: ["/", "/events", "/checkout"],
+        route: ["/", "/products", "/checkout"],
         device_type: ["desktop", "mobile"],
         browser: ["Chrome", "Safari"],
         os: ["macOS", "iOS"],
@@ -348,10 +377,10 @@ export function createAnalyticsMocks(data: ReturnType<typeof createDevMockFixtur
         .filter((row) => row.archived_at === null)
         .map((row) => ({
           funnel_key: row.funnel_key,
-          sessions_entered: 500,
-          sessions_completed: 220,
-          dropoffs: 280,
-          conversion_rate: 0.44
+          sessions_entered: 140,
+          sessions_completed: 82,
+          dropoffs: 58,
+          conversion_rate: 82 / 140
         }));
       if (!funnelMatch[1]) return reply({ window: metricsWindow, funnels });
       const definition = (saved.get(projectId) ?? []).find(
@@ -361,14 +390,20 @@ export function createAnalyticsMocks(data: ReturnType<typeof createDevMockFixtur
       if (!definition || !metric) return missing();
       return reply({
         funnel: { ...metricsWindow, ...metric },
-        steps: definition.steps.map((step, i) => ({
-          step_key: step.step_key,
-          step_order: i,
-          sessions_entered: 500 - i * 140,
-          sessions_completed: i === definition.steps.length - 1 ? 220 : 360 - i * 140,
-          dropoffs: i === definition.steps.length - 1 ? 0 : 140,
-          conversion_rate: 0.72 - i * 0.1
-        }))
+        steps: definition.steps.map((step, i) => {
+          const entered =
+            i === 0 ? metric.sessions_entered : i === 1 ? 123 : metric.sessions_completed;
+          const completed =
+            i === 0 && definition.steps.length > 1 ? 123 : metric.sessions_completed;
+          return {
+            step_key: step.step_key,
+            step_order: i,
+            sessions_entered: entered,
+            sessions_completed: completed,
+            dropoffs: entered - completed,
+            conversion_rate: completed / entered
+          };
+        })
       });
     }
     if (read && route === "/v1/analytics/journey-patterns")
@@ -378,12 +413,12 @@ export function createAnalyticsMocks(data: ReturnType<typeof createDevMockFixtur
           projectId === "00000000-0000-4000-8000-000000000001"
             ? [
                 {
-                  from_route_key: "/events",
+                  from_route_key: "/products",
                   to_route_key: "/checkout",
                   transition_count: 300,
-                  unique_sessions: 220,
+                  unique_sessions: 140,
                   transition_share: 0.6,
-                  sample_ids: ["journey_demo"]
+                  sample_ids: [mockProjectUuid(910)]
                 }
               ]
             : []
@@ -392,7 +427,7 @@ export function createAnalyticsMocks(data: ReturnType<typeof createDevMockFixtur
     const sample = {
       sample_id: sampleId,
       project_id: projectUuid("00000000-0000-4000-8000-000000000001"),
-      service: "saycheese-frontend",
+      service: "storefront-web",
       environment: "production",
       session_id_hash: `sha256:${"b".repeat(64)}`,
       visitor_id_hash: null,

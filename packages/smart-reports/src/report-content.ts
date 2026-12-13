@@ -11,7 +11,9 @@ export const ReportContentViewSchema = z
     if (
       new Set(value.available_source_refs).size !== value.available_source_refs.length ||
       value.available_source_refs.some(
-        (ref) => !value.document.report.sources.some((source) => source.ref === ref)
+        (ref) =>
+          !value.document.report.sources.some((source) => source.ref === ref) &&
+          !(value.document.report.security?.findings.some((finding) => finding.ref === ref) ?? false)
       )
     )
       ctx.addIssue({ code: "custom", message: "report_source_reference_invalid" });

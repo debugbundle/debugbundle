@@ -98,7 +98,7 @@ function renderManagedPanel(settings: PublicStatusSettings, choices: PublicStatu
   );
 }
 it("uses compact searchable selectors and a publication switch", async () => {
-  const api = createDevMockApi();
+  const api = createDevMockApi("stress");
   const projectId = "00000000-0000-4000-8000-000000000001";
   vi.stubGlobal(
     "fetch",
@@ -403,7 +403,7 @@ it("loads, publishes and previews through the actual local mock API", async () =
   fireEvent.change(screen.getByLabelText("Page status title"), {
     target: { value: "Demo service status" }
   });
-  await selectChoice("SayCheese checks", "Web health");
+  await selectChoice(anchor.name + " checks", checks[1]!.name);
   fireEvent.click(screen.getByLabelText("Enable public page"));
   await waitFor(() =>
     expect(screen.getByRole("link", { name: "Open status page" }).getAttribute("href")).toMatch(
@@ -493,7 +493,8 @@ it("publishes explicit multi-project selections, copies the URL, previews and un
             ? { projects: [options.projects[0]], next_cursor: null }
             : options
         );
-      if (path.endsWith("/preview?include_maintenance=true")) return jsonResponse(200, statusPageFixture());
+      if (path.endsWith("/preview?include_maintenance=true"))
+        return jsonResponse(200, statusPageFixture());
       if (init?.method === "PUT") {
         if (typeof init.body !== "string") throw new Error("Expected a JSON settings body");
         const settings = JSON.parse(init.body);

@@ -324,6 +324,12 @@ Owners manage title, explicitly included projects/checks and publication state t
 
 Public throttling defaults to the socket peer IP. Set `PUBLIC_STATUS_TRUST_PROXY=true` only when the API cannot be reached directly and a trusted proxy appends the real client IP to X-Forwarded-For. This avoids sharing one throttle across all visitors behind the proxy; only the last valid hop is used, and other authentication flows are unchanged. Keep the default false on direct/public API bindings.
 
+## Updating Application Security
+
+Run the normal `db-migrate` service before starting the updated API or worker. Forward migration [`202612130001_add_application_security`](../../contracts/security-events.md#storage-and-operations) adds security sources, server receipts, short-lived automatic request observations, pattern-grouped security findings, unified alert deliveries, 12-month numeric report trend facts (`report_security_facts`), and the `alert_delivery_usage.security` allowance marker. API and worker startup verify the completed migration ledger and schema checks before accepting traffic. Leave the additive schema in place on rollback.
+
+After upgrading, open **Project → Security** on any canonical project. Existing eligible server request reports are monitored automatically without additional SDK configuration. Qualifying medium, high, and critical security findings automatically use your existing enabled project alert rules (Email, Slack, Discord, or Webhook); add a `security_finding` rule if you also want low-severity 404 probe alerts. Ensure `APP_BASE_URL` and your email/Slack/webhook worker environment variables are configured if you rely on outbound alert delivery.
+
 ## Updating notification preferences and daily email
 
 Run `corepack pnpm db:migrate` before activating the API and worker containing

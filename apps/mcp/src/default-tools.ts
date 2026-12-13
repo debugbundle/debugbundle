@@ -1,3 +1,8 @@
+import { securityRequest } from "../../../packages/alert-client/src/security.js";
+import {
+  SecurityReadSchema,
+  SecurityChangeSchema
+} from "../../../packages/shared-types/src/security-events.js";
 import { getIncidentTrends } from "../../../packages/retrieval-client/src/incident-trends.js";
 import { createOfferApi } from "../../../packages/referral-client/src/offer-api.js";
 import { createOfferMcpTools } from "./offer-tools.js";
@@ -231,6 +236,18 @@ export async function createDefaultMcpTools(
       ...createAnalyticsFlowMcpTools(createAnalyticsFlowApi(httpClient)),
       ...createAnalyticsSavedFunnelMcpTools(createAnalyticsSavedFunnelApi(httpClient)),
       ...createCaptureRuleMcpTools(createCaptureRuleApi(httpClient)),
+      get_project_security: (input: Record<string, unknown>) =>
+        securityRequest(httpClient, {
+          bearerToken: String(input["bearerToken"]),
+          projectId: String(input["projectId"]),
+          operation: SecurityReadSchema.parse(input["operation"])
+        }),
+      manage_project_security: (input: Record<string, unknown>) =>
+        securityRequest(httpClient, {
+          bearerToken: String(input["bearerToken"]),
+          projectId: String(input["projectId"]),
+          operation: SecurityChangeSchema.parse(input["operation"])
+        }),
       ...createCapturePolicyMcpTools(createCapturePolicyApi(httpClient)),
       ...createImprovementSettingsMcpTools(createImprovementSettingsApi(httpClient)),
       ...createProbeMcpTools(createProbeApi(httpClient)),

@@ -63,15 +63,27 @@ export const ReportDocumentSchema = z
     }
   });
 export type ReportDocument = z.infer<typeof ReportDocumentSchema>;
+/** Strip additive security data so older strict v1/v2 clients retain exact schemas. */
+function stripAdditiveSecurity(
+  report: ReportDocument["report"]
+): ReportDocument["report"] {
+  if (report.security === undefined) return report;
+  const legacyReport = { ...report };
+  delete legacyReport.security;
+  return legacyReport;
+}
+
 /** Old readers retain the exact v1 shape and truthful AI-unavailable semantics.
- * New clients explicitly request v2 to distinguish intended factual success. */
+ * New clients explicitly request v2/v3 to distinguish factual mode and security data. */
 export function legacyReportDocument(
   document: ReportDocument
 ): z.infer<typeof LegacyReportDocumentBase> {
+  const report = stripAdditiveSecurity(document.report);
   return document.version === 1
-    ? document
+    ? LegacyReportDocumentBase.parse({ ...document, report })
     : LegacyReportDocumentBase.parse({
         ...document,
+        report,
         version: 1,
         analysis: {
           status: "unavailable",
@@ -80,5 +92,11 @@ export function legacyReportDocument(
           request_sha256: null
         }
       });
+}
+
+/** v2 clients distinguish factual mode cleanly while omitting additive v3 security fields. */
+export function v2ReportDocument(document: ReportDocument): ReportDocument {
+  const report = stripAdditiveSecurity(document.report);
+  return report === document.report ? document : ReportDocumentSchema.parse({ ...document, report });
 }
 export const MAX_REPORT_JSON_BYTES = 1024 * 1024;

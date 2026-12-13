@@ -205,6 +205,51 @@ export function previewReportDocument(
           ]
         };
   const expires = new Date(Date.parse(cutoff) + 90 * 86400000).toISOString();
+  const primaryProjectId = selected[0]!.project_id;
+  const restricted = run.privacy_mode === "restricted";
+  const security = quiet
+    ? undefined
+    : {
+        projects: projects.map((project, i) => ({
+          project_id: selected[i]!.project_id,
+          project_ref: project.ref,
+          new_findings: { current: i === 0 ? 3 : 1, previous: i === 0 ? 1 : 0 },
+          recurring_episodes: { current: i === 0 ? 2 : 0, previous: 0 },
+          resolved_findings: { current: i === 0 ? 1 : 0, previous: 1 },
+          open_high_or_critical: i === 0 ? 2 : 0,
+          open_total: i === 0 ? 3 : 1
+        })),
+        findings: [
+          {
+            ref: "s1",
+            project_id: primaryProjectId,
+            project_ref: projects[0]!.ref,
+            finding_id: reportPreviewId(901),
+            severity: "high" as const,
+            status: "open" as const,
+            title: restricted ? "high open security finding" : "Repeated failed sign-ins",
+            service: restricted ? null : "api",
+            environment: restricted ? null : "production",
+            episode_count: 2,
+            total: 42,
+            last_at: run.period.ends_at
+          },
+          {
+            ref: "s2",
+            project_id: primaryProjectId,
+            project_ref: projects[0]!.ref,
+            finding_id: reportPreviewId(902),
+            severity: "medium" as const,
+            status: "open" as const,
+            title: restricted ? "medium open security finding" : "Rate limit burst (429)",
+            service: restricted ? null : "api",
+            environment: restricted ? null : "production",
+            episode_count: 1,
+            total: 18,
+            last_at: run.period.ends_at
+          }
+        ]
+      };
   return ReportDocumentSchema.parse({
     version: factual ? 2 : 1,
     template_version: 1,
@@ -226,6 +271,7 @@ export function previewReportDocument(
         text_available: source.context !== null,
         text_expires_at: source.context === null ? null : expires
       })),
+      ...(security ? { security } : {}),
       expires_at: expires
     },
     narrative,

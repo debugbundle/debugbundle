@@ -113,7 +113,8 @@ export function ImprovementDetailPage(): JSX.Element {
             </div>
             <div className="flex items-center gap-2">
               {canMutate ? (
-                improvement.status === "resolved" ? (
+                <>
+                  {improvement.status === "resolved" || improvement.status === "snoozed" ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -139,7 +140,8 @@ export function ImprovementDetailPage(): JSX.Element {
                   >
                     {isMutating ? "Reopening..." : "Reopen"}
                   </Button>
-                ) : (
+                ) : null}
+                {improvement.status !== "resolved" ? (
                   <>
                     <Button
                       type="button"
@@ -206,7 +208,8 @@ export function ImprovementDetailPage(): JSX.Element {
                       {isMutating ? "Resolving..." : "Mark resolved"}
                     </Button>
                   </>
-                )
+                ) : null}
+                </>
               ) : null}
               <Badge variant={severityVariantMap[improvement.severity]}>
                 {improvement.severity}

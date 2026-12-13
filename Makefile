@@ -94,7 +94,7 @@ help:
 	@echo "  make api-check       Run API runtime bootstrap tests"
 	@echo "  make backend-restart Recreate API + worker so they reload current env"
 	@echo "  make dev             Start everything (infra + API + worker + web) and open http://localhost:5291"
-	@echo "  make dev-mock        Show synthetic UI data at http://localhost:5291/dashboard"
+	@echo "  make dev-mock        Show the Storefront demo at http://localhost:5291/dashboard"
 	@echo "  make dev-mock-off    Restore the web frontend to the real local API"
 	@echo "  make dev-review      Start the full local stack with app and public referral previews"
 	@echo "  make dev-tier        Inspect local tiers; TIER=free|solo|team|business switches the base tier"
@@ -539,7 +539,7 @@ ui-component-add:
 
 .PHONY: lint-focused
 lint-focused:
-	$(NODE_RUN) "corepack enable && corepack pnpm exec eslint $(LINT_FILES)"
+	$(NODE_RUN) "corepack enable && NODE_OPTIONS=$(LINT_NODE_OPTIONS) corepack pnpm exec eslint $(LINT_FILES)"
 
 CLI_RUNTIME_IMAGES ?= node:22-alpine node:24-alpine node:26.0.0-alpine node:26.2.0-alpine node:26-alpine
 .PHONY: muse-setup-check
@@ -740,7 +740,7 @@ INTEGRATION_TEST_FILES += tests/integration/request-route-evidence.integration.t
 INTEGRATION_TEST_FILES += tests/integration/ingestion-bundle-context-triggers.integration.test.ts tests/integration/ingestion-bundle-occurrence-context.integration.test.ts tests/integration/ingestion-bundle-probe-context.integration.test.ts tests/integration/ingestion-bundle-trigger-precedence.integration.test.ts tests/integration/ingestion-bundle-reproduction.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/alert-retry-ownership.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/analytics-flow-runtime.integration.test.ts
-INTEGRATION_TEST_FILES += tests/integration/incident-trends.integration.test.ts
+INTEGRATION_TEST_FILES += tests/integration/incident-trends.integration.test.ts tests/integration/security-events.integration.test.ts tests/integration/request-security.integration.test.ts tests/integration/security-sdk.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/list-pagination-counts.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/public-status-pages.integration.test.ts
 INTEGRATION_TEST_FILES += tests/integration/browser-resource-capture.integration.test.ts
@@ -765,6 +765,7 @@ test-integration:
 		-e VITEST_COVERAGE_SHARD=$(INTEGRATION_COVERAGE) \
 		$(if $(INTEGRATION_COVERAGE_DIR),-e VITEST_COVERAGE_DIR="$(INTEGRATION_COVERAGE_DIR)") \
 		-e INTEGRATION_FLOW_SDK_MODULE="$(INTEGRATION_FLOW_SDK_MODULE)" \
+		-e SECURITY_NODE_MODULE="$(SECURITY_NODE_MODULE)" \
 		-e DB_HOST=postgres \
 		-e DB_PORT=5432 \
 		-e DB_USER=debugbundle \

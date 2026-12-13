@@ -52,7 +52,8 @@ export const POST_PREDECESSOR_MIGRATION_IDS = [
   "202611270010_add_availability_maintenance",
   "202611270011_add_project_invite_resend",
   "202611270012_add_request_route_evidence",
-  "202611270013_add_incident_trends"
+  "202611270013_add_incident_trends",
+  "202612130001_add_application_security"
 ];
 
 /** Historical migration fixtures must start before the candidate, rather than

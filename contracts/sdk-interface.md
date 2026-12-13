@@ -1,11 +1,17 @@
 # SDK Interface Contract — DebugBundle
 
 Version: v2
-Last updated: 2026-11-14
+Last updated: 2026-12-12
 
 The protected redaction contract below describes the next coordinated SDK release. Published v1 packages retain their prior behavior until upgraded, while compatible old events receive the server-side backstop. Package major versions and migration examples are required where an expressly supported custom-list override changes to additive behavior.
 
 This contract defines the standard interface that ALL DebugBundle SDKs must implement, regardless of language. It ensures behavioral consistency across Node.js, browser, Python, PHP/WordPress, Rust, Java, Go, Ruby, .NET, Android, Swift, React Native, and future language SDKs.
+
+## Application security decisions
+
+Existing `request_event` producers need no new method or capture default for automatic server-side request observations. Only retained, eligible responses contribute. Never issue an extra request or bypass sampling, privacy, suppression or app consent to fill gaps. The private server SDKs additionally support `frameworkDecision` (language spelling per matrix) for a final `sign_in_failed`, `access_denied`, `account_locked` or `csrf_rejected` outcome without identity or arbitrary fields. Automatic adapters must subscribe only to a matching authoritative callback, ignore event payloads, bind once and isolate queue failures. A deployment chooses either the adapter or explicit reporting for the same decision.
+
+The optional [security events contract](security-events.md) defines the separate server-only helper, reference computation, queue and acknowledgement behaviour and runtime support. Existing event envelopes and project tokens cannot carry these decisions. Framework integrations must use exactly one authoritative decision point and must keep emitter credentials out of browser configuration, relays, native bridges and ordinary transports.
 
 ## Cross-SDK change obligations
 

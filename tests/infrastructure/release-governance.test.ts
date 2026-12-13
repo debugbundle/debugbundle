@@ -96,6 +96,7 @@ describe("release governance baseline", () => {
     const registry = readFileSync(join(repoRoot, "scripts/project-service-test-files.mjs"), "utf8");
     for (const name of [
       "alert-admission-and-coverage",
+      "security-events",
       "availability-checks",
       "availability-maintenance",
       "incident-trends",

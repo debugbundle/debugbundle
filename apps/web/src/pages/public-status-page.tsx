@@ -9,6 +9,7 @@ import { API_BASE } from "../lib/api-client.js";
 import { PublicStatusPageView } from "../components/system/public-status-view.js";
 import { Notice } from "../components/ui/notice.js";
 import { Skeleton } from "../components/ui/skeleton.js";
+import { resolvePublicHomeUrl } from "../lib/external-links.js";
 import { BrandMark } from "../components/system/brand-mark.js";
 import { ThemeProvider } from "../lib/theme.js";
 
@@ -104,14 +105,14 @@ function PublicStatusPageContent(): JSX.Element {
       ) : null}
       <footer className="flex flex-col items-center gap-4 py-4 text-center text-sm text-muted-foreground">
         <a
-          href="https://debugbundle.com"
+          href={resolvePublicHomeUrl()}
           aria-label="DebugBundle"
           className="inline-flex rounded-sm focus-visible:outline focus-visible:outline-2"
         >
           <BrandMark className="size-6" />
         </a>
         <a
-          href="https://debugbundle.com"
+          href={resolvePublicHomeUrl()}
           className="rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:outline focus-visible:outline-2"
         >
           Powered by DebugBundle

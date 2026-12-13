@@ -26,6 +26,7 @@ import { ANALYTICS_INGESTION_ADMISSION_MIGRATION } from "../../packages/storage/
 import { AVAILABILITY_MAINTENANCE_MIGRATION } from "../../packages/storage/src/availability-maintenance-schema.js";
 import { PROJECT_INVITE_RESEND_MIGRATION } from "../../packages/storage/src/project-invite-resend-schema.js";
 import { REQUEST_ROUTE_EVIDENCE_MIGRATION } from "../../packages/storage/src/request-route-evidence-schema.js";
+import { SECURITY_MIGRATION } from "../../packages/storage/src/security-schema.js";
 import { INCIDENT_TRENDS_MIGRATION } from "../../packages/storage/src/incident-trends-schema.js";
 import {
   createIntegrationPool,
@@ -184,9 +185,43 @@ runIntegration("storage bootstrap integration", () => {
       AVAILABILITY_MAINTENANCE_MIGRATION.id,
       PROJECT_INVITE_RESEND_MIGRATION.id,
       REQUEST_ROUTE_EVIDENCE_MIGRATION.id,
-      INCIDENT_TRENDS_MIGRATION.id
+      INCIDENT_TRENDS_MIGRATION.id,
+      SECURITY_MIGRATION.id
     ];
+    const projectId = randomUUID();
+    await seedOwnedProject({
+      pool,
+      projectId,
+      organizationId: randomUUID(),
+      organizationName: "Existing workspace",
+      organizationSlug: projectId,
+      projectName: "Existing application",
+      projectSlug: projectId
+    });
     const migrated = await migrateStorageSchema(db);
+    expect((await pool.query("SELECT name FROM projects WHERE id=$1", [projectId])).rows).toEqual([
+      { name: "Existing application" }
+    ]);
+    const sources = await pool.query("SELECT id FROM security_sources WHERE project_id=$1", [
+      projectId
+    ]);
+    expect(sources.rowCount).toBe(0);
+    await pool.query("ALTER INDEX security_request_window RENAME TO missing_request_window");
+    try {
+      await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
+        "security_schema_incomplete"
+      );
+    } finally {
+      await pool.query("ALTER INDEX missing_request_window RENAME TO security_request_window");
+    }
+    await pool.query("ALTER TABLE security_findings RENAME COLUMN severity TO absent_severity");
+    try {
+      await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
+        "security_schema_incomplete"
+      );
+    } finally {
+      await pool.query("ALTER TABLE security_findings RENAME COLUMN absent_severity TO severity");
+    }
 
     expect(migrated.applied).toEqual(forwardMigrations);
     expect(migrated.already_applied).toEqual(
@@ -775,9 +810,15 @@ runIntegration("storage bootstrap integration", () => {
 
     const migrationId = "202611240001_add_capture_rule_thresholds";
     await pool.query("DROP TABLE capture_rule_threshold_events");
-    await pool.query("ALTER TABLE capture_rules DROP CONSTRAINT IF EXISTS capture_rules_threshold_group_by_check");
-    await pool.query("ALTER TABLE capture_rules DROP CONSTRAINT IF EXISTS capture_rules_threshold_window_seconds_check");
-    await pool.query("ALTER TABLE capture_rules DROP CONSTRAINT IF EXISTS capture_rules_threshold_count_check");
+    await pool.query(
+      "ALTER TABLE capture_rules DROP CONSTRAINT IF EXISTS capture_rules_threshold_group_by_check"
+    );
+    await pool.query(
+      "ALTER TABLE capture_rules DROP CONSTRAINT IF EXISTS capture_rules_threshold_window_seconds_check"
+    );
+    await pool.query(
+      "ALTER TABLE capture_rules DROP CONSTRAINT IF EXISTS capture_rules_threshold_count_check"
+    );
     await pool.query("ALTER TABLE capture_rules DROP COLUMN threshold_group_by");
     await pool.query("ALTER TABLE capture_rules DROP COLUMN threshold_window_seconds");
     await pool.query("ALTER TABLE capture_rules DROP COLUMN threshold_count");

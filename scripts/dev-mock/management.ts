@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import type { createDevMockFixtures, MockRecord } from "./fixtures.js";
@@ -65,7 +66,7 @@ export function createManagementMocks(data: ReturnType<typeof createDevMockFixtu
           email: "demo@example.test",
           role: "owner",
           membership_type: "owner",
-          avatar_url: null,
+          avatar_url: data.session.avatar_url,
           created_at: now
         },
         ...(project["project_id"] === "00000000-0000-4000-8000-000000000001"
@@ -135,7 +136,7 @@ export function createManagementMocks(data: ReturnType<typeof createDevMockFixtu
       activation_id: "probe_demo",
       project_id: "00000000-0000-4000-8000-000000000001",
       label_pattern: "checkout.*",
-      service: "saycheese-frontend",
+      service: "storefront-web",
       environment: "production",
       expires_at: new Date(Date.now() + 3600000).toISOString(),
       trigger_expires_at: new Date(Date.now() + 86400000).toISOString(),
@@ -286,6 +287,14 @@ export function createManagementMocks(data: ReturnType<typeof createDevMockFixtu
       signedIn = true;
       return reply({ session: data.session });
     }
+    if (read && path === "/v1/account/avatar") {
+      if (!signedIn) return reply({ error: "unauthorized" }, 401);
+      return {
+        status: 200,
+        headers: { "content-type": "image/jpeg" },
+        body: readFileSync(new URL("./owner.jpg", import.meta.url))
+      };
+    }
     if (read && path === "/v1/account/export")
       return reply({ synthetic: true, account: data.session.email, projects: data.projects });
     if (method === "POST" && path === "/v1/account/avatar/import-gravatar")
@@ -332,7 +341,7 @@ export function createManagementMocks(data: ReturnType<typeof createDevMockFixtu
           email: "demo@example.test",
           role: "owner",
           membership_type: "owner",
-          avatar_url: null,
+          avatar_url: data.session.avatar_url,
           created_at: now
         }
       ]);

@@ -1,5 +1,15 @@
 # @debugbundle/openclaw-plugin
 
+## Application security
+
+Check which tools your OpenClaw installation enables for this project. See [Application Security](https://debugbundle.com/docs/application-security/) for detection thresholds, lifecycle, unified alerting, and server SDK integration.
+
+Check `request_coverage` and any `limited` sources before interpreting counts. Automatic sources monitor eligible captured server requests without a credential. Qualifying medium, high, and critical findings automatically route through existing project alert rules (Email, Slack, Discord, Webhook).
+
+The optional `debugbundle_get_project_security` and `debugbundle_manage_project_security` tools take `projectId` and `operation`. Use `{"op":"list","status":"open"}` for findings and source status, and `{"op":"detail","id":"<finding-id>"}` to inspect `investigation.first_matches`, latest counts, and limitations. Use `manage_project_security` for finding triage (`resolve`, `reopen`, `expect`, `snooze`) or source administration (`configure` with `enabled`, or `revoke`). Neither tool is enabled by default.
+
+Canonical project members can read findings and members with write access can triage findings; source administration requires a verified owner or administrator with project-scoped `project:admin` access. Issue and rotate one-time server source credentials interactively in **Project → Security**. Keep source secrets out of automation prompts.
+
 ## Local artifact safety in 1.19.4
 
 Retained bundle and reproduction paths must stay in their canonical local artifact

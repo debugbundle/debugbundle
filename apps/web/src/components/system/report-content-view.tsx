@@ -254,6 +254,118 @@ export function ReportContentView({
           <p className="text-sm text-muted-foreground">No source details were selected.</p>
         ) : null}
       </section>
+      {doc.report.security ? (
+        <section className="flex flex-col gap-4" aria-label="Application security">
+          <h2 className="text-xl font-semibold">Application security</h2>
+          <Card>
+            <CardHeader>
+              <CardTitle>Security trends</CardTitle>
+              <CardDescription>
+                Period-over-period security finding activity and current open totals.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableCaption>Application security trends across report projects</TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Project</TableHead>
+                    <TableHead>New findings</TableHead>
+                    <TableHead>Recurring episodes</TableHead>
+                    <TableHead>Resolved</TableHead>
+                    <TableHead>Open (high/critical)</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {doc.report.security.projects.map((projectTrend) => {
+                    const projectName =
+                      facts.projects.find((item) => item.ref === projectTrend.project_ref)?.name ??
+                      projectTrend.project_ref;
+                    return (
+                      <TableRow key={projectTrend.project_ref}>
+                        <TableCell className="font-medium">{projectName}</TableCell>
+                        <TableCell>
+                          {projectTrend.new_findings.current} (prev{" "}
+                          {projectTrend.new_findings.previous})
+                        </TableCell>
+                        <TableCell>
+                          {projectTrend.recurring_episodes.current} (prev{" "}
+                          {projectTrend.recurring_episodes.previous})
+                        </TableCell>
+                        <TableCell>
+                          {projectTrend.resolved_findings.current} (prev{" "}
+                          {projectTrend.resolved_findings.previous})
+                        </TableCell>
+                        <TableCell>
+                          {projectTrend.open_total} ({projectTrend.open_high_or_critical}{" "}
+                          high/critical)
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+          {doc.report.security.findings.length > 0 ? (
+            <div className="flex flex-col gap-3">
+              {doc.report.security.findings.map((item) => {
+                const projectName = facts.projects.find(
+                  (project) => project.ref === item.project_ref
+                )?.name;
+                return (
+                  <section
+                    id={`ref-${item.ref}`}
+                    key={item.ref}
+                    className="flex min-w-0 flex-col gap-2 border-b pb-4"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="break-words font-medium">{item.title}</h3>
+                      <Badge
+                        variant={
+                          item.severity === "critical" || item.severity === "high"
+                            ? "destructive"
+                            : item.severity === "medium"
+                              ? "warning"
+                              : "secondary"
+                        }
+                      >
+                        {item.severity}
+                      </Badge>
+                      <Badge variant="outline">{item.status}</Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      {projectName}
+                      {item.service && item.environment ? (
+                        <>
+                          <MetadataSeparator />
+                          {item.service} ({item.environment})
+                        </>
+                      ) : null}
+                      <MetadataSeparator />
+                      {item.episode_count} {item.episode_count === 1 ? "episode" : "episodes"}
+                      <MetadataSeparator />
+                      {item.ref}
+                    </p>
+                    {view.available_source_refs.includes(item.ref) ? (
+                      <a
+                        className="text-sm underline underline-offset-4"
+                        href={buildApiUrl(
+                          `/v1/organizations/${doc.report.organization_id}/reports/${doc.run_id}/sources/${item.ref}`
+                        )}
+                      >
+                        Open security finding
+                      </a>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">Finding details expired</p>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
       <section className="flex flex-col gap-3" aria-label="Coverage and limitations">
         <h2 className="text-xl font-semibold">Coverage and limitations</h2>
         <ul className="flex flex-col gap-2">

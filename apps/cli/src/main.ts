@@ -1,4 +1,8 @@
 import { incidentTrendsCommand } from "./incident-trends-command.js";
+import {
+  handleSecurityCommand,
+  type SecurityCommandDependencies
+} from "./security-commands.js";
 import { handleOfferCommand, type offersWithAuthCommand } from "./offer-commands.js";
 import { handleAvailabilityMaintenanceCommand } from "./availability-maintenance-commands.js";
 import {
@@ -93,7 +97,8 @@ import { CapturePresetSchema } from "../../../packages/shared-types/src/index.js
 import packageJson from "../package.json" with { type: "json" };
 
 export type CliDependencies = ManagementCommandDependencies &
-  CaptureRuleCommandDependencies & {
+  CaptureRuleCommandDependencies &
+  SecurityCommandDependencies & {
     projectMergeCommand?: typeof projectMergeWithAuthCommand;
     projectAdoptionCommand?: typeof projectAdoptionWithAuthCommand;
     serviceDefinitionCommand?: typeof serviceDefinitionWithAuthCommand;
@@ -894,6 +899,7 @@ export async function runCli(
       return await handleWeeklyReportCommand(parsedArgv, dependencies);
     }
 
+    if (command === "security") return await handleSecurityCommand(parsedArgv, dependencies);
     if (command === "capture-policy") {
       return await handleCapturePolicyCommand(parsedArgv, dependencies);
     }

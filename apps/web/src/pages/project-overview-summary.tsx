@@ -14,6 +14,12 @@ import { StatusHistoryStrip } from "../components/system/health-status-view.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { Button } from "../components/ui/button.js";
+import { Badge } from "../components/ui/badge.js";
+import {
+  SecuritySummarySchema,
+  type SecuritySummary as SecuritySummaryData
+} from "../../../../packages/shared-types/src/security-events.js";
+import { sendSecurityOperation } from "../lib/api-security.js";
 import { readDashboardJson } from "../lib/api-client.js";
 import { getProjectAnalyticsSettings, getProjectAnalyticsSeries } from "../lib/api-analytics.js";
 import {
@@ -58,11 +64,18 @@ import { cn } from "../lib/utils.js";
 const HEALTH_STATUS_HISTORY_DAYS = 30;
 
 export function ProjectOverviewPage(): JSX.Element {
-  const { project, projectPath } = useOutletContext<ProjectContext>();
+  const { project, projectPath, canViewSecurity } = useOutletContext<ProjectContext>();
 
   return (
     <div className="space-y-4 md:space-y-6">
       <ProjectOverviewInsights project={project} projectPath={projectPath} />
+      {canViewSecurity && (
+        <SecuritySummary
+          key={project.project_id}
+          projectId={project.project_id}
+          projectPath={projectPath}
+        />
+      )}
 
       <Card>
         <CardHeader>
@@ -94,6 +107,61 @@ export function ProjectOverviewPage(): JSX.Element {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function SecuritySummary({
+  projectId,
+  projectPath
+}: {
+  projectId: string;
+  projectPath: string;
+}): JSX.Element {
+  const [summary, setSummary] = useState<SecuritySummaryData | "error">();
+  useEffect(() => {
+    let current = true;
+    void sendSecurityOperation(projectId, { op: "summary" })
+      .then((result) => {
+        if (current) setSummary(SecuritySummarySchema.parse(result));
+      })
+      .catch(() => {
+        if (current) setSummary("error");
+      });
+    return () => {
+      current = false;
+    };
+  }, [projectId]);
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle>Security</CardTitle>
+          {summary && summary !== "error" && summary.high_or_critical_open_count > 0 ? (
+            <Badge variant="destructive">
+              {summary.high_or_critical_open_count} high/critical
+            </Badge>
+          ) : null}
+        </div>
+        <CardDescription>
+          {summary === undefined ? (
+            <PendingContent className="min-h-5" label="Loading security summary">
+              <Skeleton className="h-5 w-44" />
+            </PendingContent>
+          ) : summary === "error" ? (
+            "Finding count unavailable."
+          ) : summary.open_count === 0 ? (
+            "No open security findings in the last 30 days."
+          ) : (
+            `${summary.open_count} open ${summary.open_count === 1 ? "finding" : "findings"} needing attention in the last 30 days.`
+          )}
+        </CardDescription>
+        <CardAction>
+          <Button asChild size="sm" variant="outline">
+            <Link to={projectPath + "/security"}>View security</Link>
+          </Button>
+        </CardAction>
+      </CardHeader>
+    </Card>
   );
 }
 

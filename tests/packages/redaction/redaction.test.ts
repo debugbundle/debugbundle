@@ -16,6 +16,13 @@ const privacyFixtures = JSON.parse(readFileSync(new URL("../../fixtures/privacy-
 };
 
 describe("mandatory telemetry sanitization", () => {
+  it("redacts a private source credential even outside a bearer header", () => {
+    const message = "source dbundle_sec_" + "a".repeat(64) + " retry";
+    expect(sanitizeTelemetry({ message })).toMatchObject({
+      ok: true, value: { message: "source [REDACTED] retry" }
+    });
+  });
+
   it("keeps the portable corpus tied to the policy version", () => {
     expect(privacyFixtures.policy).toBe("telemetry-privacy-v1");
   });
@@ -348,5 +355,41 @@ describe("redaction", () => {
       }
     });
     expect(result.redacted_fields).toEqual(["tag", "nested.TAG"]);
+  });
+
+  it("redacts security reference keys and dbundle_sec_ credentials in objects and text", (): void => {
+    const refKey = "22".repeat(32);
+    const secToken = "dbundle_sec_" + "ab".repeat(32);
+    const payload = {
+      security: {
+        sourceSecret: secToken,
+        referenceKey: refKey,
+        reference_key: refKey,
+        tenant: "acme"
+      },
+      message: `failed init referenceKey=${refKey} reference_key=${refKey} auth=${secToken}`
+    };
+    const keyOnly = redact(payload);
+    expect(keyOnly.redacted.security).toEqual({
+      sourceSecret: "[REDACTED]",
+      referenceKey: "[REDACTED]",
+      reference_key: "[REDACTED]",
+      tenant: "acme"
+    });
+
+    const sanitized = sanitizeTelemetry(payload);
+    expect(sanitized.ok).toBe(true);
+    if (!sanitized.ok) throw new Error("expected sanitized payload");
+    expect(sanitized.value).toEqual({
+      security: {
+        sourceSecret: "[REDACTED]",
+        referenceKey: "[REDACTED]",
+        reference_key: "[REDACTED]",
+        tenant: "acme"
+      },
+      message: "failed init referenceKey=[REDACTED] reference_key=[REDACTED] auth=[REDACTED]"
+    });
+    expect(JSON.stringify(sanitized.value)).not.toContain(refKey);
+    expect(JSON.stringify(sanitized.value)).not.toContain(secToken);
   });
 });

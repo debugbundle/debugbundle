@@ -5,6 +5,16 @@ import {
   type ReviewContext
 } from "../../smart-improvements/src/review-planning-contract.js";
 import { planReview } from "../../smart-improvements/src/review-planning.js";
+import {
+  planSecurityRecommendations,
+  type SecurityPlanningFindingInput
+} from "../../smart-improvements/src/security-planning.js";
+import {
+  getDefaultPreset,
+  PRESET_DEFAULTS,
+  resolvePolicy
+} from "../../shared-types/src/capture-policy.js";
+import { requestSecurityCoverage } from "../../shared-types/src/request-security.js";
 import { reviewContext, validateRowReviewGuidance } from "./improvement-review-planning.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -200,14 +210,102 @@ export function createImprovementReviewStore(db: Queryable): ImprovementReviewSt
     },
     async plan(raw: ReviewActor & { id: string }) {
       const { bundle, context, status } = await loadBundle(raw);
+      if (!bundle) return { bundle: null, status };
+      let securityRecommendations = undefined;
+      try {
+        const findingRows = (
+          await db.query<SecurityPlanningFindingInput & Record<string, unknown>>(
+            `SELECT f.id, f.name, NULLIF(f.action, '') AS action, f.severity,
+                    (CASE WHEN f.status = 'snoozed' AND f.snoozed_until IS NOT NULL AND f.snoozed_until <= $2::timestamptz THEN 'open' ELSE f.status END) AS status,
+                    s.service, s.environment, f.episode_count, f.total, f.reasons
+             FROM security_findings f
+             JOIN security_sources s ON s.id = f.source_id
+             WHERE s.project_id = $1
+               AND s.project_id = debugbundle_canonical_project(s.project_id)
+               AND f.first_at <= $2::timestamptz
+               AND f.last_at > $2::timestamptz - interval '30 days'
+             ORDER BY
+               CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+               f.episode_count DESC, f.last_at DESC
+             LIMIT 20`,
+            [bundle.facts.project_id, bundle.facts.cutoff_at]
+          )
+        ).rows;
+        const sourceRow = (
+          await db.query<{ limited_count: number; server_count: number }>(
+            `SELECT
+               count(*) FILTER(WHERE limited_at > $2::timestamptz - interval '1 hour')::int AS limited_count,
+               count(*) FILTER(WHERE NOT automatic AND secret_hash IS NOT NULL AND enabled)::int AS server_count
+             FROM security_sources
+             WHERE project_id = $1`,
+            [bundle.facts.project_id, bundle.facts.cutoff_at]
+          )
+        ).rows[0] ?? { limited_count: 0, server_count: 0 };
+        const policyRow = (
+          await db.query<{
+            preset: string | null;
+            capture_logs: string | null;
+            capture_request_events: string | null;
+            capture_breadcrumbs: string | null;
+            capture_probe_events: string | null;
+            capture_diagnostic_context: boolean | null;
+            immediate_client_error_statuses: number[] | null;
+            immediate_client_error_path_rules: unknown[] | null;
+            plan: string | null;
+          }>(
+            `SELECT cp.preset, cp.capture_logs, cp.capture_request_events, cp.capture_breadcrumbs,
+                    cp.capture_probe_events, cp.capture_diagnostic_context,
+                    cp.immediate_client_error_statuses, cp.immediate_client_error_path_rules,
+                    o.plan
+             FROM projects p
+             JOIN organizations o ON o.id = p.organization_id
+             LEFT JOIN capture_policies cp ON cp.project_id = p.id
+             WHERE p.id = $1`,
+            [bundle.facts.project_id]
+          )
+        ).rows[0];
+        let authCoverageInactive = false;
+        if (policyRow) {
+          const defaultPreset = getDefaultPreset(policyRow.plan ?? "free");
+          const resolved = policyRow.preset
+            ? resolvePolicy({
+                project_id: bundle.facts.project_id,
+                preset: policyRow.preset as "minimal" | "balanced" | "investigative",
+                capture_logs: (policyRow.capture_logs ?? null) as "off" | "error" | "warning" | "info" | null,
+                capture_request_events: (policyRow.capture_request_events ?? null) as "off" | "failures_only" | "filtered" | "all" | null,
+                capture_breadcrumbs: (policyRow.capture_breadcrumbs ?? null) as "local_only" | "exception_only" | "standalone" | null,
+                capture_probe_events: (policyRow.capture_probe_events ?? null) as
+                  | "buffer_only"
+                  | "standalone_when_activated"
+                  | null,
+                capture_diagnostic_context: policyRow.capture_diagnostic_context,
+                immediate_client_error_statuses: policyRow.immediate_client_error_statuses,
+                immediate_client_error_path_rules: (policyRow.immediate_client_error_path_rules ?? null) as never,
+                updated_at: new Date().toISOString()
+              })
+            : { preset: defaultPreset, ...PRESET_DEFAULTS[defaultPreset] };
+          const coverage = requestSecurityCoverage(resolved, false);
+          authCoverageInactive =
+            coverage.statuses["401"] === "inactive" && coverage.statuses["403"] === "inactive";
+        }
+        const recs = planSecurityRecommendations({
+          privacy_mode: bundle.facts.privacy_mode,
+          findings: findingRows,
+          limited_source_count: sourceRow.limited_count,
+          has_active_server_sources: sourceRow.server_count > 0,
+          auth_request_coverage_inactive: authCoverageInactive
+        });
+        if (recs.length > 0) securityRecommendations = recs;
+      } catch {
+        // Security planning is additive; never block core improvement review plans.
+      }
       return {
-        bundle: bundle
-          ? ReviewPlanDocumentSchema.parse({
-              ...bundle,
-              context,
-              plans: context ? planReview(bundle.facts, context) : []
-            })
-          : null,
+        bundle: ReviewPlanDocumentSchema.parse({
+          ...bundle,
+          context,
+          plans: context ? planReview(bundle.facts, context) : [],
+          ...(securityRecommendations ? { security_recommendations: securityRecommendations } : {})
+        }),
         status
       };
     }

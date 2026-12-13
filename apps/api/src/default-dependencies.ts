@@ -2,6 +2,7 @@ import { readIncidentTrends } from "../../../packages/storage/src/incident-trend
 import { createPostgresRawIngestionAdmissionStore } from "../../../packages/storage/src/raw-ingestion-admission.js";
 import { createAnalyticsFlowAdmission } from "../../../packages/storage/src/analytics-flow-admission.js";
 import { createAvailabilityMaintenanceDependencies } from "./availability-maintenance-dependencies.js";
+import { createSecurityStore } from "../../../packages/storage/src/security-store.js";
 import { createAlertCoverageReader } from "../../../packages/storage/src/alert-coverage.js";
 import { createDefaultOffers } from "./default-offers.js";
 import { businessSalesReady } from "../../../packages/billing/src/business-sales-policy.js";
@@ -333,6 +334,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
     ...(payoutPreferences === undefined ? {} : { payoutPreferences }),
     ...(offers === undefined ? {} : { offers }),
     notificationPreferences,
+    security: createSecurityStore(input.db),
     readAlertCoverage: createAlertCoverageReader(input.db, notificationPreferences, slackDestinationStore),
     organizationManagement: createPostgresOrganizationManagementStore(input.db),
     reportGenerationEnabled: input.smartReportConfig?.enabled === true,

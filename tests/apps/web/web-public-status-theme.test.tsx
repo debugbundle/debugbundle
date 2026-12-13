@@ -82,8 +82,8 @@ it.each([true, false])(
     expect(logo).toHaveAttribute("src", "/favicon.svg");
     expect(logo).toHaveAttribute("aria-hidden", "true");
     expect(logo).toHaveClass("size-6");
-    expect(footer).toHaveAttribute("href", "https://debugbundle.com");
-    expect(logoLink).toHaveAttribute("href", "https://debugbundle.com");
+    expect(footer).toHaveAttribute("href", "http://localhost:5292/");
+    expect(logoLink).toHaveAttribute("href", "http://localhost:5292/");
   }
 );
 

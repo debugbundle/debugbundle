@@ -101,6 +101,9 @@ export interface NormalizeWorkerDependencies {
     eventClass: EventClass
   ) => Promise<void>;
   recordBrowserRecoveryContext?: (projectId: string, event: EventEnvelope) => Promise<void>;
+  recordRequestSecurity?: (
+    input: Parameters<typeof import("../../../packages/storage/src/request-security.js").recordRequestSecurity>[1]
+  ) => Promise<void>;
   recordRequestRouteEvidence?: (
     input: Parameters<typeof import("../../../packages/storage/src/request-route-evidence-store.js").recordRequestRouteEvidence>[1]
   ) => Promise<void>;

@@ -93,6 +93,7 @@ describe("web app - project overview", () => {
       "Incidents",
       "Improvements",
       "Health",
+      "Security",
       "Analytics",
       "Bundles",
       "Alerts",

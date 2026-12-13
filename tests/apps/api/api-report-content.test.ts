@@ -48,8 +48,11 @@ describe("authenticated report output", () => {
     const current = await app.inject({ method: "GET", url: `${path}?version=2`, headers });
     expect(current.statusCode).toBe(200);
     expect(current.json().document).toEqual(document);
+    const v3 = await app.inject({ method: "GET", url: `${path}?version=3`, headers });
+    expect(v3.statusCode).toBe(200);
+    expect(v3.json().document).toEqual(document);
     expect(
-      (await app.inject({ method: "GET", url: `${path}?version=3`, headers })).statusCode
+      (await app.inject({ method: "GET", url: `${path}?version=4`, headers })).statusCode
     ).toBe(400);
     await app.close();
   });

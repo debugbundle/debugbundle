@@ -21,7 +21,7 @@ try {
     ["site", createSiteSdk, "site/node_modules/@debugbundle/sdk-browser/package.json"]
   ]) {
     const installed = JSON.parse(await readFile(new URL(`../${packagePath}`, import.meta.url)));
-    assert.equal(installed.version, "3.3.0");
+    assert.equal(installed.version, "3.4.0");
     const events = [];
     const sdk = createSdk();
     try {
@@ -57,7 +57,7 @@ try {
       await sdk.flush();
       const event = events.find((entry) => entry.event_type.endsWith("exception"));
       assert.ok(event, `${surface}: captured exception delivered through custom transport`);
-      assert.equal(event.sdk_version, "3.3.0");
+      assert.equal(event.sdk_version, "3.4.0");
       const log = events.find((entry) => entry.event_type === "log_event");
       assert.ok(log, `${surface}: global context delivered as log attributes`);
       // Node nests global fields in attributes.context; Browser flattens them.
@@ -69,7 +69,7 @@ try {
       assert.equal(payout.password, "[REDACTED]");
       assert.equal(payout.tag_name, "script");
       assert.ok(!JSON.stringify(events).includes("SENTINEL"));
-      console.log(`${surface}: installed 3.3.0 capture, delivery and privacy passed`);
+      console.log(`${surface}: installed 3.4.0 capture, delivery and privacy passed`);
     } finally {
       sdk.dispose();
     }

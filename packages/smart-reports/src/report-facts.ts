@@ -16,6 +16,14 @@ import {
   type ReportSourceState
 } from "./source-state.js";
 import { ReportSourceTextSchema } from "./source-text.js";
+import {
+  hasReportSecurityActivity,
+  protectRestrictedReportSecurity,
+  ReportSecuritySummarySchema,
+  ReportSecurityViewInputSchema,
+  type ReportSecurityFindingItem,
+  type ReportSecurityProjectTrend
+} from "./report-security.js";
 const count = z.number().int().safe().nonnegative();
 const availability = z
   .object({
@@ -52,7 +60,8 @@ const viewSchema = z
     health_recoveries: z
       .array(ReportSourceStateSchema.refine((source) => source.source_type === "health"))
       .max(10)
-      .default([])
+      .default([]),
+    security: ReportSecurityViewInputSchema.optional()
   })
   .strict();
 const InputSchema = z
@@ -86,6 +95,7 @@ export const CanonicalReportFactsSchema = z
     scope: AcceptedReportScopeSchema,
     facts: ReportModelFactsSchema,
     sources: z.array(SourceSchema).max(100),
+    security: ReportSecuritySummarySchema.optional(),
     expires_at: z.string().datetime()
   })
   .strict()
@@ -196,6 +206,8 @@ export function assembleReportFacts(raw: unknown): CanonicalReportFacts {
     evidence: ReportModelEvidence[] = [],
     projects: ReportModelFacts["projects"] = [],
     sources: ReportFactSource[] = [],
+    securityProjects: ReportSecurityProjectTrend[] = [],
+    securityFindings: ReportSecurityFindingItem[] = [],
     selectionNotes: string[] = [];
   const expires = cutoff + 90 * 86_400_000;
   for (const [index, scope] of [...input.scope]
@@ -405,6 +417,34 @@ export function assembleReportFacts(raw: unknown): CanonicalReportFacts {
         text_expires_at: cached?.text_expires_at ?? null
       });
     }
+    if (view.security) {
+      securityProjects.push({
+        project_ref: projectRef,
+        project_id: scope.project_id,
+        new_findings: view.security.new_findings,
+        recurring_episodes: view.security.recurring_episodes,
+        resolved_findings: view.security.resolved_findings,
+        open_high_or_critical: view.security.open_high_or_critical,
+        open_total: view.security.open_total
+      });
+      for (const finding of view.security.findings) {
+        if (securityFindings.length >= 20) break;
+        securityFindings.push({
+          ref: `s${securityFindings.length + 1}`,
+          project_ref: projectRef,
+          project_id: scope.project_id,
+          finding_id: finding.finding_id,
+          severity: finding.severity,
+          status: finding.status,
+          title: finding.title,
+          service: finding.service,
+          environment: finding.environment,
+          episode_count: finding.episode_count,
+          total: finding.total,
+          last_at: finding.last_at
+        });
+      }
+    }
     if (missingText)
       notes.push(
         input.privacy_mode === "restricted"
@@ -423,6 +463,10 @@ export function assembleReportFacts(raw: unknown): CanonicalReportFacts {
     evidence,
     selection_notes: selectionNotes
   });
+  const rawSecurity = { projects: securityProjects, findings: securityFindings };
+  const security = hasReportSecurityActivity(rawSecurity)
+    ? protectRestrictedReportSecurity(rawSecurity, input.privacy_mode)
+    : undefined;
   return CanonicalReportFactsSchema.parse({
     version: 1,
     organization_id: input.organization_id,
@@ -430,6 +474,7 @@ export function assembleReportFacts(raw: unknown): CanonicalReportFacts {
     scope: input.scope,
     facts,
     sources,
+    ...(security ? { security } : {}),
     expires_at: new Date(expires).toISOString()
   });
 }

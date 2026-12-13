@@ -2,6 +2,13 @@
 
 Shared DebugBundle schemas, types, and constants.
 
+Version 3.11 exports `SecurityEventSchema`, `SecurityBatchSchema`,
+`SecurityFindingSchema`, `SecurityFirstMatchSchema`, `SecurityInvestigationSchema`,
+`RequestSecurityCoverageSchema`, `SecurityOperationSchema` and `SecurityResultSchema`
+at the package root. Validate each item in a batch with `SecurityEventSchema`.
+Security events use a separate authenticated server channel. Keep source
+credentials out of client code and ordinary event envelopes.
+
 Version 3.2 adds `AlertScopeSchema`, `AlertScope` and
 `ALERT_SCOPE_SERVICE_LIMIT` for opt-in alert-list coverage metadata. Saved origin
 coverage and the selected service/environment filter are separate; missing

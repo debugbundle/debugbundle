@@ -1,4 +1,5 @@
 import { Route } from "react-router-dom";
+import { useSession } from "./lib/session.js";
 
 import { ProjectLayout } from "./components/system/project-layout.js";
 import { ImprovementDetailPage } from "./pages/improvement-detail-page.js";
@@ -20,6 +21,8 @@ import { ProjectAnalyticsOpportunityDetailPage } from "./pages/project-analytics
 import { ProjectAnalyticsPage } from "./pages/project-analytics-page.js";
 import { ProjectAnalyticsRoutesPage } from "./pages/project-analytics-routes-page.js";
 import { ProjectGitHubPage } from "./pages/project-github-page.js";
+import { ProjectSecurityPage } from "./pages/project-security-page.js";
+import { ProjectSecurityDetailPage } from "./pages/project-security-detail-page.js";
 import { ProjectHealthPage } from "./pages/project-health-page.js";
 import { ProjectImprovementsPage } from "./pages/project-improvements-page.js";
 import { ProjectMembersPage } from "./pages/project-members-page.js";
@@ -32,9 +35,14 @@ import { ProjectProbesPage } from "./pages/project-probes-page.js";
 import { ProjectSettingsPage } from "./pages/project-settings-page.js";
 import { ProjectWebhooksPage } from "./pages/project-webhooks-page.js";
 
+function AuthenticatedProjectLayout(): JSX.Element {
+  const { session } = useSession();
+  return <ProjectLayout verified={Boolean(session?.email_verified_at)} />;
+}
+
 export function createProjectRoutes(): JSX.Element {
   return (
-    <Route path="/projects/:projectId" element={<ProjectLayout />}>
+    <Route path="/projects/:projectId" element={<AuthenticatedProjectLayout />}>
       <Route index element={<ProjectOverviewPage />} />
       <Route path="incidents" element={<ProjectIncidentsPage />} />
       <Route path="incidents/:incidentId" element={<IncidentDetailPage />} />
@@ -65,6 +73,8 @@ export function createProjectRoutes(): JSX.Element {
       <Route path="bundles" element={<ProjectBundlesPage />} />
       <Route path="bundles/:incidentId" element={<IncidentDetailPage />} />
       <Route path="health" element={<ProjectHealthPage />} />
+      <Route path="security" element={<ProjectSecurityPage />} />
+      <Route path="security/:findingId" element={<ProjectSecurityDetailPage />} />
       <Route path="probes" element={<ProjectProbesPage />} />
       <Route path="github" element={<ProjectGitHubPage />} />
       <Route path="members" element={<ProjectMembersPage />} />

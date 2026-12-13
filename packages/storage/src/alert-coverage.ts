@@ -24,6 +24,7 @@ type AlertCoverageInput = AlertCoverageQuery & {
   project_id: string;
   organization_id: string;
   viewer_email?: string;
+  original_service_only?: boolean;
 };
 
 export function createAlertCoverageReader(
@@ -44,6 +45,19 @@ export function createAlertCoverageReader(
             [input.project_id, input.service]
           );
     const target = service?.rows[0];
+    // Private route watches evaluate literal inputs only within the original project.
+    // The usual alert editor may intentionally follow aliases across a consolidation.
+    if (
+      input.original_service_only &&
+      target &&
+      (target.origin_project_id !== input.project_id || target.input_name !== input.service)
+    ) {
+      return {
+        complete: false,
+        new_incident: statusMap("unknown"),
+        incident_regressed: statusMap("unknown")
+      };
+    }
     const project_id = target?.origin_project_id ?? input.project_id;
     const service_name = target?.input_name ?? (input.service || "availability");
     const now = new Date();

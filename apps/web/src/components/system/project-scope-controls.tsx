@@ -111,13 +111,19 @@ export function ProjectScopeSelect({
   const knownOptions = useMemo(() => sortScopeValues(options), [options]);
   const valueIsKnown = value.length === 0 || value === "*" || knownOptions.includes(value);
   const [customSelected, setCustomSelected] = useState(!valueIsKnown);
+  const userChoseCustom = useRef(false);
   const previousValue = useRef(value);
 
   useEffect(() => {
     if (previousValue.current !== value && value.length === 0) {
+      userChoseCustom.current = false;
       setCustomSelected(false);
-    } else if (value.length > 0 && value !== "*" && !knownOptions.includes(value)) {
-      setCustomSelected(true);
+    } else if (value.length > 0 && value !== "*") {
+      if (knownOptions.includes(value)) {
+        if (!userChoseCustom.current) setCustomSelected(false);
+      } else {
+        setCustomSelected(true);
+      }
     }
     previousValue.current = value;
   }, [knownOptions, value]);
@@ -137,19 +143,23 @@ export function ProjectScopeSelect({
         disabled={disabled}
         onValueChange={(nextValue) => {
           if (nextValue === ALL_SCOPE_VALUE) {
+            userChoseCustom.current = false;
             setCustomSelected(false);
             onValueChange("");
             return;
           }
           if (nextValue === WILDCARD_SCOPE_VALUE) {
+            userChoseCustom.current = false;
             setCustomSelected(false);
             onValueChange("*");
             return;
           }
           if (nextValue === CUSTOM_SCOPE_VALUE) {
+            userChoseCustom.current = true;
             setCustomSelected(true);
             return;
           }
+          userChoseCustom.current = false;
           setCustomSelected(false);
           onValueChange(nextValue);
         }}
@@ -158,15 +168,17 @@ export function ProjectScopeSelect({
           <SelectValue />
         </SelectTrigger>
         <SelectContent position="popper">
-          <SelectGroup>
-            {includeAll ? <SelectItem value={ALL_SCOPE_VALUE}>{allLabel}</SelectItem> : null}
-            {wildcardLabel === undefined ? null : (
-              <SelectItem value={WILDCARD_SCOPE_VALUE}>{wildcardLabel}</SelectItem>
-            )}
-          </SelectGroup>
+          {includeAll || wildcardLabel !== undefined ? (
+            <SelectGroup>
+              {includeAll ? <SelectItem value={ALL_SCOPE_VALUE}>{allLabel}</SelectItem> : null}
+              {wildcardLabel === undefined ? null : (
+                <SelectItem value={WILDCARD_SCOPE_VALUE}>{wildcardLabel}</SelectItem>
+              )}
+            </SelectGroup>
+          ) : null}
           {knownOptions.length === 0 ? null : (
             <>
-              <SelectSeparator />
+              {includeAll || wildcardLabel !== undefined ? <SelectSeparator /> : null}
               <SelectGroup>
                 <SelectLabel>Known {label.toLowerCase()}s</SelectLabel>
                 {knownOptions.map((option) => (

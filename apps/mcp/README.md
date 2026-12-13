@@ -1,5 +1,17 @@
 # @debugbundle/mcp
 
+## Application security
+
+Check the connected tool catalog for `get_project_security` and `manage_project_security` (`group: "security"`). Hosted OpenAI MCP and restricted agent-read mode expose neither tool. See [Application Security](https://debugbundle.com/docs/application-security/) for detection thresholds, lifecycle, unified alerting, and server SDK integration.
+
+Check `request_coverage` and any `limited` sources before interpreting counts. Automatic sources monitor eligible captured server requests without a credential. Qualifying medium, high, and critical findings automatically route through existing project alert rules (Email, Slack, Discord, Webhook); add a `security_finding` alert rule to include low-severity probes.
+
+Use `get_project_security` (`readOnlyHint: true`) for `summary`, `sources`, `list` (optional `status`, `limit`, `offset`), `detail`, and `preview`. Use `manage_project_security` for finding triage (`resolve`, `resolve_many`, `reopen`, `reopen_many`, `expect`, `snooze`) and source administration (`configure` with `enabled`, or permanent `revoke`). Pass `projectId` and `operation`, for example `{"op":"list","status":"open"}`.
+
+Use `detail` for the investigation record (`investigation.first_matches`, `current_source`, `current_request_coverage`, `limitations`, `next_steps`). Missing evidence is unknown.
+
+Canonical project members can read findings and members with write access can triage findings; source administration (`configure`, `revoke`) requires a verified owner or administrator with project-scoped `project:admin` access. Issue and rotate server source secrets interactively in **Project → Security**. Keep source secrets out of automation prompts.
+
 ## Local artifact safety in 1.19.4
 
 Retained bundle and reproduction paths must stay in their canonical local artifact

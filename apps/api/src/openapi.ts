@@ -186,6 +186,11 @@ export function buildPublicOpenApiSpec(): Record<string, unknown> {
           description:
             "Bearer <maintenance proof> issued by an allowlisted verified email-code browser session. Must accompany the bound unrestricted member token. Read and manage actions are scoped and expire after 15 minutes."
         },
+        securitySource: {
+          type: "http",
+          scheme: "bearer",
+          description: "Write-only secret for one server source, service and environment."
+        },
         memberBearerToken: {
           type: "http",
           scheme: "bearer",

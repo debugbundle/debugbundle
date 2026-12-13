@@ -6,6 +6,22 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.34.0] - 2026-12-13
+
+### Added
+
+- Investigate patterns in eligible server request failures and optional backend decisions under Project → Security. Triage findings through the dashboard, API, CLI or developer MCP.
+- Route qualifying findings through existing project alerts. Include security trends in Reports v3 and preventative recommendations in Smart Improvements. Older report formats remain available.
+- Use the split sign-in and onboarding views, with offers shown when detected. The local demo opens on Storefront.
+
+### Security
+
+- Redact security source secrets and reference keys in telemetry. Keep backend decisions separate from ordinary events.
+
+### Upgrade
+
+- Apply the forward migration `202612130001_add_application_security` before starting the API and worker. Retain the additive schema if rolling back the application.
+
 ## [1.33.2] - 2026-12-06
 
 ### Fixed

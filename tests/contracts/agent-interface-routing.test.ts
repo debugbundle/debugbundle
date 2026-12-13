@@ -3,7 +3,12 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { buildCliReference, buildSkill } from "../../apps/cli/src/local-scaffold.js";
+import {
+  buildCliReference,
+  buildMcpReference,
+  buildSkill
+} from "../../apps/cli/src/local-scaffold.js";
+import { SecurityReadSchema } from "../../packages/shared-types/src/security-events.js";
 import { buildMachineReadableArtifacts } from "../../scripts/public-site-artifacts.js";
 
 function skillPaths(root: string): string[] {
@@ -26,6 +31,61 @@ function routing(text: string): string {
 }
 
 describe("agent-independent interface routing", () => {
+  it("keeps private security triage compact, coverage-first and separate from hosted MCP", () => {
+    const skill = buildSkill();
+    const section = routing(skill)
+      .split("### Application security findings")[1]
+      ?.split("\n### ")[0];
+    expect(section).toBeDefined();
+    expect(section).not.toMatch(/development (builds?|preview)|unreleased/i);
+    expect(section!.trim().split(/\s+/u).length).toBeLessThanOrEqual(130);
+    for (const phrase of [
+      "debugbundle security list --project <project-id> --json",
+      "project:admin",
+      "get_project_security",
+      "Hosted OpenAI MCP",
+      "request_coverage",
+      "investigation",
+      "first_matches",
+      "limited",
+      "429",
+      "401",
+      "403",
+      "404",
+      "detail",
+      "preview",
+      ".security",
+      "secrets",
+      "Project → Security",
+      "Project → Alerts",
+      "opt-in"
+    ])
+      expect(section).toContain(phrase);
+    for (const source of [skill, ...distributions.map((path) => readFileSync(path, "utf8"))]) {
+      expect(source.split("\n---")[0]).toContain("security findings");
+    }
+  });
+
+  it("provides valid read-only examples and distinguishes developer MCP operations", () => {
+    const reference = buildCliReference();
+    const reads = [
+      ...reference.matchAll(
+        /debugbundle security (\w+) --project <project-id>(?: --input '([^']+)')? --json/g
+      )
+    ];
+    expect(reads.map(([, op]) => op)).toEqual(["list", "summary", "sources", "detail", "preview"]);
+    for (const [, op, fields] of reads) {
+      const input = JSON.parse(
+        (fields ?? "{}").replace("<finding-id>", "320e16e4-8cf1-4ae3-96d2-70b91ec8ce33")
+      );
+      expect(input).not.toHaveProperty("op");
+      SecurityReadSchema.parse({ op, ...input });
+    }
+    const mcp = buildMcpReference();
+    expect(mcp).toContain("get_project_security");
+    expect(mcp).toContain("manage_project_security");
+  });
+
   it("defaults installation to the existing system project without inferring cross-repository membership", () => {
     const text = routing(buildSkill());
     for (const instruction of [
@@ -136,4 +196,7 @@ it("keeps generated machine-readable setup guidance scoped to one project per sy
     "https://debugbundle.com/docs/project-setup/projects-and-services/"
   );
   expect(artifact?.content).not.toContain("Prefer MCP tools when the environment exposes");
+  expect(artifact?.content).toContain(
+    "[Application Security](https://debugbundle.com/docs/application-security/)"
+  );
 });

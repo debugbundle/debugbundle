@@ -30,6 +30,7 @@ const PROJECT_TABS = [
   { value: "incidents", label: "Incidents", suffix: "/incidents" },
   { value: "improvements", label: "Improvements", suffix: "/improvements" },
   { value: "health", label: "Health", suffix: "/health" },
+  { value: "security", label: "Security", suffix: "/security" },
   { value: "analytics", label: "Analytics", suffix: "/analytics" },
   { value: "bundles", label: "Bundles", suffix: "/bundles" },
   { value: "alerts", label: "Alerts", suffix: "/alerts" },
@@ -54,7 +55,7 @@ function canViewProjectMembers(project: ProjectRecord): boolean {
 export type ProjectTab = (typeof PROJECT_TABS)[number]["value"];
 
 function resolveActiveTab(pathname: string): ProjectTab {
-  const segment = pathname.split("/")[3];
+  const segment = pathname.split("/")[3]?.toLowerCase();
   return PROJECT_TABS.find((tab) => tab.value === segment)?.value ?? "overview";
 }
 
@@ -62,6 +63,9 @@ export interface ProjectContext {
   project: ProjectRecord;
   projectId: string;
   projectPath: string;
+  canViewSecurity: boolean;
+  canTriageSecurity: boolean;
+  canManageSecuritySources: boolean;
   onProjectUpdated: (project: ProjectRecord) => void;
 }
 
@@ -77,21 +81,42 @@ export function ProjectTabActions({ children }: { children: ReactNode }): JSX.El
   );
 }
 
-export function ProjectLayout(): JSX.Element {
+export function ProjectLayout({ verified = false }: { verified?: boolean }): JSX.Element {
   const { projectId: routeKey } = useParams<{ projectId: string }>();
   if (routeKey === undefined) return <Navigate replace to="/projects" />;
   const projectId = decodeProjectRouteKey(routeKey);
-  return <ProjectScope key={projectId} projectId={projectId} />;
+  return <ProjectScope key={projectId} projectId={projectId} verified={verified} />;
 }
 
-function ProjectScope({ projectId }: { projectId: string }): JSX.Element {
+function ProjectScope({
+  projectId,
+  verified
+}: {
+  projectId: string;
+  verified: boolean;
+}): JSX.Element {
   const location = useLocation();
   const navigate = useNavigate();
   const { setActiveProject } = useProjectRoute();
   const [project, setProject] = useState<ProjectRecord | null | undefined>(undefined);
   const [tabActions, setTabActions] = useState<HTMLDivElement | null>(null);
 
+  const effectiveRole = project ? getProjectEffectiveRole(project) : null;
+  const canViewSecurity = Boolean(project);
+  const canTriageSecurity = Boolean(
+    effectiveRole === "owner" || effectiveRole === "admin" || effectiveRole === "member"
+  );
+  const canManageSecuritySources = Boolean(
+    verified && (effectiveRole === "owner" || effectiveRole === "admin")
+  );
   const activeTab = resolveActiveTab(location.pathname);
+  // Preserve legacy links (?security= on Alerts or ?finding= on Security).
+  const legacyFinding =
+    activeTab === "alerts"
+      ? new URLSearchParams(location.search).get("security")
+      : activeTab === "security"
+        ? new URLSearchParams(location.search).get("finding")
+        : null;
   const showLoading = useDelayedVisibility(project === undefined);
   const canonicalPath = project ? projectPath(project) : null;
 
@@ -152,10 +177,20 @@ function ProjectScope({ projectId }: { projectId: string }): JSX.Element {
   const visibleTabs =
     project === null || project === undefined
       ? PROJECT_TABS
-      : PROJECT_TABS.filter((tab) => tab.value !== "members" || canViewProjectMembers(project));
+      : PROJECT_TABS.filter(
+          (tab) =>
+            (tab.value !== "members" || canViewProjectMembers(project)) &&
+            (tab.value !== "security" || canViewSecurity)
+        );
 
   useEffect(() => {
     if (!project || canonicalPath === null || isSharedProjectAccessSuspended(project)) return;
+    if (legacyFinding && canViewSecurity) {
+      void navigate(canonicalPath + "/security/" + encodeURIComponent(legacyFinding), {
+        replace: true
+      });
+      return;
+    }
     const prefix = /^\/projects\/[^/]+/.exec(location.pathname)?.[0];
     if (prefix && prefix !== canonicalPath) {
       const state: unknown = location.state;
@@ -168,7 +203,7 @@ function ProjectScope({ projectId }: { projectId: string }): JSX.Element {
         { replace: true, state, preventScrollReset: true }
       );
     }
-  }, [canonicalPath, location, navigate, project]);
+  }, [canViewSecurity, legacyFinding, canonicalPath, location, navigate, project]);
 
   function handleTabChange(value: string): void {
     const tab = visibleTabs.find((t) => t.value === value);
@@ -229,6 +264,8 @@ function ProjectScope({ projectId }: { projectId: string }): JSX.Element {
     );
   }
 
+  if (legacyFinding && canViewSecurity) return <div aria-busy="true" />;
+
   return (
     <div className="min-w-0 space-y-6">
       <Tabs activationMode="manual" value={activeTab} onValueChange={handleTabChange}>
@@ -248,6 +285,9 @@ function ProjectScope({ projectId }: { projectId: string }): JSX.Element {
                 {
                   project,
                   projectId,
+                  canViewSecurity,
+                  canTriageSecurity,
+                  canManageSecuritySources,
                   projectPath: canonicalPath ?? projectPath(project),
                   onProjectUpdated: handleProjectUpdated
                 } satisfies ProjectContext

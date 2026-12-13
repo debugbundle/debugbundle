@@ -187,9 +187,9 @@ it("clears an anonymous signup code and its auth links without losing trial inte
   await screen.findByText(/OWEN20: 20%/);
   const summary = screen.getByText("Referral or discount code");
   const details = summary.closest("details");
-  const content = summary.closest('[data-slot="card-content"]');
-  expect(content).toHaveClass("flex", "flex-col", "gap-4");
-  expect(screen.getByText("Team trial selected").closest('[data-slot="card-content"]')).toBe(
+  const content = summary.closest('[data-slot="auth-content"]');
+  expect(content).toHaveClass("flex", "flex-col", "gap-5");
+  expect(screen.getByText("Team trial selected").closest('[data-slot="auth-content"]')).toBe(
     content
   );
   expect(details).not.toHaveAttribute("open");
@@ -254,3 +254,48 @@ it.each(["unavailable", "unconfirmed", "malformed"] as const)(
     expect(screen.queryByRole("alert")).toBeNull();
   }
 );
+
+it("keeps referral or discount code hidden on clean signup when no code is detected", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = requestUrl(input);
+      if (path.endsWith("/auth/session")) return jsonResponse(401, { error: "invalid_session" });
+      if (path.endsWith("/capabilities")) return jsonResponse(200, { enabled: true });
+      if (path.endsWith("/context")) return jsonResponse(200, { offer: null });
+      return jsonResponse(404, { error: "unexpected_request" });
+    })
+  );
+  render(<App initialEntries={["/signup"]} />);
+  expect(await screen.findByRole("heading", { name: /^create your account$/i })).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send code" })).toBeEnabled());
+  expect(screen.queryByText("Referral or discount code")).toBeNull();
+});
+
+it("hides the detected referral or discount code control during OTP verification", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = requestUrl(input);
+      if (path.endsWith("/auth/session")) return jsonResponse(401, { error: "invalid_session" });
+      if (path.endsWith("/capabilities")) return jsonResponse(200, { enabled: true });
+      if (path.endsWith("/pending"))
+        return jsonResponse(200, {
+          offer: { code: "OWEN20", version: offerDefinition, available: true }
+        });
+      if (path.endsWith("/auth/request-code")) return jsonResponse(200, { success: true });
+      return jsonResponse(404, { error: "unexpected_request" });
+    })
+  );
+  render(<App initialEntries={["/signup?offer=OWEN20"]} />);
+  expect(await screen.findByText(/OWEN20: 20%/)).toBeInTheDocument();
+  expect(screen.getByText("Referral or discount code")).toBeInTheDocument();
+
+  await user.type(screen.getByLabelText(/email address/i), "owen@example.com");
+  await user.click(screen.getByRole("button", { name: "Send code" }));
+
+  expect(await screen.findByRole("heading", { name: /check your inbox/i })).toBeInTheDocument();
+  expect(screen.queryByText("Referral or discount code")).toBeNull();
+  expect(screen.queryByText(/OWEN20: 20%/)).toBeNull();
+});

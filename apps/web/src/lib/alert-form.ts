@@ -40,7 +40,8 @@ export const ALERT_CONDITION_OPTIONS: Array<{ value: AlertConditionType; label: 
   { value: "incident_regressed", label: "Incident regressed" },
   { value: "error_spike", label: "Error spike" },
   { value: "severity_threshold", label: "Severity threshold" },
-  { value: "regression_after_deploy", label: "Regression after deploy" }
+  { value: "regression_after_deploy", label: "Regression after deploy" },
+  { value: "security_finding", label: "Security finding" }
 ];
 
 export const SEVERITY_OPTIONS: Array<{

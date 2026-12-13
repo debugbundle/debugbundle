@@ -88,6 +88,34 @@ const lifecycle = {
   severity: "high" as const
 };
 
+it("records eligible request observations in the durable worker transaction only", async () => {
+  const at = new Date().toISOString();
+  mocks.normalize.mockImplementation(async (deps: NormalizeWorkerDependencies) => {
+    const input = {
+      projectId,
+      receivedAt: at,
+      event: {
+        event_id: eventId,
+        occurred_at: at,
+        service: { name: "checkout", environment: "production" },
+        payload: { method: "POST", path: "/checkout", response_status: 200 }
+      }
+    };
+    await deps.recordRequestSecurity!(input);
+    expect(db.query).not.toHaveBeenCalled();
+    input.event.payload.response_status = 429;
+    await deps.recordRequestSecurity!(input);
+    return { processed: true };
+  });
+  await processing().normalize();
+  expect(db.query).toHaveBeenCalledWith(expect.stringContaining("s.automatic"), [
+    projectId,
+    "checkout",
+    "production",
+    at
+  ]);
+});
+
 it("defers optional evaluation with the original validated event and classification", async () => {
   const event = createEventEnvelope({
     event_id: eventId,

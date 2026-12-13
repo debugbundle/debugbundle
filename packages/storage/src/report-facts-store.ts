@@ -11,6 +11,7 @@ import { ReportPeriodSchema, previousReportPeriod } from "../../smart-reports/sr
 import { canAccessReportScope } from "./report-authorization.js";
 import { createReportAvailabilityStore } from "./report-availability-store.js";
 import { readReportAnalyticsPeriod } from "./report-analytics-facts.js";
+import { readReportSecurityPeriod } from "./report-security-facts.js";
 import { createReportLifecycleStore } from "./report-lifecycle-store.js";
 import { createReportSourceTextStore } from "./report-source-text-store.js";
 import { readReportSourceSnapshot } from "./report-source-snapshot.js";
@@ -228,6 +229,13 @@ async function readFactsSnapshot(
       now: input.cutoff_at,
       retention_at: retentionNow
     });
+    const security = await readReportSecurityPeriod(tx, {
+      project_id: view.project_id,
+      period: input.period,
+      previous_period: previous,
+      cutoff_at: input.cutoff_at,
+      privacy_mode: privacy
+    });
     views.push({
       project_id: view.project_id,
       name,
@@ -245,6 +253,7 @@ async function readFactsSnapshot(
         period: input.period,
         cutoff_at: input.cutoff_at
       }),
+      security,
       source_text: sourceText
     });
   }

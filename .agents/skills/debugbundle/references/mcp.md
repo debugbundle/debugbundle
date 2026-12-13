@@ -48,6 +48,14 @@ Start with aggregate reads and narrow only as the question requires. Journey sam
 
 Use probes for future calls to already deployed, bounded checkpoint instrumentation. An empty section means no matching retained observation; check versions, scope, policy, expiry and delivery receipts before inferring why.
 
+## Application security findings (ordinary developer MCP)
+
+- `get_project_security` takes `projectId` and `operation`. Start with `{"op":"list","status":"open"}`. Use `summary` for open counts or `sources` for monitoring status only. Use `detail` with a finding `id` or `preview` with a route `scope`.
+In `detail`, read `investigation.evidence_kind` and `count_unit`. Compare each reason’s `first_matches` window with the latest counts. Missing or null evidence is unknown. Check `current_source`, `current_request_coverage`, `limitations` and `next_steps`. Corroborate timing before inferring cause.
+- `manage_project_security` requires explicit authorization for finding triage (`resolve`, `resolve_many`, `reopen`, `reopen_many`, `expect`, `snooze`) or source administration (`configure` with `enabled`, or permanent `revoke`).
+
+Canonical project members can read findings and members with write access can triage findings; source administration requires a verified project owner or administrator with project-scoped `project:admin` access. Hosted OpenAI MCP and restricted agent-read mode expose neither tool. Create and rotate credentials only in Project → Security.
+
 ## Notification Tools
 
 - `list_alerts`, `create_alert`, `update_alert`, `delete_alert` — manage incident alert rules. `list_alert_groups` and `get_alert_group` inspect project-scoped delivery groups without raw payloads or destination secrets.

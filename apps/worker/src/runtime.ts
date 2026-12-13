@@ -1,6 +1,5 @@
+import { runSecurityDeliverySteps } from "./worker-security.js";
 import { createPostgresRawIngestionAdmissionStore } from "../../../packages/storage/src/raw-ingestion-admission.js";
-import { expireUnfinishedAnalyticsIngestionClaims } from "../../../packages/storage/src/analytics-ingestion-admission.js";
-import { reconcileRawIngestionAdmissions } from "../../../packages/storage/src/raw-ingestion-reconciliation.js";
 import { fenceObjectNamespaceWrites } from "../../../packages/storage/src/object-namespace-writer.js";
 import { createObjectNamespaceCleanup } from "../../../packages/storage/src/object-namespace-cleanup.js";
 import { createReferralProcessingLane } from "./referral-processing-lane.js";
@@ -122,7 +121,14 @@ import {
   scheduleRetentionCleanup,
   scheduleWeeklyReports
 } from "./worker-notifications.js";
-import { runWorkerProcessStep, runWorkerStep, runWorkerLane } from "./worker-steps.js";
+import {
+  createJobMaintenance,
+  deliveryStepBudget,
+  maintainIngestion,
+  runWorkerProcessStep,
+  runWorkerStep,
+  runWorkerLane
+} from "./worker-steps.js";
 
 const WORKER_SHUTDOWN_GRACE_MS = 30_000;
 
@@ -265,14 +271,17 @@ export async function runWorkerFromEnv(
     }) as typeof redisQueue.enqueue
   };
 
-  const objectStore = fenceObjectNamespaceWrites(queryable, createS3ObjectStoreClient({
-    endpoint: env.S3_ENDPOINT,
-    region: env.S3_REGION,
-    bucket: env.S3_BUCKET,
-    accessKeyId: env.AWS_ACCESS_KEY_ID,
-    secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
-    forcePathStyle: true
-  }));
+  const objectStore = fenceObjectNamespaceWrites(
+    queryable,
+    createS3ObjectStoreClient({
+      endpoint: env.S3_ENDPOINT,
+      region: env.S3_REGION,
+      bucket: env.S3_BUCKET,
+      accessKeyId: env.AWS_ACCESS_KEY_ID,
+      secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
+      forcePathStyle: true
+    })
+  );
   const cleanupObjectNamespace = createObjectNamespaceCleanup({
     db: queryable,
     objects: objectStore,
@@ -480,9 +489,9 @@ export async function runWorkerFromEnv(
 
   let passDidWork = false;
   let lastSchedulingAt = 0;
-  let lastJobMaintenanceAt = 0;
-  let jobMaintenanceIntervalMs = 60_000;
-  let lastJobSummaryAt = 0;
+  const maintainJobs = createJobMaintenance(logger, durableJobs, () =>
+    maintainIngestion(queryable, rawAdmission, objectStore)
+  );
 
   logger.info(
     {
@@ -490,7 +499,8 @@ export async function runWorkerFromEnv(
       availability_check_loop_interval_ms: env.AVAILABILITY_CHECK_LOOP_INTERVAL_MS,
       availability_check_claim_batch_size: env.AVAILABILITY_CHECK_CLAIM_BATCH_SIZE,
       availability_check_concurrency: env.AVAILABILITY_CHECK_CONCURRENCY,
-      availability_network_verification_enabled: env.AVAILABILITY_EGRESS_REFERENCE_URLS.length === 2,
+      availability_network_verification_enabled:
+        env.AVAILABILITY_EGRESS_REFERENCE_URLS.length === 2,
       analytics_opportunity_evaluation_interval_ms:
         env.ANALYTICS_OPPORTUNITY_EVALUATION_INTERVAL_MS,
       run_once: env.WORKER_RUN_ONCE === "1"
@@ -507,7 +517,9 @@ export async function runWorkerFromEnv(
     return result;
   };
 
-  const verifyNetworkResult = createAvailabilityNetworkVerifier(env.AVAILABILITY_EGRESS_REFERENCE_URLS);
+  const verifyNetworkResult = createAvailabilityNetworkVerifier(
+    env.AVAILABILITY_EGRESS_REFERENCE_URLS
+  );
   let lastAvailabilityRetentionPurgeAt = 0;
   const processAvailabilityBatch = async (): Promise<{ processed: boolean; reason?: string }> => {
     const now = Date.now();
@@ -539,21 +551,24 @@ export async function runWorkerFromEnv(
       name: string,
       work: () => Promise<{ processed: boolean; reason?: string }>
     ): Promise<void> => {
-      // Match bounded incident fan-out without letting one lane monopolize the worker.
-      const budget =
-        env.WORKER_RUN_ONCE === "1"
-          ? 1
-          : ["evaluate-alerts", "publish-incident-lifecycle", "delete-retained-object"].includes(
-                name
-              )
-            ? 4
-            : 1;
+      const budget = deliveryStepBudget(name, env.WORKER_RUN_ONCE === "1");
       for (let index = 0; index < budget && !shutdownState.isShuttingDown(); index++) {
         const result = await runWorkerProcessStep(logger, name, work, queue);
         processed ||= result.processed;
         if (!result.processed) break;
       }
     };
+    await runSecurityDeliverySteps(runDeliveryProcessStep, {
+      db: queryable,
+      preferences: notificationPreferences,
+      emailTransport,
+      appBaseUrl,
+      emailAssetBaseUrl,
+      slackDestinationStore,
+      integrationSecretEncryptionKey: env.INTEGRATION_SECRET_ENCRYPTION_KEY,
+      operationalEmailDeliveryStore,
+      httpTimeoutMs: env.WEBHOOK_DELIVERY_TIMEOUT_MS
+    });
     await runDeliveryProcessStep("sync-billing-contact", () => syncBillingContact(queue));
     await runDeliveryProcessStep("evaluate-alerts", async () =>
       processNextEvaluateAlertsJob({
@@ -747,12 +762,8 @@ export async function runWorkerFromEnv(
   }
 
   if (process.env["NODE_ENV"] !== "test") {
-    process.once("SIGTERM", () => {
-      requestWorkerShutdown("SIGTERM");
-    });
-    process.once("SIGINT", () => {
-      requestWorkerShutdown("SIGINT");
-    });
+    process.once("SIGTERM", () => requestWorkerShutdown("SIGTERM"));
+    process.once("SIGINT", () => requestWorkerShutdown("SIGINT"));
   }
 
   // A large daily digest must not occupy the live-alert delivery lane.
@@ -853,7 +864,8 @@ export async function runWorkerFromEnv(
           queue,
           logger,
           env: envInput,
-          atomicMonthlyBundleAdmission: env.BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED === "true",
+          atomicMonthlyBundleAdmission:
+            env.BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED === "true",
           incidentStore,
           objectStore,
           billingStore,
@@ -869,7 +881,8 @@ export async function runWorkerFromEnv(
           logger,
           dependencies: {
             projectJobAuthorization,
-            atomicMonthlyBundleAdmission: env.BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED === "true",
+            atomicMonthlyBundleAdmission:
+              env.BUNDLE_REQUEST_MONTHLY_ATOMIC_ADMISSION_ENABLED === "true",
             improvementOpportunityStore,
             billingStore,
             webhookDeliveryStore,
@@ -927,25 +940,7 @@ export async function runWorkerFromEnv(
         "evaluate-incident-improvement",
         durableProcessing.evaluateIncidentImprovement
       );
-      if (Date.now() - lastJobMaintenanceAt >= jobMaintenanceIntervalMs) {
-        lastJobMaintenanceAt = Date.now();
-        await runWorkerStep(logger, "worker-job-maintenance", async () => {
-          // Drain full retention batches promptly without an unbounded cleanup loop or log flood.
-          jobMaintenanceIntervalMs = (await durableJobs.maintain()) ? 1000 : 60_000;
-          const admissionMaintenance = await Promise.allSettled([
-            reconcileRawIngestionAdmissions(rawAdmission, objectStore),
-            expireUnfinishedAnalyticsIngestionClaims(queryable)
-          ]);
-          if (admissionMaintenance.some((result) => result.status === "rejected"))
-            throw new Error("ingestion_admission_maintenance_retry");
-          if (Date.now() - lastJobSummaryAt >= 60_000) {
-            lastJobSummaryAt = Date.now();
-            const summary = await durableJobs.summary();
-            if (summary.failed > 0) logger.warn(summary, "worker_jobs_require_attention");
-            else logger.info(summary, "worker_job_backlog");
-          }
-        });
-      }
+      await maintainJobs();
 
       if (env.WORKER_RUN_ONCE === "1") {
         await runWorkerProcessStep(logger, "smart-report-lane", processSmartReports);

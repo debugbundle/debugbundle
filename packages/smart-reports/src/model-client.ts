@@ -15,6 +15,7 @@ import { validateReportNarrative, type ReportNarrative } from "./model-narrative
 import { buildReportModelRequest } from "./model-request.js";
 import { redactReportData } from "./report-redaction.js";
 import { containsReportIdentity, ReportIdentitySetSchema } from "./report-identity.js";
+import type { ReportSecuritySummary } from "./report-security.js";
 
 type Usage = z.infer<typeof ReportModelUsageSchema>;
 type Settled = {
@@ -38,6 +39,7 @@ export interface ReportModelClient {
   prepare(input: {
     model: ReportModelId;
     facts: unknown;
+    security?: ReportSecuritySummary | undefined;
     identities?: readonly string[];
   }): Promise<PreparedReportModelAttempt>;
 }

@@ -194,6 +194,7 @@ export const CLI_USAGE_LINES = [
   '      email --config-json uses {"to":["owner@example.com"]} with up to 3 recipients',
   "  debugbundle weekly-report update <channel-id> [--day-of-week <day>] [--hour-of-day <0-23>] [--timezone <iana>] [--config-json <json>] [--is-enabled <true|false>] [--auth-file <path>] [--json]",
   "  debugbundle weekly-report delete <channel-id> [--auth-file <path>] [--json]",
+  "  debugbundle security <summary|sources|list|detail|preview|resolve|resolve_many|reopen|reopen_many|expect|snooze|configure|revoke> --project <id> [--id <uuid>] [--ids <uuid,...>] [--status <open|resolved|snoozed|expected|all>] [--limit <1-100>] [--offset <0-100000>] [--until <ISO8601>] [--enabled <true|false>] [--input <json>] [--auth-file <path>] [--json]",
   "  debugbundle capture-policy get --project <id> [--auth-file <path>] [--json]",
   "  debugbundle capture-policy 404-suggestions --project <id> [--auth-file <path>] [--json]",
   "  debugbundle capture-policy set --project <id> --override capture_diagnostic_context=<true|false|null> [--json]",

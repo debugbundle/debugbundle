@@ -1,9 +1,14 @@
-Core 1.33.1 is published and live from immutable core `7638ffef` and retained
-site `aac0028d` (site 1.13.2). [The release ledger](spec/release-1.33.1.md)
-records qualification, workflows and independent production verification.
-All 110 migration checksums match. API and worker readiness pass, Maintenance
-is enabled for the single verified-email operator, and the 1.33.0 API/worker
-pair is retained as the compatible previous stable release.
+**[Core 1.34.0 release candidate](spec/release-1.34.0.md)**
+
+[Application security](contracts/security-events.md) uses `packages/shared-types/src/security-events.ts`, `packages/shared-types/src/request-security.ts`, `packages/shared-types/src/security-investigation.ts`, and `packages/event-normalizer/src/security-watch.ts`. API routes in `apps/api/src/routes/security.ts` call `packages/storage/src/security-store.ts`. The normalisation worker calls `packages/storage/src/request-security.ts` (excluding browser/mobile client SDKs), and the delivery lane runs `security-worker.ts` (pattern-grouped episodes + `report_security_facts`) and `security-delivery.ts` (unified routing through `alert_rules` across Email, Slack, Discord, and HMAC-signed Webhook with `security_alert_deliveries` deduplication and 20%/min-5 monthly allowance protection). `packages/storage/src/report-security-facts.ts`, `packages/smart-reports/src/report-security.ts`, and `packages/smart-improvements/src/security-planning.ts` integrate security trends into Reports (`version=3`, preserving strict `v1`/`v2`/OpenAI `v1`) and preventative recommendations into Weekly Reviews (`/plan`, preserving `/bundle`). Web UI uses `project-security-page.tsx`, `project-security-detail-page.tsx`, `security-card.tsx`, `security-monitoring-card.tsx`, `security-investigation.tsx`, shared `snooze-dialog.tsx`, and `lib/api-security.ts`; Overview reads `summary` for all project members. Local simulator lives in `scripts/dev-mock/security.ts`; CLI and MCP (`group: "security"`) share `packages/alert-client/src/security.ts`. Upgrade via `202612130001_add_application_security`.
+
+**Hosted baseline before 1.34.0**
+
+[Core 1.33.2](spec/release-1.33.2.md) ran from `36464152` with site 1.13.3
+(`bd2c82c1`). The preflight confirmed 110 migration entries and healthy API
+and worker containers. Keep this release available for rollback when promoting
+1.34.0. Apply `202612130001_add_application_security` before starting the new
+API and worker. Retain the additive migration on application rollback.
 
 SDK adoption established in core 1.32.1 continues to pin
 `@debugbundle/sdk-node` 3.3.0 at the root for API/worker adapters and `@debugbundle/sdk-browser` 3.3.0 in `apps/web` and the
@@ -759,7 +764,11 @@ Incident read recovery (released core 1.19.3/site 1.6.10, 2026-10-24): `lib/sess
 Maintenance release (2026-10-23, core 1.19.1/site 1.6.8): `apps/api/src/client-ip.ts` rejects missing/non-string peers in the exact immediate-hop proxy callback; `apps/web/src/pages/billing-page.tsx` composes the existing purchase notice only while shared eligibility produces a future unlock time. In the site companion, `src/components/product-cta.tsx` owns reusable CTA copy/actions and theme-aware presentation, mounted once after article content by `app/(blog)/blog/[...slug]/page.tsx`. No new schema, domain service or public interface is introduced. See `spec/maintenance-release-20261023.md` for deployment identities and evidence.
 
 Local UI fixtures live in `scripts/dev-mock/`: synthetic base records, rolling dates,
-filtered pagination and in-memory mutation simulation. `management.ts`, `billing.ts`
+filtered pagination and in-memory mutation simulation. `fixtures.ts` selects the
+default `storefront.ts` examples or the larger `stress` dataset. `incident-bundles.ts`
+builds evidence from those records and the synthetic `checkout.json` fixture.
+`management.ts` serves the local `owner.jpg` for the signed-in mock account.
+`management.ts`, `billing.ts`
 and `analytics.ts` cover dashboard management/provider fixtures, local billing
 simulation and analytics definitions/reports/artifacts respectively.
 `public-status.ts` owns ephemeral publication metadata and paginated

@@ -1,6 +1,6 @@
 export const DEFAULT_SENSITIVE_KEYS = [
   "password", "secret", "token", "api_key", "apikey", "access_token", "refresh_token",
-  "private_key", "authorization", "bearer", "cookie", "session_id", "passwd", "ssn",
+  "private_key", "reference_key", "authorization", "bearer", "cookie", "session_id", "passwd", "ssn",
   "credit_card", "card_number", "cvv", "cvc", "pin", "expiry", "phone", "otp",
   "verification_code"
 ] as const;

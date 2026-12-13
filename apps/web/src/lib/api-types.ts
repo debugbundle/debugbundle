@@ -588,7 +588,8 @@ export type AlertConditionType =
   | "incident_regressed"
   | "error_spike"
   | "severity_threshold"
-  | "regression_after_deploy";
+  | "regression_after_deploy"
+  | "security_finding";
 
 export type AlertSeverityLifecycleScope = "new_incident" | "incident_regressed" | "both";
 

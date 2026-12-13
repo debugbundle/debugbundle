@@ -70,7 +70,7 @@ describe("opt-in local dashboard mocks", () => {
   });
 
   it("populates the dashboard and paginates filtered records consistently", () => {
-    const api = createDevMockApi();
+    const api = createDevMockApi("stress");
     const projects = api.handle("GET", "/v1/projects");
     expect(projects.status).toBe(200);
     expect(projects.body).toHaveProperty("projects.0.name", "SayCheese");
@@ -112,7 +112,7 @@ describe("opt-in local dashboard mocks", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-11-27T22:59:50Z"));
-      const api = createDevMockApi();
+      const api = createDevMockApi("stress");
       api.handle("POST", "/v1/incidents/inc_long/resolve");
       vi.setSystemTime(new Date("2026-11-27T23:01:00Z"));
       expect(
@@ -131,7 +131,7 @@ describe("opt-in local dashboard mocks", () => {
   });
 
   it("supports incident, alert, health and delivery mutations in memory only", () => {
-    const api = createDevMockApi();
+    const api = createDevMockApi("stress");
     expect(api.handle("POST", "/v1/incidents/inc_long/resolve").status).toBe(200);
     expect(api.handle("GET", "/v1/incidents/inc_long").body).toHaveProperty(
       "incident.status",
@@ -255,7 +255,7 @@ describe("opt-in local dashboard mocks", () => {
   });
 
   it("serves schema-valid synthetic incident artifacts", () => {
-    const api = createDevMockApi();
+    const api = createDevMockApi("stress");
     const bundle = BundleV1Schema.parse(api.handle("GET", "/v1/incidents/inc_normal/bundle").body);
     expect(bundle.project.id).toBe("00000000-0000-4000-8000-000000000001");
     expect(bundle.verification.synthetic).toBe(true);

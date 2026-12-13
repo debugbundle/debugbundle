@@ -13,7 +13,7 @@ export const base = {
     created_at: "2026-03-17T00:00:00.000Z",
     expires_at: "2027-01-01T00:00:00.000Z",
     revoked_at: null,
-    avatar_url: null,
+    avatar_url: "/v1/account/avatar",
     auth_methods: {
       email: true,
       github: false
@@ -275,7 +275,7 @@ export const base = {
     severity_lifecycle_scope: null,
     cooldown_seconds: 86400,
     config: {
-      to: "owen@example.com"
+      to: "demo@example.test"
     },
     is_enabled: true,
     created_at: "2026-03-17T00:00:00.000Z",

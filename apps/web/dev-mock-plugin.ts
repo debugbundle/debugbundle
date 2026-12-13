@@ -46,7 +46,9 @@ export function devMockPlugin(): Plugin {
 }
 
 export function createDevMockMiddleware() {
-  const api = createDevMockApi();
+  const api = createDevMockApi(
+    process.env["DEBUGBUNDLE_DEV_MOCK_SCENARIO"] === "stress" ? "stress" : "storefront"
+  );
   return (request: IncomingMessage, response: ServerResponse, next: () => void): void => {
     if (
       !request.url?.startsWith("/v1") &&
