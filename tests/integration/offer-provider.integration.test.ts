@@ -174,7 +174,7 @@ runIntegration("automatic programme provider preparation", () => {
       const quote = await f.offers.quote(customer, selection);
       const proof = f.offers.verifyQuote(quote.confirmation_token, customer);
       expect(proof).toMatchObject({ claim_id: claim.claim_id, version_id: f.draft.version_id });
-      expect(quote.discount_minor).toBe(3840);
+      expect(quote.discount_minor).toBe(9360);
       expect(quote.renewal_total_minor - quote.initial_total_minor).toBe(quote.discount_minor);
       const checkout = createPostgresBillingCheckoutStore(db);
       const purchase = () =>

@@ -207,8 +207,8 @@ runIntegration("offer HTTP and default domain composition", () => {
           additional_capacity_units: 1
         })
       )["quote"] as { initial_total_minor: number };
-      // The live 30% promotion beats the 20% referral; capacity is unchanged.
-      expect(quote.initial_total_minor).toBe(16440);
+      // The live 30% promotion beats the 20% referral; capacity is unchanged ($468 * 70% + $48).
+      expect(quote.initial_total_minor).toBe(37560);
       await request("operator/creator-codes", {
         partner_id: (await offers.store.creators.read(creator))!.partner_id,
         code: "RENAMED20",

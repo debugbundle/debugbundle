@@ -1,5 +1,31 @@
 # Agent distribution ledger
 
+## Unified 14-day trial and pricing release — 14 December 2026
+
+[Shared types 3.12.0](https://github.com/debugbundle/debugbundle/actions/runs/49242015611),
+[CLI 1.33.0](https://github.com/debugbundle/debugbundle/actions/runs/49242021370),
+and [MCP 1.33.0](https://github.com/debugbundle/debugbundle/actions/runs/49242027038)
+passed fresh npm installs from `51ac418a`. `@debugbundle/redaction@2.9.0`
+retained its existing archive with matching integrity. All developer plugins
+use published MCP `1.33.0` with 244 ordinary tools including `switch_trial_plan`;
+the hosted OpenAI catalog retains its existing read-only surface.
+[Release ledger](release-1.35.0.md)
+
+The Official MCP Registry resolves `com.debugbundle/mcp` `1.33.0`, and the
+ClawHub portable skill `debugbundle` resolves `1.33.0` with clean ClawScan
+review (`benign`), clean moderation, and 6 of 7 top-10 discovery queries
+(`"incident response"` ranked 17th). `@debugbundle/openclaw-plugin` `1.33.0`
+passed Docker OpenClaw `2026.12.2` validation, native Node 22/24/26 runtime
+checks, clean OpenClaw `2026.6.9` host installation, and ClawHub Plugin
+Inspector (`0 breakages, 0 warnings, 0 findings`), and was submitted to ClawHub
+(attempt `zx7447jnvzg8c89v2zn47vpmxs8m2af9`).
+
+Fresh Codex `0.153.1`, Claude Code `2.1.277` (`1.27.0`), and Gemini CLI
+`0.61.0` clients discovered 244 tools with published `@debugbundle/mcp@1.33.0`.
+The [Gemini 1.10.0 release](https://github.com/debugbundle/debugbundle-gemini/releases/tag/v1.10.0)
+at `4a0a2a2ac6acae6d0b82103af1628a68dd0e1697` matches all five core source files
+and archive SHA-256 `78eee63e704e5b78f9bda81236760eca59f3bffa25fa329f76b4f413e0b7b317`.
+
 ## Application Security — 13 December 2026
 
 [CLI](https://github.com/debugbundle/debugbundle/actions/runs/49142971464)
@@ -231,11 +257,11 @@ identities below remain prior-release evidence, not current candidate versions.
 
 This is the maintained inventory for first-party developer agent packages that bundle the local DebugBundle MCP server and a workflow skill. It complements the [MCP ecosystem release manifest](../apps/mcp/ecosystem-release-manifest.json), which tracks the npm server, MCP Registry, Smithery, ClawHub, OpenClaw, and downstream discovery. That pipeline does not publish Codex, Claude Code, or Gemini CLI packages. The hosted, read-only [OpenAI plugin](../apps/mcp/openai/release-manifest.json) has its own release gate.
 
-| Host        | Package version | MCP pin  | Maintained source                                                           | Public channel                                                                                                  | Release and update route                                                                                                                                                   |
-| ----------- | --------------- | -------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex       | `1.10.0`         | `1.32.0` | [`plugins/debugbundle-codex/`](../plugins/debugbundle-codex/)               | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Publish through the qualified Core default branch. Verify fresh install, discovery and removal. |
-| Claude Code | `1.26.0`        | `1.32.0` | [`apps/mcp/claude-code/debugbundle/`](../apps/mcp/claude-code/debugbundle/) | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Publish through the qualified Core default branch. Verify the marketplace with a fresh Claude client. |
-| Gemini CLI  | `1.9.0`         | `1.32.0` | [`plugins/debugbundle-gemini/`](../plugins/debugbundle-gemini/)             | standalone Git repository [`debugbundle/debugbundle-gemini`](https://github.com/debugbundle/debugbundle-gemini) | Match all five Core files to the public tag and ZIP. Verify install, update and removal. Gallery indexing is separate. |
+| Host        | Package version | MCP pin  | Maintained source                                                           | Public channel                                                                                                  | Release and update route                                                                                               |
+| ----------- | --------------- | -------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Codex       | `1.11.0`        | `1.33.0` | [`plugins/debugbundle-codex/`](../plugins/debugbundle-codex/)               | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Publish through the qualified Core default branch. Verify fresh install, discovery and removal.                        |
+| Claude Code | `1.27.0`        | `1.33.0` | [`apps/mcp/claude-code/debugbundle/`](../apps/mcp/claude-code/debugbundle/) | core Git marketplace in [`debugbundle/debugbundle`](https://github.com/debugbundle/debugbundle)                 | Publish through the qualified Core default branch. Verify the marketplace with a fresh Claude client.                  |
+| Gemini CLI  | `1.10.0`        | `1.33.0` | [`plugins/debugbundle-gemini/`](../plugins/debugbundle-gemini/)             | standalone Git repository [`debugbundle/debugbundle-gemini`](https://github.com/debugbundle/debugbundle-gemini) | Match all five Core files to the public tag and ZIP. Verify install, update and removal. Gallery indexing is separate. |
 
 ## Earlier release evidence
 

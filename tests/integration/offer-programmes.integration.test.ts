@@ -273,7 +273,7 @@ runIntegration("versioned offer programmes and permanent creator codes", () => {
       })
     ).rejects.toMatchObject({ code: "programme_not_draft" });
   });
-  it.each([9990, 9999])(
+  it.each([9998, 9999])(
     "refuses activation when a %i basis-point discount rounds an eligible invoice to zero",
     async (discount_basis_points) => {
       await expect(programme({ discount_basis_points })).rejects.toMatchObject({

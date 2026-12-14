@@ -172,7 +172,7 @@ runIntegration("best eligible introductory offer and creator attribution", () =>
     const saved = await offers.apply(actor(), profile.code, false, "manual");
     expect(saved.version.policy.kind).toBe("referral");
     const quote = await offers.quote(actor(), { target_plan: "solo", interval: "month" });
-    expect(quote).toMatchObject({ version_id: narrow.version_id, initial_total_minor: 250 });
+    expect(quote).toMatchObject({ version_id: narrow.version_id, initial_total_minor: 950 });
     expect(await store.claims.read(actor())).toEqual(saved); // Preview cannot rewrite a saved promise.
     const verified = offers.verifyQuote(quote.confirmation_token, actor())!;
     const confirmed = await offers.prepareCheckout(actor(), verified);
@@ -206,7 +206,7 @@ runIntegration("best eligible introductory offer and creator attribution", () =>
     const saved = await offers.apply(actor(), profile.code, false, "manual");
     expect(saved.version.version_id).toBe(sale.version_id);
     const quote = await offers.quote(actor(), { target_plan: "solo", interval: "month" });
-    expect(quote).toMatchObject({ version_id: version.version_id, initial_total_minor: 400 });
+    expect(quote).toMatchObject({ version_id: version.version_id, initial_total_minor: 1520 });
     await offers.prepareCheckout(actor(), offers.verifyQuote(quote.confirmation_token, actor())!);
     expect(await store.claims.read(actor())).toMatchObject({
       referral_code: profile.code,
@@ -214,7 +214,7 @@ runIntegration("best eligible introductory offer and creator attribution", () =>
     });
     expect(
       await offers.quote(actor(), { target_plan: "business", interval: "year" })
-    ).toMatchObject({ version_id: sale.version_id, initial_total_minor: 47034 });
+    ).toMatchObject({ version_id: sale.version_id, initial_total_minor: 119025 });
   });
   it("keeps the creator when a promotion link was visited first and never replaces a first creator passively", async () => {
     const { profile } = await enrol();
@@ -253,7 +253,7 @@ runIntegration("best eligible introductory offer and creator attribution", () =>
     ).toEqual([{ referral_version_id: null }]);
     expect(
       await offers.quote(actor(), { target_plan: "business", interval: "month" })
-    ).toMatchObject({ version_id: sale.version_id, initial_total_minor: 4130 });
+    ).toMatchObject({ version_id: sale.version_id, initial_total_minor: 10430 });
   });
   it("rejects self-referral and invalid codes even when the promotion is cheaper", async () => {
     const { profile } = await enrol();
@@ -315,7 +315,7 @@ runIntegration("best eligible introductory offer and creator attribution", () =>
       terms_version: revised.policy.terms_version
     });
     const quote = await offers.quote(actor(), { target_plan: "solo", interval: "month" });
-    expect(quote).toMatchObject({ version_id: revised.version_id, initial_total_minor: 350 });
+    expect(quote).toMatchObject({ version_id: revised.version_id, initial_total_minor: 1330 });
     await offers.prepareCheckout(actor(), offers.verifyQuote(quote.confirmation_token, actor())!);
     expect((await store.claims.read(actor()))?.version.version_id).toBe(revised.version_id);
     expect(
@@ -326,7 +326,7 @@ runIntegration("best eligible introductory offer and creator attribution", () =>
       ).rows
     ).toEqual([{ referral_version_id: version.version_id }]);
   });
-  it("keeps a usable early-purchase grant until the ordinary wait permits a cheaper campaign", async () => {
+  it("permits the cheaper standard promotion immediately on day 0 of a trial even with an early-purchase grant", async () => {
     const version = await createOfferTestProgramme(store, operator, {
       ...offerIntegrationPolicy,
       allow_early_purchase_grants: true
@@ -347,16 +347,16 @@ runIntegration("best eligible introductory offer and creator attribution", () =>
     });
     const sale = await promotion(3000);
     expect(await offers.quote(actor(), { target_plan: "solo", interval: "month" })).toMatchObject({
-      version_id: version.version_id,
-      initial_total_minor: 400
+      version_id: sale.version_id,
+      initial_total_minor: 1330
     });
     await db.query(
-      "UPDATE organizations SET trial_plan='solo',trial_started_at=now()-interval '8 days',trial_ends_at=now()+interval '22 days' WHERE id=$1",
+      "UPDATE organizations SET trial_plan='solo',trial_started_at=now()-interval '8 days',trial_ends_at=now()+interval '6 days' WHERE id=$1",
       [organization]
     );
     expect(await offers.quote(actor(), { target_plan: "solo", interval: "month" })).toMatchObject({
       version_id: sale.version_id,
-      initial_total_minor: 350
+      initial_total_minor: 1330
     });
     expect(await store.claims.read(actor())).toEqual(saved);
   });
