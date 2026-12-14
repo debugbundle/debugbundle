@@ -1,5 +1,10 @@
 # DebugBundle for Gemini CLI changelog
 
+## [1.11.0] - 2026-12-14
+
+- Adopt Noise Shield project defaults (`suppressThirdPartyErrors`, `suppressExtensionNoise`, `demoteRateLimitToContext`, `ignoreScriptErrors`, `sessionThresholds`) and updated browser/backend noise guidance.
+- Use the published MCP 1.34.0.
+
 ## [1.10.0] - 2026-12-14
 
 - Support switching between Solo, Team, and Business during an active 14-day no-card trial with CLI `billing trial switch` or MCP `switch_trial_plan` without resetting `trial_ends_at`.

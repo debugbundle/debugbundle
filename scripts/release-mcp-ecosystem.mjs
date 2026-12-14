@@ -361,10 +361,9 @@ function assertCleanGitPath(path) {
   }
 }
 
-function buildOpenClawPlugin(target) {
-  runCommand("pnpm", ["--filter", target.packageName, "build"], { cwd: repoRoot });
-  runCommand("pnpm", ["--filter", target.packageName, "plugin:build"], { cwd: repoRoot });
-  runCommand("pnpm", ["--filter", target.packageName, "plugin:validate"], { cwd: repoRoot });
+function buildOpenClawPlugin() {
+  runCommand("make", ["openclaw-plugin-prepare"], { cwd: repoRoot });
+  runCommand("make", ["openclaw-plugin-check"], { cwd: repoRoot });
 }
 
 function mintSmitheryApiToken(policy) {
@@ -644,7 +643,7 @@ async function publishTarget(context, targetKey, target, dryRun) {
     }
 
     assertCleanGitPath(target.packagePath);
-    buildOpenClawPlugin(target);
+    buildOpenClawPlugin();
     assertCleanGitPath(target.packagePath);
 
     const result = runCommand("npx", commandArguments, { cwd: repoRoot });

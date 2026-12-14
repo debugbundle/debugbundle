@@ -145,7 +145,8 @@ describe("mcp ecosystem release pipeline", () => {
     expect(releaseSources).toContain("/skills/");
     expect(script).toContain("parseJsonFromCommandOutput");
     expect(releaseSources).toContain('"package",');
-    expect(script).toContain('"plugin:validate"');
+    expect(script).toContain('"openclaw-plugin-prepare"');
+    expect(script).toContain('"openclaw-plugin-check"');
     expect(script).toContain("`${target.cliPackage}@${target.cliVersion}`");
     expect(releaseSources).toContain("manual_check_required");
     expect(script).toContain("verification_failed:");

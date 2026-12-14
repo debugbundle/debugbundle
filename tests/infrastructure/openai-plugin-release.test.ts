@@ -418,7 +418,11 @@ describe("OpenAI plugin release automation", () => {
     withCommittedSource((sourceRoot) => {
       runJson(["prepare"], sourceRoot);
       expect(runJson(["verify"], sourceRoot)).toMatchObject({ ok: true, failures: [] });
-      writeFileSync(join(sourceRoot, "STATUS.md"), "unreleased local candidate\n");
+      const trackedReadme = join(sourceRoot, "README.md");
+      writeFileSync(
+        trackedReadme,
+        `${readFileSync(trackedReadme, "utf8")}\nunreleased local candidate\n`
+      );
       const completed = spawnSync(
         process.execPath,
         ["scripts/release-openai-plugin.mjs", "verify", "--json"],
