@@ -15,10 +15,13 @@ import {
 
 interface RenderedTurnstileHandlers {
   sitekey: string;
+  appearance?: "always" | "execute" | "interaction-only";
   action?: string;
   callback?: (token: string) => void;
   "expired-callback"?: () => void;
   "error-callback"?: () => void;
+  "before-interactive-callback"?: () => void;
+  "after-interactive-callback"?: () => void;
 }
 
 function stubTurnstile() {
@@ -63,13 +66,25 @@ describe("web app - checkout & signup Turnstile and rate-limit hardening", () =>
     await waitFor(() => expect(stub.renderFn).toHaveBeenCalledTimes(1));
     expect(stub.rendered[0]).toMatchObject({
       sitekey: "1x00000000000000000000AA",
+      appearance: "interaction-only",
       action: "billing_checkout"
     });
+    const widgetContainer = screen.getByTestId("turnstile-widget");
+    expect(widgetContainer).toHaveClass("h-0", "opacity-0");
+    expect(widgetContainer).toHaveAttribute("aria-hidden", "true");
+
+    act(() => {
+      stub.rendered[0]?.["before-interactive-callback"]?.();
+    });
+    expect(widgetContainer).toHaveClass("space-y-2");
+    expect(widgetContainer).not.toHaveClass("h-0");
+    expect(widgetContainer).not.toHaveAttribute("aria-hidden");
 
     act(() => {
       stub.rendered[0]?.callback?.("cf-token-123");
     });
     expect(onToken).toHaveBeenCalledWith("cf-token-123");
+    expect(widgetContainer).toHaveClass("h-0", "opacity-0");
 
     act(() => {
       stub.rendered[0]?.["expired-callback"]?.();

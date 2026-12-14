@@ -13,10 +13,13 @@ interface CloudflareTurnstileApi {
     options: {
       sitekey: string;
       theme?: "light" | "dark" | "auto";
+      appearance?: "always" | "execute" | "interaction-only";
       action?: string;
       callback?: (token: string) => void;
       "expired-callback"?: () => void;
       "error-callback"?: () => void;
+      "before-interactive-callback"?: () => void;
+      "after-interactive-callback"?: () => void;
     }
   ): string;
   reset(widgetId: string): void;
@@ -101,6 +104,7 @@ export function TurnstileWidget({
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [interactive, setInteractive] = useState(false);
 
   useEffect(() => {
     onTokenRef.current = onToken;
@@ -110,6 +114,7 @@ export function TurnstileWidget({
     if (!siteKey) return;
     let disposed = false;
     setLoadFailed(false);
+    setInteractive(false);
 
     void loadTurnstileScript()
       .then((api) => {
@@ -117,22 +122,36 @@ export function TurnstileWidget({
         const widgetId = api.render(containerRef.current, {
           sitekey: siteKey,
           theme: "auto",
+          appearance: "interaction-only",
           ...(action ? { action } : {}),
           callback: (token) => {
             if (!disposed) {
               setLoadFailed(false);
+              setInteractive(false);
               onTokenRef.current(token);
             }
           },
           "expired-callback": () => {
             if (!disposed) {
+              setInteractive(false);
               onTokenRef.current(null);
             }
           },
           "error-callback": () => {
             if (!disposed) {
               setLoadFailed(true);
+              setInteractive(false);
               onTokenRef.current(null);
+            }
+          },
+          "before-interactive-callback": () => {
+            if (!disposed) {
+              setInteractive(true);
+            }
+          },
+          "after-interactive-callback": () => {
+            if (!disposed) {
+              setInteractive(false);
             }
           }
         });
@@ -141,12 +160,14 @@ export function TurnstileWidget({
       .catch(() => {
         if (!disposed) {
           setLoadFailed(true);
+          setInteractive(false);
           onTokenRef.current(null);
         }
       });
 
     return () => {
       disposed = true;
+      setInteractive(false);
       onTokenRef.current(null);
       if (widgetIdRef.current !== null && window.turnstile !== undefined) {
         try {
@@ -164,6 +185,7 @@ export function TurnstileWidget({
       return;
     }
     try {
+      setInteractive(false);
       onTokenRef.current(null);
       window.turnstile.reset(widgetIdRef.current);
     } catch {
@@ -175,8 +197,18 @@ export function TurnstileWidget({
     return null;
   }
 
+  const visible = interactive || loadFailed;
+
   return (
-    <div className="space-y-2" data-testid="turnstile-widget">
+    <div
+      className={
+        visible
+          ? "space-y-2"
+          : "pointer-events-none fixed top-0 left-0 h-0 w-0 overflow-hidden opacity-0"
+      }
+      aria-hidden={visible ? undefined : true}
+      data-testid="turnstile-widget"
+    >
       <div ref={containerRef} />
       {loadFailed ? (
         <p role="alert" className="text-xs text-destructive">
