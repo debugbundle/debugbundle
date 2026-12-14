@@ -11,14 +11,13 @@ use published MCP `1.33.0` with 244 ordinary tools including `switch_trial_plan`
 the hosted OpenAI catalog retains its existing read-only surface.
 [Release ledger](release-1.35.0.md)
 
-The Official MCP Registry resolves `com.debugbundle/mcp` `1.33.0`, and the
-ClawHub portable skill `debugbundle` resolves `1.33.0` with clean ClawScan
-review (`benign`), clean moderation, and 6 of 7 top-10 discovery queries
-(`"incident response"` ranked 17th). `@debugbundle/openclaw-plugin` `1.33.0`
-passed Docker OpenClaw `2026.12.2` validation, native Node 22/24/26 runtime
-checks, clean OpenClaw `2026.6.9` host installation, and ClawHub Plugin
-Inspector (`0 breakages, 0 warnings, 0 findings`), and was submitted to ClawHub
-(attempt `zx7447jnvzg8c89v2zn47vpmxs8m2af9`).
+The Official MCP Registry resolves `com.debugbundle/mcp` `1.33.0`, and both
+the ClawHub portable skill `debugbundle` and `@debugbundle/openclaw-plugin`
+resolve `1.33.0` with clean final ClawScan reviews (`benign`), clean skill
+moderation, and 6 of 7 top-10 discovery queries (`"incident response"` ranked
+17th). `@debugbundle/openclaw-plugin` `1.33.0` also passed Docker OpenClaw
+`2026.12.2` validation, native Node 22/24/26 runtime checks, clean OpenClaw
+`2026.6.9` host installation, ClawHub Plugin Inspector (`0 breakages, 0 warnings, 0 findings`), and TruffleHog (`clean`).
 
 Fresh Codex `0.153.1`, Claude Code `2.1.277` (`1.27.0`), and Gemini CLI
 `0.61.0` clients discovered 244 tools with published `@debugbundle/mcp@1.33.0`.
