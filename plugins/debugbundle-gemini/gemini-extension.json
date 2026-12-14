@@ -1,15 +1,11 @@
 {
   "name": "debugbundle-gemini",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Investigate runtime errors, incidents, health checks, debug bundles, and product analytics with DebugBundle in Gemini CLI.",
   "mcpServers": {
     "debugbundle": {
       "command": "npx",
-      "args": [
-        "-y",
-        "@debugbundle/mcp@1.32.0",
-        "--local-auth"
-      ],
+      "args": ["-y", "@debugbundle/mcp@1.33.0", "--local-auth"],
       "cwd": "${workspacePath}"
     }
   }

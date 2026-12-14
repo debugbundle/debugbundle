@@ -1,5 +1,9 @@
 # @debugbundle/openclaw-plugin
 
+## Unified 14-day trial switching
+
+The optional `debugbundle_switch_trial_plan` billing tool switches an active 14-day no-card trial between `solo`, `team`, and `business` without resetting the trial deadline. It remains disabled by default unless explicitly allowed, and requires explicit owner/billing confirmation before calling.
+
 ## Application security
 
 Check which tools your OpenClaw installation enables for this project. See [Application Security](https://debugbundle.com/docs/application-security/) for detection thresholds, lifecycle, unified alerting, and server SDK integration.

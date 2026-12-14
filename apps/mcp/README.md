@@ -1,5 +1,9 @@
 # @debugbundle/mcp
 
+## Unified 14-day trial switching
+
+Check the connected tool catalog for `switch_trial_plan` (`group: "billing"`) alongside `get_billing_summary` and `start_trial`. `switch_trial_plan` switches an active 14-day no-card trial between `solo`, `team`, and `business` without resetting `trial_ends_at`, and cleans up excluded paid features when stepping down. Billing tools are excluded from Hosted OpenAI MCP and restricted agent-read mode. Obtain explicit owner/billing confirmation before mutating plan or trial state.
+
 ## Application security
 
 Check the connected tool catalog for `get_project_security` and `manage_project_security` (`group: "security"`). Hosted OpenAI MCP and restricted agent-read mode expose neither tool. See [Application Security](https://debugbundle.com/docs/application-security/) for detection thresholds, lifecycle, unified alerting, and server SDK integration.

@@ -86,7 +86,7 @@ runIntegration("confirmed first-purchase offer without a saved claim", () => {
     const sale = await promotion(),
       service = offers();
     const quote = await service.quote(actor(), selection);
-    expect(quote).toMatchObject({ version_id: sale.version_id, initial_total_minor: 350 });
+    expect(quote).toMatchObject({ version_id: sale.version_id, initial_total_minor: 1330 });
     expect(await store.claims.read(actor())).toBeNull();
     expect((await db.query("SELECT id FROM offer_claim_history", [])).rows).toEqual([]);
     const verified = service.verifyQuote(quote.confirmation_token, actor())!;
@@ -135,7 +135,7 @@ runIntegration("confirmed first-purchase offer without a saved claim", () => {
     const sale = await promotion(),
       service = offers();
     const quote = await service.quote(actor(), { ...selection, target_plan: "business" });
-    expect(quote.initial_total_minor).toBe(4130);
+    expect(quote.initial_total_minor).toBe(10430);
     expect(await store.claims.read(actor())).toBeNull();
     await service.prepareCheckout(actor(), service.verifyQuote(quote.confirmation_token, actor())!);
     expect(await store.claims.read(actor())).toMatchObject({
@@ -186,7 +186,18 @@ runIntegration("confirmed first-purchase offer without a saved claim", () => {
     expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);
     expect((await store.getVersion(sale.version_id)).claims_count).toBe(1);
   });
-  it.each(["blocked", "capped", "expired", "wait", "paid", "pending", "admitted"])(
+  it("allows first-purchase offer confirmation on day 0 of a trial without a 7-day wait", async () => {
+    const sale = await promotion(3000, 1),
+      service = offers();
+    await db.query("UPDATE organizations SET trial_started_at=now() WHERE id=$1", [organization]);
+    const quote = await service.quote(actor(), selection),
+      verified = service.verifyQuote(quote.confirmation_token, actor())!;
+    expect(await service.prepareCheckout(actor(), verified)).toMatchObject({
+      claim_id: quote.claim_id,
+      version_id: sale.version_id
+    });
+  });
+  it.each(["blocked", "capped", "expired", "paid", "pending", "admitted"])(
     "rejects %s confirmation without creating a claim",
     async (reason) => {
       const sale = await promotion(3000, 1),
@@ -200,10 +211,6 @@ runIntegration("confirmed first-purchase offer without a saved claim", () => {
       if (reason === "capped")
         await db.query("UPDATE offer_programme_versions SET claims_count=1 WHERE id=$1", [
           sale.version_id
-        ]);
-      if (reason === "wait")
-        await db.query("UPDATE organizations SET trial_started_at=now() WHERE id=$1", [
-          organization
         ]);
       if (reason === "paid")
         await db.query(
