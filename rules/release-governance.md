@@ -135,7 +135,7 @@ an unrelated redaction major. A partially published pair is safe to resume only
 after both candidate archives are checked: any published identity or integrity
 mismatch aborts before either package is published. Registry errors other than an
 exact-version 404 fail closed. For the Zod 4 candidate the proposed pair is
-shared-types 3.0.0 / redaction 2.7.0; see `spec/zod-v4-migration.md`.
+shared-types 3.0.0 / redaction 2.7.0; see `zod-v4-migration.md` (archived in `debugbundle-cloud`).
 
 **release.yml** — Runs on `v*` tags or manual dispatch:
 
@@ -163,7 +163,7 @@ A GitHub install becomes available only after the reviewed package and catalog a
 
 ### Gemini CLI Developer Extension
 
-`plugins/debugbundle-gemini/` is the core-owned Gemini CLI extension source. Its root `gemini-extension.json` and `skills/debugbundle/SKILL.md` must remain valid as a standalone package, use independent extension semver and an exact already-published `@debugbundle/mcp` pin, and preserve the shared agent interface guidance. `make gemini-extension-check` validates source contracts, archive boundaries, and agent setup; `make gemini-extension-package` makes a deterministic, root-layout ZIP. Packaging rejects extra manifest/server capabilities, embedded credential settings, invalid versions, and non-regular source paths. `make gemini-extension-smoke` installs the extracted archive through a pinned native Gemini CLI in a disposable container, drives real tool calls using recorded model responses, and verifies local evidence, project-skill activation, auth boundaries, updates, and removal. No model API or customer API request is part of that smoke. See `spec/gemini-developer-integration.md` for the release sequence and acceptance limits.
+`plugins/debugbundle-gemini/` is the core-owned Gemini CLI extension source. Its root `gemini-extension.json` and `skills/debugbundle/SKILL.md` must remain valid as a standalone package, use independent extension semver and an exact already-published `@debugbundle/mcp` pin, and preserve the shared agent interface guidance. `make gemini-extension-check` validates source contracts, archive boundaries, and agent setup; `make gemini-extension-package` makes a deterministic, root-layout ZIP. Packaging rejects extra manifest/server capabilities, embedded credential settings, invalid versions, and non-regular source paths. `make gemini-extension-smoke` installs the extracted archive through a pinned native Gemini CLI in a disposable container, drives real tool calls using recorded model responses, and verifies local evidence, project-skill activation, auth boundaries, updates, and removal. No model API or customer API request is part of that smoke. See `gemini-developer-integration.md` (archived in `debugbundle-cloud`) for the release sequence and acceptance limits.
 
 Gemini installs from a repository or release archive with the manifest at its absolute root. The core monorepo subdirectory is a local-path install source; it must not be advertised as a GitHub one-command install. Publish the reviewed package through a standalone public `debugbundle-gemini` repository or a validated standalone release source. For the repository path, tag its version and publish a GitHub Release with the validated standalone ZIP; a tag alone does not populate GitHub Releases. Run `make gemini-extension-verify-public` to compare every tracked public file with core and confirm the version tag resolves to public `main`. Verify install/update/removal from that exact public source before claiming availability. For Gemini gallery discovery, the public repository needs the `gemini-cli-extension` GitHub topic, a root manifest or root-layout release archive, a version tag for the gallery's daily crawl, and the gallery's own indexing. A successful Git installation does not establish gallery visibility. Source preparation, public repository publication, site deployment, and gallery indexing are separate gates. Do not alter Codex/Claude packages or the hosted OpenAI endpoint merely to publish Gemini.
 
@@ -245,7 +245,7 @@ Every standalone SDK repository must adopt the same release-hardening pattern be
 1. At each eligible package release, documentation must be shipped inside the published artifact and must cover configuration source precedence, runtime support labels, install examples for every claimed setup mode, service naming guidance, safe startup/status semantics, and first-event verification. This artifact requirement does not trigger documentation-only releases.
 2. Release workflows must validate the staged artifact before publish and rerun an application-driven clean-install smoke from the target registry after publish.
 3. Any package family that is documented as version-aligned must publish as one coherent family and must avoid mixed-version public snippets.
-4. New SDK plans in `spec/sdks/*.md` must describe their release workflow, clean-install smoke path, and publish-time compatibility matrix before implementation starts.
+4. New SDK implementation plans (maintained in `debugbundle-cloud/spec/sdks/` or the target SDK repository) must describe their release workflow, clean-install smoke path, and publish-time compatibility matrix before implementation starts.
 
 ### Rust crates.io releases
 
@@ -263,13 +263,13 @@ require the crates.io Trusted Publisher for owner `debugbundle`, repository
 `debugbundle-rust`, workflow `release.yml`, environment `crates-io`; never fall
 back to the bootstrap token when trusted authentication fails. Confirm that
 registry identity and an actual OIDC exchange before claiming unattended releases
-are operational. [First publication and recovery](../spec/sdks/rust-sdk-release.md)
+are operational. First publication and recovery
 records the alpha's acceptance, successful identity check and bootstrap-secret removal.
 
 ### CocoaPods Trunk Transition — Mobile Release Preflight
 
 Before planning an affected release, review the current
-[CocoaPods transition checklist](../spec/cocoapods-trunk-transition.md).
+CocoaPods transition checklist.
 The provider announces read-only testing on 2–6 November 2026 and permanent
 read-only on 2 December 2026; refresh the schedule before an affected release.
 Existing specs remain available. Swift supports SPM and Git-tag pods; React

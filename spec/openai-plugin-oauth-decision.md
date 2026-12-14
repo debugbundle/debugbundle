@@ -63,7 +63,7 @@ It is OpenID Certified, runs on supported Node versions, can mount beside Fastif
 - Shared packages/API-owned services own dedicated read-only domain readers.
 - `apps/api` must never import `apps/mcp`; the OpenAI catalog is a separate projection.
 - `.local-repos/debugbundle-cloud` owns production secrets, env rendering, Caddy/two-slot rollout, monitoring, and emergency route gates.
-- Consent UI was owner-approved on 2026-08-30 through `spec/openai-plugin-consent-design-proposal.md` and is implemented locally with the existing app design system. The API-origin interaction cookie remains API-scoped; app consent/reviewer routes carry only the opaque interaction UID and submit decisions/credentials back to API-origin interaction endpoints.
+- Consent UI was owner-approved (archived in `debugbundle-cloud`) and is implemented locally with the existing app design system. The API-origin interaction cookie remains API-scoped; app consent/reviewer routes carry only the opaque interaction UID and submit decisions/credentials back to API-origin interaction endpoints.
 - The owner approved the separate aggregate-only analytics scope on 2026-09-02. It changes neither the OAuth library/flow nor storage shape: grant scope arrays remain normalized text values, while per-tool security schemes and runtime checks enforce the new scope. Individual analytics journeys, custom dimensions, analytics opportunities/bundles, and mutations remain outside the grant.
 - The additive migration, provider composition, hosted readers, and routes are source changes only. No production migration, secret, route, or deployment state was mutated.
 

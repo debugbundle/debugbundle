@@ -198,85 +198,35 @@ User reports bug → Agent checks DebugBundle incidents
 ## 12. Open-Source & Self-Hosting
 
 - Open-core + hosted SaaS model
-- Apache 2.0 license (prevents SaaS reselling)
-- Single product monorepo today, with public org repo structure to be finalized before public launch
-- Self-hosting supported via Docker Compose
-- Trademark protection (TRADEMARK.md)
+- Apache-2.0 license for core product, SDKs, CLI, MCP, and shared libraries (see [spec/licensing.md](licensing.md) for documented distribution-service exceptions)
+- Public core repository (`debugbundle/debugbundle`) with companion standalone SDK repositories (`sdks.json`)
+- Self-hosting supported via Docker Compose (`deploy/selfhost/`)
 - Cloud version = managed self-host (same core services)
-- Operational infrastructure remains private
+- Hosted operational infrastructure and marketing site source remain private
 
 ---
 
-## 13. Pricing Model
+## 13. Tiers and Capabilities
 
-This section is the source of truth for V1 launch prices and tier definitions.
+Authoritative tier capability limits live in `packages/shared-types/src/tier-capabilities.ts`, and hosted USD catalog amounts live in `packages/shared-types/src/billing-catalog.ts` (published at `https://debugbundle.com/pricing`).
 
-All paid prices are denominated in USD and exclude VAT or other applicable taxes. Taxes are calculated and applied at checkout.
-
-### Free Plan
-
-- Unlimited projects, 1 member (owner only)
-- 7-day bundle and raw event retention
-- Failure bundles, CLI, API, MCP, basic webhooks, verification
-- Local improvement/performance analysis via agent (user’s own LLM)
-- Full SDK capture (all vanilla hooks + framework integrations)
-- Always-on probes (ring buffer + error flush)
-- Hosted health checks: 1 saved check per project, up to 3 monitored projects and 3 active checks, 5-minute minimum interval
-- No remote probe activation
-
-### Solo Plan ($5/month or $48/year)
-
-- For independent developers and agent-driven projects.
-- Unlimited projects, 1 member (solo only)
-- 3 included capacity units
-- Extra capacity units: +$1/unit/month or $10/unit/year
-- 30-day bundle retention, 14-day raw event retention
-- Remote probe activation included
-- Hosted health checks: 3 saved checks per project, up to 10 monitored projects and 30 active checks, 1-minute minimum interval
-- Configurable operational alerts
-- Local/manual improvement bundles plus hosted automated improvement bundles
-- Included and purchased capacity units expand the shared allowance bucket
-
-### Team Plan ($19/month or $192/year)
-
-- Unlimited projects; up to 1,000 unique account members, without per-seat charges
-- 15 included capacity units
-- Extra capacity units: +$3/unit/month or $30/unit/year
-- 90-day bundle retention, 30-day raw event retention
-- Shared dashboards, project collaborator invites, Slack integration, priority support
-- Hosted automated improvement bundles with higher allowance and retention
-- Hosted health checks: 5 saved checks per project, up to 10 monitored projects and 30 active checks, 1-minute minimum interval; 2 consecutive failures recommended by default
-- Higher operational limits and higher allowance per included or purchased capacity unit
-
-### Business Plan ($59/month or $588/year)
-
-- 30 included capacity units; extra capacity $3/unit/month or $30/unit/year
-- Team debug/automation per-unit allowances, 90-day bundles and 30-day raw retention
-- 1,000 unique people/account; fixed organisation administration and selected/all-project access
-- Smart Reports: 40 generations/month, HTML/PDF/email; priority support
-- Hosted health checks: 10/project, 10 monitored projects, 50 active, 60-second minimum
-- Business-only referral discounts/commissions under FR-BUS-04
-- Team/Business analytics per unit/month: 25,000 events, 5,000 sessions, 1,000 journey samples
-- Full approved behaviour and acceptance: [Business contract](business-tier.md)
-
-### Enterprise
-
-- Contact us pricing card only; negotiate scope when a real request arrives
+- **Self-Hosted:** runs the same open-source core services without hosted billing gates.
+- **Free:** single-member entry tier with bounded retention, full SDK capture, failure bundles, CLI/API/MCP access, and hosted health-check preview.
+- **Solo:** single-member paid tier with higher retention, pooled capacity units, remote probes, operational alerts, and hosted improvement bundles.
+- **Team:** multi-member collaboration tier with shared dashboards, invitations, integrations, higher retention, and expanded capacity units.
+- **Business:** organization administration, scoped access, Smart Reports, and expanded operational limits.
 
 ### Pricing Philosophy
 
-- Paid prices are advertised exclusive of VAT and other applicable taxes
-- Allowance-capacity units as the primary pricing lever (each included or purchased capacity unit carries usage allowance)
-- No volume pricing (bundles are rare high-value artifacts)
-- No per-event billing
-- Solo tiers stay cheap and approachable
-- Collaboration value lives in Team; hosted improvement automation starts at Solo
+- Paid prices are advertised exclusive of applicable taxes (calculated and applied at checkout)
+- Allowance-capacity units as the primary scaling lever rather than per-event billing
+- Collaboration value lives in Team; organization governance and Smart Reports live in Business
 
 ---
 
-## 14. Cost Constraints
+## 14. Operational Efficiency
 
-Initial hosted-launch cloud service costs must stay within an explicitly approved lean baseline. For the current allowlisted launch, the approved target baseline is roughly **$30/month** with an approval ceiling around **$35/month**; do not exceed that ceiling without explicit user approval. Services must remain reliable, performant, and agent-accessible (no aggressive bot-detection gates).
+Core services are designed to run lean with compact event envelopes, bounded retention, and predictable Postgres/Redis/S3 resource footprints so both self-hosted installations and managed deployments remain reliable and cost-efficient.
 
 ---
 

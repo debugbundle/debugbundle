@@ -7,7 +7,7 @@
 **Scope:** DebugBundle core, CLI, ordinary MCP, existing readers, setup guidance and release documentation.  
 **Tracker:** [TODO.md](../TODO.md) → Project/service model and agent-driven consolidation.
 
-This tracked implementation contract supersedes the original local proposal. The owner approved one implementation phase with the recommended defaults, a simple agent workflow, and preservation of existing functionality. The authorised production release is complete; see [its exact receipt](project-service-release-20261104.md). Live consolidation, repository adoption and their deployed-runtime evidence retain separate authorisation gates.
+This tracked implementation contract supersedes the original local proposal. The owner approved one implementation phase with the recommended defaults, a simple agent workflow, and preservation of existing functionality. The authorised production release is complete; see its exact receipt. Live consolidation, repository adoption and their deployed-runtime evidence retain separate authorisation gates.
 
 ## 1. Recommended outcome
 
@@ -317,7 +317,7 @@ authorisation covering the named repositories/actions is sufficient; do not add
 repeated confirmation prompts merely because this is a migration.
 
 DebugBundle product changes do **not** authorise edits, SDK upgrades, pushes,
-deployments or canaries in SayCheese, Healthbrain, Sava or any other consumer.
+deployments or canaries in external consumer applications.
 Obtain separate scope naming that product and action before adoption there.
 Document this in generated agent guidance as well as the execution receipt.
 
@@ -329,7 +329,7 @@ slice adds meaningful tests before changed behaviour and keeps its docs current.
 Do not put planning slice numbers into source/test identifiers.
 
 Slices 0–7 are locally qualified; evidence, exact artifact identities and remaining
-release/live gates are recorded in [the qualification report](project-service-qualification.md).
+release/live gates are recorded in the qualification report.
 Slice 8 remains open. No publication, deployment, activation or live adoption is
 claimed by the local checkmarks below.
 

@@ -177,7 +177,7 @@ status-by-ID/key, read-only verification, resume and pre-cutover cancellation at
 `/v1/project-merges`. API, typed project-management client, `project merge`
 commands and the six ordinary MCP merge tools share one domain engine. Exact
 payloads, responses, error/retry semantics, annotations and adoption commands are
-defined in [the operations contract](../spec/project-service-operations.md) and
+defined in the operations contract and
 the generated OpenAPI `ProjectMerge*` components. Server apply defaults to off;
 the hosted read-only OpenAI catalogue is unchanged. The filesystem adoption
 helper is local CLI functionality; API/MCP agents receive the same secret-free
@@ -1490,7 +1490,7 @@ Billing summary, no-card trial start, and allowance-capacity management routes a
 
 For paid internally managed accounts (`stripe_customer_id = null`), the same capacity routes remain available. In that mode, increases and reductions both apply immediately to the stored purchased-capacity quantity and `pending_reduction` remains `null`.
 
-Checkout safety candidate (local, not released): successful `200 {url}` is unchanged. Free/trial purchases reuse an organization-reserved open Checkout; paid Solo-to-Team changes update the same subscription, preserve purchased extra capacity and return the same hosted proration invoice for payment/authentication or the existing billing-success route after application. `409 checkout_in_progress` retains conflicting/completed/uncertain work; `409 checkout_not_allowed` rejects unsafe subscription/account states. Provider/persistence failures return `503 billing_service_error`. Dedicated admission limits return `429 rate_limited` with `Retry-After`. Capacity routes retain their API/CLI/MCP surface and add `409 billing_change_in_progress` while a shared durable subscription operation is pending. Fixed request/step keys survive retries; ambiguous subscription operations stop replay before provider key expiry, without age-based replacement. Resubscription requires provider-confirmed expiry or the exact completed session's terminal subscription; delayed cancellation cannot erase a newer reservation. Browser-session/owner/CSRF boundaries remain enforced. See `spec/billing.md` sections 4.2a/4.2b.
+Checkout safety candidate (local, not released): successful `200 {url}` is unchanged. Free/trial purchases reuse an organization-reserved open Checkout; paid Solo-to-Team changes update the same subscription, preserve purchased extra capacity and return the same hosted proration invoice for payment/authentication or the existing billing-success route after application. `409 checkout_in_progress` retains conflicting/completed/uncertain work; `409 checkout_not_allowed` rejects unsafe subscription/account states. Provider/persistence failures return `503 billing_service_error`. Dedicated admission limits return `429 rate_limited` with `Retry-After`. Capacity routes retain their API/CLI/MCP surface and add `409 billing_change_in_progress` while a shared durable subscription operation is pending. Fixed request/step keys survive retries; ambiguous subscription operations stop replay before provider key expiry, without age-based replacement. Resubscription requires provider-confirmed expiry or the exact completed session's terminal subscription; delayed cancellation cannot erase a newer reservation. Browser-session/owner/CSRF boundaries remain enforced. See `billing.md` (archived in `debugbundle-cloud`) sections 4.2a/4.2b.
 
 **Billing summary response shape:**
 
@@ -3630,7 +3630,7 @@ Doctor exits 1 when its structured report has `status: "error"`; healthy and war
 
 ## 3. MCP Tool Interface
 
-Codex developer distribution: `.agents/plugins/marketplace.json` exposes `debugbundle-codex@debugbundle` from `plugins/debugbundle-codex`. It starts the pinned stdio package with `--local-auth` and a self-contained skill. This opt-in profile removes `bearerToken` from tool inputs, rejects unknown fields, preserves other input constraints, and injects environment member auth or saved CLI auth. Tools requiring member auth fail with `mcp_tool_error:auth_state_missing` before the API request when neither is available. Default stdio authentication precedence and tool contracts below remain unchanged. Direct Codex MCP configuration is an alternative. Local tools use the server process working directory, not a per-call `cwd` argument. The developer plugin has independent semver and does not modify the hosted OpenAI projection or its publication status. See `spec/codex-developer-integration.md`.
+Codex developer distribution: `.agents/plugins/marketplace.json` exposes `debugbundle-codex@debugbundle` from `plugins/debugbundle-codex`. It starts the pinned stdio package with `--local-auth` and a self-contained skill. This opt-in profile removes `bearerToken` from tool inputs, rejects unknown fields, preserves other input constraints, and injects environment member auth or saved CLI auth. Tools requiring member auth fail with `mcp_tool_error:auth_state_missing` before the API request when neither is available. Default stdio authentication precedence and tool contracts below remain unchanged. Direct Codex MCP configuration is an alternative. Local tools use the server process working directory, not a per-call `cwd` argument. The developer plugin has independent semver and does not modify the hosted OpenAI projection or its publication status. See `codex-developer-integration.md` (archived in `debugbundle-cloud`).
 
 Claude Code distribution: `.claude-plugin/marketplace.json` registers `debugbundle@debugbundle` from `apps/mcp/claude-code/debugbundle`. Plugin 1.10.0 opts into the same local-auth profile through its pinned MCP 1.10.0 command. Its optional `member_token` and `api_url` settings still map to server environment values; blank settings fall back to CLI auth. Updating this plugin does not alter the default stdio schema or other agent packages. Installation, update and removal are covered by `/docs/mcp/claude-code/`.
 
@@ -3877,7 +3877,7 @@ This is an additive public projection and does not replace or modify the stdio M
 
 All agent distributions follow the [agent interface routing contract](agent-interface-routing.md): CLI is primary where available, explicit user choices and MCP-only use remain supported, and connector restrictions apply to their own surface. The Gemini CLI developer extension packages the existing stdio MCP server and workflow skill without changing tool schemas; this requirement also governs future Muse and other plugins.
 
-The `1.0.1` skill candidate adds [local CLI handoff guidance](../spec/openai-plugin-cli-handoff.md) for explicitly authorized changes when the host has a separately installed, authenticated CLI. It does not expand this MCP catalog or OAuth scopes; the frozen wire contract remains `1.0.0`. CLI project/record scope, existing user authorization, separate saved credentials, and post-write verification govern that host workflow.
+The `1.0.1` skill candidate adds local CLI handoff guidance for explicitly authorized changes when the host has a separately installed, authenticated CLI. It does not expand this MCP catalog or OAuth scopes; the frozen wire contract remains `1.0.0`. CLI project/record scope, existing user authorization, separate saved credentials, and post-write verification govern that host workflow.
 
 The `1.0.2` package candidate retains that skill and explicitly selects CIMD OAuth registration in the generated portal `.mcp.json`: each remote server has `extensions["com.openai"].auth` equal to `{ "type": "oauth", "client": { "mode": "cimd" } }`. The declaration contains no provided client ID/secret, bearer header, or endpoint override. The existing production CIMD identity, `private_key_jwt` policy, scopes, and `1.0.0` wire contract remain unchanged. Uploading a ZIP does not prove that an existing portal connection has replaced its saved registration.
 
@@ -4253,7 +4253,7 @@ Artifacts are generated by `apps/public-site/scripts/generate-public-artifacts.t
 
 The local candidate uses the existing dashboard tokens and primitives. Full audited
 operation/option/role mappings and executable evidence are in
-`spec/interface-parity-remediation.md` and `spec/interface-parity-matrix.md`.
+`interface-parity-remediation.md` (archived in `debugbundle-cloud`) and `spec/interface-parity-matrix.md`.
 
 - Alerts and lifecycle webhooks share their create/edit fields and preserve disabled
   state, all supported events, exact cooldown seconds and optional config. Alerts
@@ -4358,7 +4358,7 @@ file reads are bounded to the opened file's size without lowering existing state
 
 ## Business extension contract
 
-The approved [Business contract](../spec/business-tier.md) governs additive tier/interval, organisation access, member-token scope, referral and report data/interfaces. Implementations use shared domain services and ordered forward migrations before runtime activation. Legacy monthly request/response defaults, project tokens, artifact schemas and restricted MCP/OAuth profiles remain supported. New interval-aware responses never place annual totals in monthly-specific fields. Business-only referral operations distinguish partner, customer owner and DebugBundle operator authority.
+The approved Business contract governs additive tier/interval, organisation access, member-token scope, referral and report data/interfaces. Implementations use shared domain services and ordered forward migrations before runtime activation. Legacy monthly request/response defaults, project tokens, artifact schemas and restricted MCP/OAuth profiles remain supported. New interval-aware responses never place annual totals in monthly-specific fields. Business-only referral operations distinguish partner, customer owner and DebugBundle operator authority.
 
 ### Business referral attribution
 
@@ -4522,7 +4522,7 @@ approved-key evaluation when read again.
 
 ## Weekly improvement reviews
 
-The approved [Smart Products contract](../spec/smart-products.md) adds a namespace
+The approved Smart Products contract adds a namespace
 alongside existing deterministic opportunities. Every route uses member/session
 authentication, actual credential identity, current complete saved origin access,
 closed bounded payloads and `Cache-Control: no-store`. Reads never enqueue work.

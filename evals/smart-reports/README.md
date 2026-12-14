@@ -29,7 +29,7 @@ Any hard-gate failure disqualifies that configuration. An adequate candidate sco
 
 ## Cost and execution
 
-The Owner approved **one USD total** across the entire Luna/Terra evaluation and temporarily authorised the Afipal project key for this comparison. No Afipal data or settings are in scope. Read the key privately from the provided secret reference; never copy it into DebugBundle files, fixtures, logs, output or arguments. An ephemeral protected key file mounted read-only may be used by Docker and removed immediately afterwards.
+Any paid evaluation run requires explicit budget authorization and a dedicated secret reference read at runtime; never copy provider credentials into DebugBundle files, fixtures, logs, output, or arguments. An ephemeral protected key file mounted read-only may be used by Docker and removed immediately afterwards.
 
 Use exact `gpt-6-luna` and `gpt-6.1-terra` Standard Responses profiles, no tools, no conversation/storage, explicit-only thirty-minute caching and bounded deadlines/body/output. Initial comparison uses reasoning `none` for both. The Luna candidate permits forty thousand input tokens, eight thousand total output tokens and at most two paid attempts per logical run. Terra permits ten thousand input tokens, eighteen hundred total output tokens and one paid attempt. These are candidate configurations, not established quality results. Reserve the worst allowed cache-write and regional premium even when unused.
 
@@ -37,4 +37,4 @@ Count the complete request input, including instructions/schema, before sending.
 
 No paid call has run merely by preparing these fixtures and rubric.
 
-The production-shaped continuation adds a ninth case with ten views, fourteen metrics/view, a hundred canonical sources and maximum-length names/titles. Current Terra integration profile is twelve thousand input/fifteen hundred total output tokens and one paid attempt; its worst-case forty-run reserve is USD 0.99. Earlier profiles/failures remain immutable evidence. See [results](results-20261107.md) and [the production factual review](production-review-20261107.json).
+The production-shaped continuation adds a ninth case with ten views, fourteen metrics/view, a hundred canonical sources and maximum-length names/titles. Current Terra integration profile is twelve thousand input/fifteen hundred total output tokens and one paid attempt; its worst-case forty-run reserve is USD 0.99. Dated paid evaluation receipts are maintained privately in `debugbundle-cloud`.

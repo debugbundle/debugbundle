@@ -29,7 +29,7 @@ This threat model freezes design controls and maps them to the local implementat
 6. OpenAI projection to dedicated domain readers and existing Postgres/S3 data.
 7. Domain records/artifacts to redaction, field allowlist, schema validation, and result serialization.
 8. Synthetic reviewer entry to an isolated reviewer tenant and grant.
-9. Core repo product/package code to private hosted deployment/monitoring ownership in `.local-repos/debugbundle-cloud`.
+9. Core repo product/package code to the private hosted deployment/monitoring repository (`debugbundle-cloud`).
 10. Local package/evidence to OpenAI portal review, publication, and directory discovery.
 
 ## Assumed Attackers

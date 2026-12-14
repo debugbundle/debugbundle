@@ -368,7 +368,7 @@ Missing AI configuration produces factual evidence without provider requests;
 maintenance/archive/privacy checks continue with generation disabled. The review
 pool is independent of reports (bounded self-host profile: 50 attempts / USD 1.50
 per anchored month, maximum USD 0.025 per attempt). Owner scope and consent still
-apply. See [Smart Products](../../spec/smart-products.md) for lifecycle and limits.
+apply. See [Smart Report facts](../../contracts/smart-report-facts.md) and [weekly review planning](../../contracts/improvement-review-planning.md) for lifecycle and limits.
 
 Weekly review planning adds only a bounded `review_context` snapshot through
 `202611110001_add_improvement_review_planning`. Migrate before API/worker startup.

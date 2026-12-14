@@ -211,7 +211,7 @@ Recommended v1 or shortly after:
 - Trigger: allowance usage reaches 80% for a meter
 - Recipient: organization owner
 - Required in v1: yes
-- Notes: applies to every allowance meter defined in `/spec/local/tiers.md`
+- Notes: applies to every allowance meter defined in `packages/shared-types/src/tier-capabilities.ts`
 - Current implementation status: exists
 
 ### 4.18 Allowance Limit Reached 100%
@@ -303,7 +303,7 @@ At minimum, test coverage must verify that the system triggers the correct email
 
 ## 9. Cross-References
 
-- Billing lifecycle source-of-truth: `/spec/billing.md`
+- Billing catalog and capabilities: `packages/shared-types/src/billing-catalog.ts` and `packages/shared-types/src/tier-capabilities.ts` (hosted Stripe operational spec lives privately in `debugbundle-cloud`)
 - Tier allowance notification requirements: `/spec/product.md` section 13
 - Existing auth flows: `/spec/auth-architecture.md`
 

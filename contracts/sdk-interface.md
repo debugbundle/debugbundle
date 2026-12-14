@@ -42,7 +42,7 @@ Every SDK must expose an init function that accepts a configuration object and r
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `redactFields` | string[] | `[]` in protected SDK versions | Additional fields to redact beyond the mandatory credential baseline (segment-aware broad matching per SEC-22). Existing published versions may use a smaller/replacement default; changing an expressly documented override uses a major-version migration. |
-| `redactExactFields` | string[] | `[]` | Optional exact-key redaction (ASCII case-insensitive whole-key/query-param matching with punctuation significant, so `tag` masks `tag`/`TAG` without masking `tag_name`/`tagName`/`tag-name`). Strictly additive to mandatory SEC-21/22 rules; shares the bounded 128-key / 64-char limit with `redactFields` (no user regex per SEC-16/20). See [the November 2026 release record](../spec/browser-resource-release-20261125.md) for the implementation and publication evidence across all maintained capture surfaces. |
+| `redactExactFields` | string[] | `[]` | Optional exact-key redaction (ASCII case-insensitive whole-key/query-param matching with punctuation significant, so `tag` masks `tag`/`TAG` without masking `tag_name`/`tagName`/`tag-name`). Strictly additive to mandatory SEC-21/22 rules; shares the bounded 128-key / 64-char limit with `redactFields` (no user regex per SEC-16/20). See the November 2026 release record for the implementation and publication evidence across all maintained capture surfaces. |
 | `sampleRate` | number (0.0–1.0) | `1.0` | Sampling rate for events. |
 | `batchSize` | number | `25` | Max events per batch. Language SDKs override: Node.js uses `50` (FR-SDK-06). |
 | `flushInterval` | number (ms) | `5000` | Max time before batch is sent. Language SDKs override: Node.js uses `2000` (FR-SDK-06). |
@@ -78,7 +78,7 @@ Rules:
 - If the hook throws, panics, or returns an invalid event, the SDK must keep the SDK-owned original event, emit only a bounded internal diagnostic where supported, and must not throw into host code.
 - The SDK-owned original is already sanitized. Every valid returned event must pass mandatory sanitization and complete canonical schema validation again before policy evaluation, buffering, persistence, or transmission. Failure of mandatory sanitization withholds the unsafe field or event without throwing into host code.
 - If a valid replacement cannot fit transport or ownership budgets after reducing optional SDK evidence, withhold it rather than restoring pre-hook content. A budget limit must not undo application redaction or suppression.
-- The combined 32 KiB exception-evidence limit counts UTF-8 JSON field names, wrappers, escaping and any valid typed reference. Aggregate overflow alone is not an invalid hook return: reduce optional exception evidence before fallback validation, preserve the replacement primary and ordinary custom context, omit its related typed reference, and record `context.evidence_limits`. Reduction must first preserve complete shape, scalar, event-kind and graph-topology validation; malformed optional evidence is not made valid by exceeding the aggregate limit. Keep strict receiving validation and existing malformed-return fallback. See [the cross-SDK qualification](../spec/sdks/before-send-budget-audit.md).
+- The combined 32 KiB exception-evidence limit counts UTF-8 JSON field names, wrappers, escaping and any valid typed reference. Aggregate overflow alone is not an invalid hook return: reduce optional exception evidence before fallback validation, preserve the replacement primary and ordinary custom context, omit its related typed reference, and record `context.evidence_limits`. Reduction must first preserve complete shape, scalar, event-kind and graph-topology validation; malformed optional evidence is not made valid by exceeding the aggregate limit. Keep strict receiving validation and existing malformed-return fallback. See the cross-SDK qualification.
 - Mutating the hook input without returning a valid replacement must not mutate the SDK-owned original.
 - Hardened hook execution must not run application callbacks inline on request/response or logger capture calls. Node, browser and React Native hooks are deferred until capture returns on their JavaScript event loop: arbitrary closures cannot be isolated without breaking application state access, so application callbacks must return promptly and can delay that event loop if they block. This explicit JavaScript callback responsibility does not relax SDK queue, network, or overload bounds. Published legacy synchronous behavior remains version-specific until migrated.
 - Fatal signal handlers, hard-crash handlers, and shutdown paths may skip application hook execution when invoking user code is unsafe. Each affected SDK must document the restriction; replayed crash events use the normal hook pipeline when safe.
@@ -111,7 +111,7 @@ Diagnostic preparation, arbitrary error formatting, callback throws/rejections a
 - Swift retains its existing single internal status snapshot. ACK reasons retained there are at most 64 ASCII protocol-code bytes; unsafe/free-text reasons become `unknown_rejection`. Delivery decisions still use the original reason.
 - WordPress retains its existing admin diagnostic keys and seven-day transient TTL. Values pass mandatory sanitisation before the 500-byte UTF-8 retention limit; inputs over 4 KiB are replaced by a safe marker. Existing stored diagnostics receive the same sanitisation at read time without rewriting data; failed reads return an empty status. Failed or reentrant diagnostic writes are best effort and cannot escape the SDK error handler.
 
-Browser suppression does not follow asynchronous work explicitly started by a custom application console; there is no portable browser async-context guard. These are SDK output/recapture guarantees, not control of arbitrary I/O or unrelated threads that application callbacks explicitly create. No public event schema or successful capture/ACK meaning changes. The [cross-SDK diagnostics record](../spec/sdks/internal-diagnostics-audit.md) owns applicability, failure injection and installed-artifact evidence.
+Browser suppression does not follow asynchronous work explicitly started by a custom application console; there is no portable browser async-context guard. These are SDK output/recapture guarantees, not control of arbitrary I/O or unrelated threads that application callbacks explicitly create. No public event schema or successful capture/ACK meaning changes. The cross-SDK diagnostics record owns applicability, failure injection and installed-artifact evidence.
 
 ## 1.1 Required Volume-Control Behavior
 
@@ -378,8 +378,8 @@ child reports honest truncation without erasing already retained evidence. Rust
 HTTP explicitly selects Rustls and disables automatic response decompression,
 including under consumer Cargo feature unification.
 
-See [the Rust execution record](../spec/sdks/rust-sdk-progress.md). See also
-[the deep-audit record](../spec/sdks/rust-sdk-audit.md).
+See the Rust execution record. See also
+the deep-audit record.
 
 Browser passive collection uses one resource observer and a CSP listener with
 bounded sanitized DTOs, expiry and at most one coalesced late context per failure.
@@ -895,7 +895,7 @@ Protected SDK versions must implement bounded field and recognized credential-va
 
 - The SEC-21/22 key baseline and documented credential-value rules apply to all supported captured application data, including context and free-text fields.
 - Users can extend this baseline with language-idiomatic `redactFields` (broad segment-aware matching) and optional `redactExactFields` (ASCII case-insensitive exact whole-key/query-param matching, punctuation significant) configuration plus app-owned hooks, but cannot override or disable mandatory credential rules (even if a mandatory key is passed in `redactExactFields`). Combined custom keys are bounded to 128 entries of at most 64 characters without user-supplied regexes (SEC-16/SEC-20). A documented legacy override remains available only in legacy package versions through their deprecation/migration window; a protected SDK release that changes this public behavior follows the major-version policy.
-- Per `SEC-23a`, SDK event-boundary protectors preserve validated closed SDK-owned protocol structures against broad custom `redactFields` collisions (such as `browser_event.target.tag_name` within the 10-tag HTML resource allowlist, closed protocol enums, closed schema container keys like `payload.rejection_reason`, and validated UUID v4 `context.evidence_reference`), while still scrubbing every nested free-text/URL string and never invoking hostile property getters. Free-text user/app strings, URLs, headers, request/response bodies, breadcrumbs, and custom context values are never exempted. Shared `privacy-conformance.json` `exact_key_cases` cover Core `@debugbundle/redaction` and all 13 maintained capture surfaces, including WordPress and both React Native native bridges. [Release evidence](../spec/browser-resource-release-20261125.md)
+- Per `SEC-23a`, SDK event-boundary protectors preserve validated closed SDK-owned protocol structures against broad custom `redactFields` collisions (such as `browser_event.target.tag_name` within the 10-tag HTML resource allowlist, closed protocol enums, closed schema container keys like `payload.rejection_reason`, and validated UUID v4 `context.evidence_reference`), while still scrubbing every nested free-text/URL string and never invoking hostile property getters. Free-text user/app strings, URLs, headers, request/response bodies, breadcrumbs, and custom context values are never exempted. Shared `privacy-conformance.json` `exact_key_cases` cover Core `@debugbundle/redaction` and all 13 maintained capture surfaces, including WordPress and both React Native native bridges. Release evidence
 - Redacted values replaced with `[REDACTED]`.
 - Accepted `beforeSend` replacements pass the mandatory scrub again before any retention or network call; hook exceptions/invalid returns keep an already-safe original.
 - Unscannable/over-budget sensitive containers are withheld rather than sending an uninspected original. Native fatal paths may store only a pre-sanitized snapshot or fixed safe fields and recheck during recovery.
@@ -1331,7 +1331,7 @@ Server-side SDKs that support backend frameworks must provide relay handler adap
 
 **Requirement references:** `FR-REL-01` through `FR-REL-14` in `/spec/requirements.md`
 **Acceptance criteria:** `AC-REL-01` through `AC-REL-11` in `/spec/acceptance.md`
-**Phase:** 13a (Browser SDK Relay & Durable Delivery) in `/spec/implementation-roadmap.md`
+**Phase:** 13a (Browser SDK Relay & Durable Delivery) in `implementation-roadmap.md` (archived in `debugbundle-cloud`)
 
 ### 13.1 Compatibility Terms
 
@@ -1528,7 +1528,7 @@ Future server SDKs must implement the same full relay handler contract before th
 Rust is an unpublished candidate implementing this full relay contract through
 `axum::browser_relay` and `actix_web::browser_relay`. Both adapters and CLI Cargo
 discovery/guidance are required for first release; qualification is recorded in
-[the Rust audit](../spec/sdks/rust-sdk-audit.md). This does not add Rust to the
+the Rust audit. This does not add Rust to the
 published distribution list.
 
 All server SDKs must implement sections 1–8, section 11, section 12, and section 13 of this contract before release.

@@ -1,6 +1,6 @@
 # Organisation management
 
-Implements FR-BUS-02 / AC-BUS-02–03 in [the Business contract](../spec/business-tier.md).
+Implements FR-BUS-02 / AC-BUS-02–03 in the Business contract.
 These are additive member-authenticated API routes. Business organisation Admin
 rights require a browser session or a new credential with explicit organisation
 scope and `organization:admin`. Legacy tokens retain direct/owner authority and
@@ -79,7 +79,7 @@ Ordinary CLI `debugbundle organization` supports `list`, `people`, `invites`, `i
 
 All organisation mutations produce metadata-only security audit events, including failures; audit failure remains fail-open. The worker prunes terminal invitation and ownership-acceptance credentials 90 days after acceptance, cancellation or expiry, in bounded batches. Active or recently terminal requests and live memberships remain intact. Both API and worker readiness require the forward schema before runtime starts.
 
-Local qualification covers queued authority, credential redaction, downgrade pausing/contact synchronisation and regressions; see [the qualification record](../spec/business-tier-qualification-20261108.md).
+Local qualification covers queued authority, credential redaction, downgrade pausing/contact synchronisation and regressions; see the qualification record.
 
 Ownership acceptance also commits a `sync-billing-contact` durable worker intent.
 It contains organisation/transfer IDs only. The post-commit worker resolves the

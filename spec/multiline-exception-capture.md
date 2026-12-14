@@ -2,7 +2,7 @@
 
 Status: local investigation/implementation record, 6 November 2026. The owner
 subsequently authorised the DebugBundle release train and its own dogfooding; see
-[multiline-exception-release-20261106.md](multiline-exception-release-20261106.md).
+multiline-exception-release-20261106.md.
 Consumer-product changes and incident lifecycle mutations remain outside scope.
 
 ## Contract and acceptance
@@ -173,7 +173,7 @@ caused RN timeouts and a PHP local-HTTP deadline failure; unchanged tests pass o
 No test expectation was weakened to hide those timing failures.
 
 The final local audit and expanded runtime/artifact results are recorded in
-[multiline-exception-release-audit-20261106.md](multiline-exception-release-audit-20261106.md).
+multiline-exception-release-audit-20261106.md.
 No consumer application, production ingestion/database, notification provider or
 physical device was changed or exercised. JBoss's real redirected stream is exercised
 in the synthetic JVM regression. Local Swift simulator and clean source-artifact

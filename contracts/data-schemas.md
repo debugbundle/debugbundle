@@ -2144,7 +2144,7 @@ First-purchase wait (local candidate): no new billing-summary fields or database
 
 ## Business extension contract
 
-The approved [Business contract](../spec/business-tier.md) governs additive tier/interval, organisation access, member-token scope, referral and report data/interfaces. Implementations use shared domain services and ordered forward migrations before runtime activation. Legacy monthly request/response defaults, project tokens, artifact schemas and restricted MCP/OAuth profiles remain supported. New interval-aware responses never place annual totals in monthly-specific fields. Business-only referral operations distinguish partner, customer owner and DebugBundle operator authority.
+The approved Business contract governs additive tier/interval, organisation access, member-token scope, referral and report data/interfaces. Implementations use shared domain services and ordered forward migrations before runtime activation. Legacy monthly request/response defaults, project tokens, artifact schemas and restricted MCP/OAuth profiles remain supported. New interval-aware responses never place annual totals in monthly-specific fields. Business-only referral operations distinguish partner, customer owner and DebugBundle operator authority.
 
 ### Referral partner and customer attribution
 
@@ -2243,7 +2243,7 @@ first-eligible-invoice benefit and pending provider integration.
 
 ## Smart Products candidate schemas
 
-[Smart Products](../spec/smart-products.md) extends the report document with an
+Smart Products extends the report document with an
 opt-in `report_document.v2` discriminated branch. It requires null narrative and
 `{status:"not_requested", reason:null, model:null, request_sha256:null}`. Existing
 v1 AI available/unavailable documents remain valid and are the default wire shape.

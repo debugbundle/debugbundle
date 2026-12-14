@@ -7,7 +7,7 @@ These rules are ongoing enforcement requirements derived from the Phase 20 harde
 They apply to **every future change** — not just the initial hardening pass.
 
 > Cross-referenced with: `rules/domain-invariants.md` (structural invariants),
-> `spec/requirements.md` (NFR-SEC), `spec/auth-architecture.md`, `spec/hardening-checklist.md` (Phase 20 evidence).
+> `spec/requirements.md` (NFR-SEC), `spec/auth-architecture.md`, `hardening-checklist.md` (archived in `debugbundle-cloud`) (Phase 20 evidence).
 
 ---
 

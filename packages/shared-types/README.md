@@ -28,8 +28,7 @@ their Zod 4 equivalents. The major version reflects this TypeScript/schema API
 change. Event envelopes and Bundle v1 remain compatible, including legacy UUID
 shape acceptance, optional fields, partial channel maps and nullable metadata.
 Integer schemas now enforce JavaScript's safe integer range; avoid imprecise
-numeric values. See the core repository's `spec/zod-v4-migration.md` for the
-coordinated dependency and generated-schema migration.
+numeric values.
 
 The Node and Browser SDKs consume this dependency internally; their 3.2 capture
 APIs and event formats remain compatible. The new bounded evidence and recovery

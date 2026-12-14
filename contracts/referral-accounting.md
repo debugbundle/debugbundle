@@ -1,7 +1,7 @@
 # Business referral accounting
 
-Implements FR-BUS-04 / AC-BUS-04 in [the Business specification](../spec/business-tier.md).
-Enrolment, attribution, first-eligible-invoice benefit, provider receipt reconciliation, ledger, manual payout and export adapters are implemented. Historical local qualification is recorded in [the qualification record](../spec/business-tier-qualification-20261108.md); hosted capability is published in [the affiliate release](../spec/referral-release-20261117.md), without activating a commercial programme. Legacy Business rules below remain unchanged; versioned programmes use their separately frozen policy.
+Implements FR-BUS-04 / AC-BUS-04 in the Business specification.
+Enrolment, attribution, first-eligible-invoice benefit, provider receipt reconciliation, ledger, manual payout and export adapters are implemented. Historical local qualification is recorded in the qualification record; hosted capability is published in the affiliate release, without activating a commercial programme. Legacy Business rules below remain unchanged; versioned programmes use their separately frozen policy.
 
 ## Calculation boundary
 
@@ -299,7 +299,7 @@ the same catalogue verification applies at Checkout and draft recovery.
 
 ## Approved versioned programme extension
 
-The [referral programmes contract](../spec/referral-programmes.md), FR-REF-01–10,
+The referral programmes contract, FR-REF-01–10,
 adds explicitly versioned all-paid-plan offers and creator-code aliases. The
 Business-only ten-percent policy above remains the legacy policy. New claims
 freeze their own policy; old strict v1 schemas remain unchanged. Financial
@@ -333,7 +333,7 @@ attribution/code snapshot without writing financial state. Confirmation may crea
 only that claim, under the ordinary owner/identity/programme locks and all current
 purchase checks. Attribution changes or another claim invalidate the preview;
 retries preserve the same nonce. Legacy ties retain ordinary referral redemption.
-See [offer selection](../spec/referral-offer-selection.md).
+See offer selection.
 
 Unresolved signup intent blocks a full-price first reservation. Durable attribution
 or a claim for that same current Owner takes precedence over a lost acknowledgement
@@ -383,4 +383,4 @@ claims only after both compatible candidates are ready, as in the existing rollo
 contract. No reverse migration or financial deletion is required on rollback; old
 readers can leave the outbox idle. The existing SES sender, region, timeout and app
 origin configure delivery. Missing mail configuration leaves delivery disabled.
-See `spec/creator-referral-emails-review.md` for local qualification and receipts.
+See `creator-referral-emails-review.md` (archived in `debugbundle-cloud`) for local qualification and receipts.

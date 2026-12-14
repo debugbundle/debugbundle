@@ -1,5 +1,5 @@
-// Product-wide operational eligibility defaults, reviewed 16 November 2026.
-// Mirrors the conservative SayCheese selection; no individual payment route is guaranteed.
+// Product-wide operational eligibility defaults.
+// Conservative country allowlist; no individual payment route is guaranteed.
 // Provider references: https://wise.com/help/articles/2978049/where-can-i-use-wise
 // https://help.revolut.com/en-MT/business/help/receiving-payments/sending-money-to-an-external-bank-account/where-can-i-transfer-money/
 export const PAYOUT_COUNTRIES = [

@@ -1,6 +1,6 @@
 # Smart Report facts
 
-Maps to FR-BUS-05/06 and AC-BUS-05/06 in [the Business specification](../spec/business-tier.md). Local implementation is qualified in [the qualification record](../spec/business-tier-qualification-20261108.md). The existing deterministic weekly digest keeps its current contracts; these facts belong to the separately opted-in reports.
+Maps to FR-BUS-05/06 and AC-BUS-05/06 in the Business specification. Local implementation is qualified in the qualification record. The existing deterministic weekly digest keeps its current contracts; these facts belong to the separately opted-in reports.
 
 ## Period and coverage
 
@@ -184,7 +184,7 @@ After narrative validation, generated prose must also survive the mandatory priv
 
 `model-client.ts` uses a fixed OpenAI origin, exact candidate models, complete-input token preflight, Standard service, no tools/conversation/storage, explicit-only thirty-minute caching, bounded bodies and deadlines. A prepared attempt is single-use and requires an awaited durable-admission callback before its paid request. Known validated usage settles even a rejected response; missing/uncertain usage retains its full worst-case reservation. There is no automatic retry or larger-model fallback. Candidate profiles and prompt/schema are in `model-request.ts`; they are not activated production selections until the evaluation gate passes.
 
-`evals/smart-reports` contains synthetic fixtures, separate factual expectations and a pre-call rubric. `evaluation-ledger.ts` is an evaluation-only adapter with an exclusive file lock, fixed one-USD total authorisation, flushed reservations, conservative usage settlement and fail-closed recovery. It is not the production organisation quota/budget store. The temporary Afipal key is authorised only for this comparison and stays outside DebugBundle files/logs. No actual API call or spend is established by mocked transport tests.
+`evals/smart-reports` contains synthetic fixtures, separate factual expectations and a pre-call rubric. `evaluation-ledger.ts` is an evaluation-only adapter with an exclusive file lock, fixed one-USD total authorisation, flushed reservations, conservative usage settlement and fail-closed recovery. It is not the production organisation quota/budget store. Any evaluation API key stays outside DebugBundle files and logs. No actual API call or spend is established by mocked transport tests.
 
 The model projection recomputes current/previous daily comparisons with the shared period policy. It supplies an exact daily-rate direction and unavailable comparisons remain unavailable; a longer month with an unchanged daily rate must not be described as increased activity. The request explicitly lists permitted evidence-reference IDs. Project grouping IDs are not evidence references. Input/prompt changes after a comparison retain old attempts and receive new request hashes under the same evaluation budget.
 
@@ -324,7 +324,7 @@ required financial identity and unresolved provider accounting remain protected.
 
 ## Business trial and consented ChatGPT archive reads
 
-The Business trial uses the same report quotas and model budget in one fixed thirty-day allowance window, anchored at trial start. Generation, source collection and email lose entitlement at the database trial deadline even if lifecycle cleanup is delayed. No second allowance is granted at a calendar-month boundary. Trial expiry preserves authorised archive reads for the existing ninety-day lifetime. See `spec/billing.md` and `contracts/chatgpt-saved-reports.md`.
+The Business trial uses the same report quotas and model budget in one fixed thirty-day allowance window, anchored at trial start. Generation, source collection and email lose entitlement at the database trial deadline even if lifecycle cleanup is delayed. No second allowance is granted at a calendar-month boundary. Trial expiry preserves authorised archive reads for the existing ninety-day lifetime. See `billing.md` (archived in `debugbundle-cloud`) and `contracts/chatgpt-saved-reports.md`.
 
 OAuth archive readers retain a distinct read-only authority and current whole-scope grant checks; they are never queued job initiators or substituted Owners. The new explicitly consented `debugbundle:reports:read` scope adds two declarations to the frozen original twenty-three tools. The original declarations remain unchanged.
 
@@ -336,7 +336,7 @@ remain unlocked without changing role, source consent or whole-scope checks.
 
 ## Approved factual products and restricted identity (local candidate)
 
-[Smart Products](../spec/smart-products.md) extends this contract with Solo 2/1/3/1
+Smart Products extends this contract with Solo 2/1/3/1
 and Team 8/2/5/5 run/definition/project/recipient limits. Solo monthly and Team
 weekly/monthly definitions freeze factual mode; upgrading never silently converts
 them to AI. They reserve no AI profile/money and make no token-count/provider

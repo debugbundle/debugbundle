@@ -2,7 +2,7 @@
 
 Requirements: FR-PJS-01–04; acceptance: AC-PJS-01–03. Implementation follows
 `spec/project-service-consolidation.md`; local qualification evidence and remaining
-release/live gates are in `spec/project-service-qualification.md`. Merge apply is
+release/live gates are in `project-service-qualification.md` (archived in `debugbundle-cloud`). Merge apply is
 disabled by default until the deployed fleet and compatible rollback are qualified.
 
 ## Ownership and preserved namespaces
@@ -59,7 +59,7 @@ retained names. The hosted/restricted output catalogs remain unchanged.
 
 The API/CLI/MCP names, exact payloads, retry/error handling, default-disabled
 activation and local adoption workflow are documented in
-[`project-service-operations.md`](../spec/project-service-operations.md). The
+`project-service-operations.md`. The
 typed client validates requests and responses. Preview includes deterministic
 suggested mappings and current resource counts/limits; mappings remain explicit.
 Completed receipts include a secret-free, snapshot-based adoption manifest.

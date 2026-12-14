@@ -96,17 +96,17 @@ The JS packages live in the JS SDK monorepo: `github.com/debugbundle/debugbundle
 
 Current cross-repo release sequencing for the JS family is intentional: publish core-owned `@debugbundle/shared-types` and `@debugbundle/redaction` first, then publish `@debugbundle/sdk-node` and `@debugbundle/sdk-browser` from `debugbundle-js`, then update dependent wrappers such as WordPress after their prerequisite packages are live and verified.
 
-**Java scope update:** The Java SDK's expanded V1 target now includes servlet/JAX-RS app-server adapters and a startup javaagent bootstrap in addition to the existing core plus Spring Boot starter path. See `spec/sdks/java-sdk.md` for the app-server parity plan.
+**Java scope update:** The Java SDK's expanded V1 target now includes servlet/JAX-RS app-server adapters and a startup javaagent bootstrap in addition to the existing core plus Spring Boot starter path. See `java-sdk.md` (archived in `debugbundle-cloud`) for the app-server parity plan.
 
 TypeScript and JavaScript are delivered as one shared npm SDK surface, exactly as this document recommends.
 
 **Published SDK expansion and prepared plans:**
-- `github.com/debugbundle/debugbundle-go` — Go SDK v1 published through Go modules; the privacy-protected major candidate uses `github.com/debugbundle/debugbundle-go/v2` and is not yet tagged. Detailed implementation plan: `spec/sdks/go-sdk.md`.
-- `debugbundle` (RubyGems) — Ruby SDK published through RubyGems. Detailed implementation plan: `spec/sdks/ruby-sdk.md`.
-- `github.com/debugbundle/debugbundle-android` — Kotlin Android SDK 1.2.0 is published with canonical mobile envelopes, indexed ingestion acknowledgement, durable queueing, crash/ANR replay, native trace propagation, capture policy, probes, `beforeSend`, OkHttp/Ktor, Navigation/Compose, Timber, testkit, BOM, per-file coverage, and a Kotlin 2.1 consumer-metadata gate. The detailed plan lives in `spec/sdks/kotlin-sdk.md`.
-- `github.com/debugbundle/debugbundle-swift` — Swift iOS SDK 1.2.0 is published through Swift Package Manager and CocoaPods with canonical `{events}` delivery, indexed acknowledgement, durable queueing, URLSession/Alamofire, UIKit/SwiftUI, SwiftLog, crash replay, capture policy, probes, `beforeSend`, and per-file coverage. The detailed plan lives in `spec/sdks/swift-sdk.md`.
+- `github.com/debugbundle/debugbundle-go` — Go SDK v1 published through Go modules; the privacy-protected major candidate uses `github.com/debugbundle/debugbundle-go/v2` and is not yet tagged. Detailed implementation plan: `go-sdk.md` (archived in `debugbundle-cloud`).
+- `debugbundle` (RubyGems) — Ruby SDK published through RubyGems. Detailed implementation plan: `ruby-sdk.md` (archived in `debugbundle-cloud`).
+- `github.com/debugbundle/debugbundle-android` — Kotlin Android SDK 1.2.0 is published with canonical mobile envelopes, indexed ingestion acknowledgement, durable queueing, crash/ANR replay, native trace propagation, capture policy, probes, `beforeSend`, OkHttp/Ktor, Navigation/Compose, Timber, testkit, BOM, per-file coverage, and a Kotlin 2.1 consumer-metadata gate. The detailed plan lives in `kotlin-sdk.md` (archived in `debugbundle-cloud`).
+- `github.com/debugbundle/debugbundle-swift` — Swift iOS SDK 1.2.0 is published through Swift Package Manager and CocoaPods with canonical `{events}` delivery, indexed acknowledgement, durable queueing, URLSession/Alamofire, UIKit/SwiftUI, SwiftLog, crash replay, capture policy, probes, `beforeSend`, and per-file coverage. The detailed plan lives in `swift-sdk.md` (archived in `debugbundle-cloud`).
 - `github.com/debugbundle/debugbundle-react-native` — `@debugbundle/sdk-react-native` 1.2.0 is published after clean consumers verified the Android and Swift 1.2 dependencies. It preserves its canonical RN envelope and JavaScript error identity through native queueing, composes native capture policy/probes/config, exposes actual asynchronous trigger-token validation, implements `beforeSend`, and tracks a frozen npm lockfile.
-- `github.com/debugbundle/debugbundle-dotnet` — C#/.NET SDK 1.3.0 implements the NuGet package family, remote config/capture policy/probes, canonical transport acknowledgement, `beforeSend`, secure local transports, and browser relay parity. The detailed plan lives in `spec/sdks/csharp-sdk.md`.
+- `github.com/debugbundle/debugbundle-dotnet` — C#/.NET SDK 1.3.0 implements the NuGet package family, remote config/capture policy/probes, canonical transport acknowledgement, `beforeSend`, secure local transports, and browser relay parity. The detailed plan lives in `csharp-sdk.md` (archived in `debugbundle-cloud`).
 
 ---
 
@@ -246,7 +246,7 @@ Go teams often care about operational clarity, request flow, and production debu
 - Support panic recovery hooks via `recover()`.
 - Use `context.Context` for per-request correlation.
 - Support request correlation and structured metadata cleanly.
-- Detailed implementation plan: `spec/sdks/go-sdk.md`.
+- Detailed implementation plan: `go-sdk.md` (archived in `debugbundle-cloud`).
 
 ---
 
@@ -318,7 +318,7 @@ Ruby/Rails incidents are often highly contextual: user flow issues, background j
 - Rails is the first-class integration target.
 - Sidekiq support matters almost as much as request capture for background job debugging.
 - Attach user/account/request/job context elegantly.
-- Detailed implementation plan: `spec/sdks/ruby-sdk.md`.
+- Detailed implementation plan: `ruby-sdk.md` (archived in `debugbundle-cloud`).
 
 ---
 
@@ -366,7 +366,7 @@ It may not be your earliest startup-facing wedge, but it is a major long-term cr
 - Preserve existing application request IDs and MDC values while also reading `X-DebugBundle-Trace-Id` for browser/backend correlation.
 - Default to conservative privacy behavior: no request/response bodies, allowlisted headers only, aggressive redaction, and explicit opt-in for payload capture.
 - Minimize friction in enterprise deployments.
-- Detailed implementation plan: `spec/sdks/java-sdk.md`.
+- Detailed implementation plan: `java-sdk.md` (archived in `debugbundle-cloud`).
 
 ---
 
@@ -414,7 +414,7 @@ It is a strong commercial target even if it is not the first startup-focused SDK
 - Keep the core dependency footprint small; Serilog, NLog, log4net, gRPC, Hangfire, and Azure Functions support should live in optional packages.
 - Default to conservative privacy behavior: no request/response bodies, no raw claims capture, allowlisted headers only, aggressive redaction, and explicit opt-in for payload capture.
 - Account for Windows and Linux file-system security differences in local event and relay spool transports.
-- Detailed implementation plan: `spec/sdks/csharp-sdk.md`.
+- Detailed implementation plan: `csharp-sdk.md` (archived in `debugbundle-cloud`).
 
 ---
 
@@ -447,7 +447,7 @@ This makes Kotlin strategically valuable because it can participate in both serv
 ### Implementation notes
 
 - Kotlin server and Kotlin Android are separate SDK surfaces (`debugbundle-kotlin` and `debugbundle-android`).
-- The detailed Kotlin Android implementation plan lives in `spec/sdks/kotlin-sdk.md`.
+- The detailed Kotlin Android implementation plan lives in `kotlin-sdk.md` (archived in `debugbundle-cloud`).
 - The current local Android repo already covers the core/runtime slice: lifecycle/process capture, WorkManager flushing, ANR/process-exit replay, offline queueing, capture-policy enforcement, OkHttp/Ktor request instrumentation, Navigation/Compose/Timber adapters, contract-shaped inline probe data, remote probe directives, piggybacked ingestion directives, standalone `probe_event` shipping, and trigger-token validation.
 - The Ktor/server SDK still needs a separate server-focused plan before implementation.
 - KMP is strategically interesting later, but should not block native-first support.
@@ -482,7 +482,7 @@ It matters because many real incidents start on-device and only make sense once 
 - Swift should be treated as a native mobile/client SDK with backend correlation support.
 - Focus on crash capture, handled exceptions/errors where possible, network breadcrumbs, and release-aware bundles.
 - Trace ID injection via `URLSession` delegate or `URLProtocol` subclass for cross-boundary correlation.
-- The detailed Swift iOS implementation plan lives in `spec/sdks/swift-sdk.md`.
+- The detailed Swift iOS implementation plan lives in `swift-sdk.md` (archived in `debugbundle-cloud`).
 
 ---
 
@@ -586,7 +586,7 @@ These ecosystems are especially likely to benefit from DebugBundle’s bundle-fi
 
 - Go
 
-Go and Ruby are now implemented and published from standalone SDK repos. Detailed plans live in `spec/sdks/go-sdk.md` and `spec/sdks/ruby-sdk.md` so review stays aligned to the same parity, relay, security, and testing baseline used for Java.
+Go and Ruby are now implemented and published from standalone SDK repos. Detailed plans live in `go-sdk.md` (archived in `debugbundle-cloud`) and `ruby-sdk.md` (archived in `debugbundle-cloud`) so review stays aligned to the same parity, relay, security, and testing baseline used for Java.
 
 ---
 
@@ -622,7 +622,7 @@ Before Wave 3 implementation begins, the **Mobile Correlation Contract** must be
 - Whether mobile-specific device context extends the browser SDK's `device` schema or introduces new event types
 - The offline queueing and deferred delivery contract
 
-This contract has been drafted in `contracts/sdk-interface.md` Section 10.1 and is now expanded into native implementation plans for Kotlin Android (`spec/sdks/kotlin-sdk.md`), Swift iOS (`spec/sdks/swift-sdk.md`), and React Native (`spec/sdks/react-native-sdk.md`). Dart/Flutter must align to the same contract when its plan is prepared.
+This contract has been drafted in `contracts/sdk-interface.md` Section 10.1 and is now expanded into native implementation plans for Kotlin Android (`kotlin-sdk.md` (archived in `debugbundle-cloud`)), Swift iOS (`swift-sdk.md` (archived in `debugbundle-cloud`)), and React Native (`react-native-sdk.md` (archived in `debugbundle-cloud`)). Dart/Flutter must align to the same contract when its plan is prepared.
 
 ---
 
@@ -880,8 +880,8 @@ That is where the bundle model becomes much more valuable than a narrow error SD
 |---|---|
 | `contracts/sdk-interface.md` | Universal SDK interface contract — naming conventions, framework matrix, mobile correlation contract (Section 10.1) |
 | `spec/requirements.md` | Functional requirements FR-SDK-01 through FR-SDK-37 |
-| `spec/sdks/kotlin-sdk.md` | Detailed Kotlin Android SDK implementation plan |
-| `spec/sdks/swift-sdk.md` | Detailed Swift iOS SDK implementation plan |
-| `spec/implementation-roadmap.md` | Phase 18 (Python), 18a (PHP), 18b (Go), 18c (Ruby), Wave 2/3 placeholders |
+| `kotlin-sdk.md` (archived in `debugbundle-cloud`) | Detailed Kotlin Android SDK implementation plan |
+| `swift-sdk.md` (archived in `debugbundle-cloud`) | Detailed Swift iOS SDK implementation plan |
+| `implementation-roadmap.md` (archived in `debugbundle-cloud`) | Phase 18 (Python), 18a (PHP), 18b (Go), 18c (Ruby), Wave 2/3 placeholders |
 | `SYSTEM_OVERVIEW.md` | SDK surface count and tech stack references |
 | `ARCHITECTURE_MAP.md` | Package entries for all SDK repositories |

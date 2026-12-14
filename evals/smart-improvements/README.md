@@ -45,7 +45,7 @@ qualification. Runtime activation remains an explicit operator action.
 `weekly-review-guidance` adds bounded derived configuration/measurement context and
 server-owned investigation, noise-review, flow and evidence plans. It uses the existing AI quality gate; the earlier qualification above does not
 qualify changed provider inputs. See `contracts/improvement-review-planning.md` and
-`spec/smart-improvements-guidance-plan.md` for the evidence and safety boundaries.
+`contracts/improvement-review-planning.md` for the evidence and safety boundaries.
 
 `planning-cases.ts` fixes twenty synthetic cases covering protected failures,
 repeated notifications, existing/expired rules, capture policy, sensitivity,
@@ -131,7 +131,7 @@ hashes at qualification time, final ledger, every response, scores and compariso
 are in the receipt. The later deep audit hardened linked-group ordering and
 duplicate-check detection without changing any qualified request hash; all retained
 responses still validate offline. The original source hashes and receipt remain
-unchanged. See `spec/smart-improvements-guidance-verification-20261111.md`.
+unchanged. Historical verification logs are archived in `debugbundle-cloud`.
 The functional tests bind qualification to current request hashes and validate
 all retained final text offline. A future prompt/model/request change requires
 fresh qualification; do not erase or reuse an old ledger to buy another response.

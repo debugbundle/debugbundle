@@ -10,7 +10,7 @@ This file is the mandatory execution contract for AI agents working on DebugBund
 
 - This workspace's authorized product is **DebugBundle only**, including its own SDKs, plugins and distribution repositories when they are within the requested change.
 - Approval to fix, publish or deploy DebugBundle never authorizes changing another product, even when the same owner controls it or its telemetry exposed the bug. General approval such as "proceed with the releases" stays within DebugBundle.
-- Do not update dependencies, edit files, commit, push, publish, deploy, change infrastructure/access rules, mutate data, or run production canaries in consumer products such as SayCheese, Afipal, Sava, Healthbrain, TaskTime or LOADVOID without separate explicit consent naming that product and action.
+- Do not update dependencies, edit files, commit, push, publish, deploy, change infrastructure/access rules, mutate data, or run production canaries in external consumer products or sibling repositories without separate explicit consent naming that product and action.
 - Publishing the DebugBundle WordPress plugin is a DebugBundle distribution action; installing or updating it on an existing WordPress site requires separate explicit consent for that site.
 - When a consumer needs adoption, report the available DebugBundle version and leave the consumer unchanged until consent is given. Shared ownership, available credentials, access to a repository and a release-verification procedure do not confer authorization.
 - An unauthorized change is not permission to perform a rollback or any further consumer mutation. Disclose the action and obtain explicit instructions before further changes.
@@ -51,9 +51,11 @@ Before changing code, read in this order:
 
 If a context-compression file (`SYSTEM_OVERVIEW.md`, `ARCHITECTURE_MAP.md`) conflicts with a source-of-truth file (`/spec/*`, `/contracts/*`, `/rules/*`, `/evals/*`), the source-of-truth file always wins.
 
-### Maintenance Rule
+### Maintenance and Open-Core Spec Hygiene Rule
 
-If a change affects architecture, module boundaries, major workflows, public interfaces, bundle/profile paths, or project structure — update `SYSTEM_OVERVIEW.md` and `ARCHITECTURE_MAP.md` in the same change.
+- If a change affects architecture, module boundaries, major workflows, public interfaces, bundle/profile paths, or project structure — update `SYSTEM_OVERVIEW.md` and `ARCHITECTURE_MAP.md` **in place** in the same change. Keep both concise (under 350 lines each); never prepend dated release summaries (`CHANGELOG.md` and GitHub Releases own version history).
+- Public `spec/` in this repo holds **evergreen open-core technical specifications only**. Never commit dated files, proposals, implementation plans, audits, reviews, qualifications, release receipts/ledgers, commercial/pricing memos, private site blueprints, or references to external consumer products into public `spec/`.
+- Store non-core blueprints, commercial/hosted specs, audits, proposals, and release receipts in the private companion repo (`.local-repos/debugbundle-cloud/spec/`), and keep `STATUS.md` and `TODO.md` strictly local/untracked.
 
 ### Local Companion Repos
 
@@ -189,7 +191,7 @@ For every SDK or SDK-evidence change, evaluate all maintained SDKs, framework ad
 
 ### CocoaPods Trunk Transition
 
-Before planning an affected release, read [the CocoaPods distribution checklist](spec/cocoapods-trunk-transition.md) and refresh the provider schedule. The refreshed announcement is 2–6 November 2026 testing and permanent read-only on 2 December 2026. Swift 3.1.2 and React Native 3.1.1 qualify immutable Git-pod distribution with public SPM, bare RN and Expo runtime checks; retain those exact-artifact gates for future releases. Preserve existing Trunk installations and the supported native floor. Trunk publication remains a separately selected channel. React Native's test-only `Package.swift` is not production SPM support. Independent releases and consumer adoption remain separately scoped.
+Before planning an affected release, read the CocoaPods distribution checklist in `.local-repos/debugbundle-cloud/spec/sdks/cocoapods-trunk-transition.md` and refresh the provider schedule. The refreshed announcement is 2–6 November 2026 testing and permanent read-only on 2 December 2026. Swift 3.1.2 and React Native 3.1.1 qualify immutable Git-pod distribution with public SPM, bare RN and Expo runtime checks; retain those exact-artifact gates for future releases. Preserve existing Trunk installations and the supported native floor. Trunk publication remains a separately selected channel. React Native's test-only `Package.swift` is not production SPM support. Independent releases and consumer adoption remain separately scoped.
 
 ### Bundle Determinism
 Given the same normalized events, the bundle generator must produce byte-identical output. No random IDs, no wall-clock timestamps in bundle generation.

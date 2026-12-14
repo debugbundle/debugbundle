@@ -10,7 +10,7 @@ stored values. OAuth access tokens and restricted agent-read credentials remain
 separate. Existing tokens need no replacement or migration. The dashboard route is
 `/access-tokens`; the former `/member-tokens` route is not registered or redirected.
 
-Implements FR-BUS-03 and AC-BUS-03 in [the Business contract](../spec/business-tier.md).
+Implements FR-BUS-03 and AC-BUS-03 in the Business contract.
 Project ingestion, agent tokens, OpenAI OAuth and the hosted/restricted MCP
 catalogues retain their separate contracts.
 

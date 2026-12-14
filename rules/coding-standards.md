@@ -99,7 +99,7 @@ All documentation must be agent-friendly:
 - Explicit schemas and structured examples over prose descriptions
 - Avoid marketing language and vague descriptions
 - Every feature must include: behavior, inputs, outputs, edge cases, examples
-- Phase references are allowed only in planning and progress-tracking documents such as `spec/implementation-roadmap.md`, the local status tracker, and `CHANGELOG.md`.
+- Phase references are allowed only in planning and progress-tracking documents such as `implementation-roadmap.md` (archived in `debugbundle-cloud`), the local status tracker, and `CHANGELOG.md`.
 
 ---
 

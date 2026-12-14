@@ -13,7 +13,7 @@ FR-SEC-05 requires the [private decision](../tests/integration/security-events.i
 
 FR-SEC-03 and FR-SEC-04 require the [request detector checks](../tests/packages/shared-types/request-security.test.ts), [Postgres rehearsal](../tests/integration/request-security.integration.test.ts) and [ordinary SDK flow](../tests/integration/security-sdk.integration.test.ts). An ordinary server installation sending twelve distinct eligible 429s in five minutes must yield one reviewable `medium` finding while browser/mobile client SDKs are excluded. Exercise duplicates, out-of-order receipts, sampling and demotion, mixed 404 categories (`low`, quiet on general incident rules and deliverable via opt-in `security_finding` rules), a single noisy route, equal comparison windows, limited scopes, paused and re-enabled sources, unified rule routing and cross-rule deduplication, expiry and the single-migration startup guard. Reject request names on the private endpoint. Verify all four framework thresholds, identity-free initialization across server SDKs, exact action allowlists and absence of personal data. Failure callbacks must ignore payloads and queue errors. Verify the same status in project controls, CLI and MCP. A Balanced policy without overrides shows general 429 eligibility and inactive 401, 403 and 404 coverage. A selected 403 route must not indicate general 403 coverage. If policy lookup fails, still list findings and controls.
 
-FR-SEC-01, FR-SEC-02 and NFR-SEC-OBS-01 use the [security contract](../contracts/security-events.md). Verify fail-closed migration readiness (`202612130001_add_application_security`), exact duplicate versus conflicting replay, isolated source revisions and identity key versions, missing references, concurrent evaluators, quiet rearming and deletion. The 84-report fixture must yield one finding for 37 accounts, largest share 12/84 and both reasons. Reject ordinary credentials and interactive issuance from automation. Enabling or pausing rules/sources must never replay quiet history. Cover preference and authority loss, paused delivery, short/daily email batching, retry accounting and `dbundle_sec_` + `referenceKey`/`reference_key` redaction across core and native SDKs. Verify installed SDK request suppression separately from backend counts. The [execution checklist](security-audit-events-implementation-plan.md) records remaining distribution and provider gates.
+FR-SEC-01, FR-SEC-02 and NFR-SEC-OBS-01 use the [security contract](../contracts/security-events.md). Verify fail-closed migration readiness (`202612130001_add_application_security`), exact duplicate versus conflicting replay, isolated source revisions and identity key versions, missing references, concurrent evaluators, quiet rearming and deletion. The 84-report fixture must yield one finding for 37 accounts, largest share 12/84 and both reasons. Reject ordinary credentials and interactive issuance from automation. Enabling or pausing rules/sources must never replay quiet history. Cover preference and authority loss, paused delivery, short/daily email batching, retry accounting and `dbundle_sec_` + `referenceKey`/`reference_key` redaction across core and native SDKs. Verify installed SDK request suppression separately from backend counts. The execution checklist records remaining distribution and provider gates.
 
 ## 1. SDK Acceptance
 
@@ -26,7 +26,7 @@ resource evidence, scoped independent recovery, complete-path negotiation,
 production-safe context migrations, reader provenance/privacy and cross-SDK
 qualification. They supplement all existing acceptance below. Schema unit tests
 alone cannot close ingestion, relay, framework, device or release gates. The
-[release evidence](bundle-evidence-quality-release-20261101.md) records published
+release evidence records published
 SDK/native verification and deployed core proof; ClawHub/OpenClaw acceptance
 remains explicitly deferred.
 
@@ -3217,7 +3217,7 @@ surviving users keep their objects.
 - Platform and customer deployment SHAs differ in worker tests: absent customer metadata yields null deploy/git; customer metadata never acquires the platform repository.
 - Unknown methods, invalid/credentialed URLs, and missing origins never advertise a usable replay. Legacy placeholder reproductions are downgraded at the OpenAI read boundary; serialized command strings cannot bypass header/body exclusions.
 
-These checks cover specific correctness and resource bounds. They do not replace the production load/soak and rollout gates in `spec/incident-reliability.md`.
+These checks cover specific correctness and resource bounds. They do not replace the production load/soak and rollout gates in `incident-reliability.md` (archived in `debugbundle-cloud`).
 
 ### Worker durability acceptance checks
 
@@ -3249,7 +3249,7 @@ These are local correctness gates. Production activation, representative traffic
 
 ### AC-GRP-RESOURCE: Browser resource identity and scoped noise control
 
-- The SayCheese-shaped synthetic corpus produces six resource groups from fifteen occurrences across thirteen legacy route-specific groups. An independent application exception stays separate, including when a resource and backend exception share a trace ID in local processing.
+- The multi-route SPA synthetic corpus produces six resource groups from fifteen occurrences across thirteen legacy route-specific groups. An independent application exception stays separate, including when a resource and backend exception share a trace ID in local processing.
 - Distinct services, environments, hosts, paths, element types and immutable asset versions remain distinct. Missing identity uses legacy grouping. Every non-resource hash and existing v1/v2 fingerprint rule remains compatible.
 - Titles identify the documented provider catalog and Google sign-in resources, with a filename/host fallback. Recognition requires specific script host/path signatures, rejects lookalike domains and unrelated paths, and does not change fingerprints or infer a blocker.
 - Every resource incident with retained evidence offers reviewed context/drop controls, including unknown providers, authentication and application assets. Complete evidence uses exact host/path/type/service/environment/opacity; incomplete evidence uses the versioned incident fingerprint with every available service/environment restriction, so an identical fingerprint in another service does not match. Copy does not declare a dependency harmless. Existing hidden-preload demotion remains separately available. Preview users cannot create rules; existing rule and failure/pending states remain usable through API/CLI/MCP/web.
@@ -3270,7 +3270,7 @@ These are local correctness gates. Production activation, representative traffic
 
 ### AC-ANL-21: Public connected flows
 
-The seven acceptance cases in [public project flows](analytics-public-flows-20261003.md) are required. Verify independent projects, site/blog and site/auth/app continuity, ordered observations, permission and origin boundaries, expiry/replay/withdrawal, aggregate retention, compatibility and public interface parity. DebugBundle-only fixtures do not satisfy this criterion.
+The seven acceptance cases in public project flows are required. Verify independent projects, site/blog and site/auth/app continuity, ordered observations, permission and origin boundaries, expiry/replay/withdrawal, aggregate retention, compatibility and public interface parity. DebugBundle-only fixtures do not satisfy this criterion.
 
 ### Interface parity remediation qualification
 
@@ -3305,11 +3305,11 @@ Synthetic JBoss LoggingOutputStream/LogManager output for six ExecutionException
 
 ## Business tier acceptance
 
-[AC-BUS-01–10](business-tier.md#acceptance) are required for the Business extension: catalogue/reset boundaries, access/token isolation and races, Business-only financial lifecycle, historical report correctness, secure delivery and forward migration readiness. Existing legacy monthly/digest/SDK fixtures remain regression gates.
+AC-BUS-01–10 are required for the Business extension: catalogue/reset boundaries, access/token isolation and races, Business-only financial lifecycle, historical report correctness, secure delivery and forward migration readiness. Existing legacy monthly/digest/SDK fixtures remain regression gates.
 
 ## Approved Smart Products extension (core 1.25.0)
 
-AC-SMI-01 through AC-SMI-04 and the AC-BUS-05/06 extension are specified in [smart-products.md](smart-products.md). This adds bounded weekly reviews, factual Solo/Team reports, restricted identity protection and public Analytics discovery while preserving the released contracts.
+AC-SMI-01 through AC-SMI-04 and the AC-BUS-05/06 extension are specified in smart-products.md. This adds bounded weekly reviews, factual Solo/Team reports, restricted identity protection and public Analytics discovery while preserving the released contracts.
 
 AC-SMI-05: exact-origin, bounded configuration/analytics collectors with honest
 windows, truncation, privacy and no raw/recipient/destination leakage.
