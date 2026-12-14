@@ -13,6 +13,7 @@ type RejectedIngestionEvent = {
     | "capture_policy_rejected"
     | "capture_rule_dropped"
     | "capture_rule_sampled_out"
+    | "noise_shield_dropped"
     | "invalid_event"
     | "unsafe_event"
     | "monthly_quota_exceeded"
@@ -26,6 +27,7 @@ const REJECTION_REASON_METRIC_KEYS: Partial<
   capture_policy_rejected: "events_rejected_capture_policy",
   capture_rule_dropped: "events_rejected_capture_rule",
   capture_rule_sampled_out: "events_rejected_capture_rule",
+  noise_shield_dropped: "events_rejected_capture_rule",
   invalid_event: "events_rejected_malformed",
   unsafe_event: "events_rejected_malformed",
   monthly_quota_exceeded: "events_rejected_quota",

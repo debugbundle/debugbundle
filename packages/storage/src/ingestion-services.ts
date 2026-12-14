@@ -219,7 +219,9 @@ export function createIngestionPersistenceService(
   const analyticsQueue = input.queue as typeof input.queue & AnalyticsQueueClient;
 
   async function prepareRawEvent(
-    event: EventEnvelope, projectId: string, options?: RawEventPersistenceOptions
+    event: EventEnvelope,
+    projectId: string,
+    options?: RawEventPersistenceOptions
   ): Promise<PreparedRawEvent> {
     const objectKey = buildRawEventObjectKey({
       projectId,
@@ -243,29 +245,35 @@ export function createIngestionPersistenceService(
     const body = gzipSync(Buffer.from(JSON.stringify(protectedEvent), "utf8"));
 
     const effectiveReceivedAt = receipt ?? options?.receivedAt;
-    return { body, job: {
-      project_id: projectId,
-      event_id: event.event_id,
-      object_key: objectKey,
-      ...(effectiveReceivedAt === undefined ? {} : { received_at: effectiveReceivedAt }),
-      ...(options?.capturePreset === undefined ? {} : { capture_preset: options.capturePreset }),
-      ...(options?.requestRouteEvidence === undefined ? {} : { request_route_evidence: true as const }),
-      ...(options?.immediateClientErrorStatuses === undefined
-        ? {}
-        : {
-            immediate_client_error_statuses: normalizeImmediateClientErrorStatuses(
-              options.immediateClientErrorStatuses
-            )
-          }),
-      ...(options?.immediateClientErrorPathRules === undefined
-        ? {}
-        : {
-            immediate_client_error_path_rules: normalizeImmediateClientErrorPathRules(
-              options.immediateClientErrorPathRules
-            )
-          }),
-      ...(options?.captureRule === undefined ? {} : { capture_rule: options.captureRule })
-    }};
+    return {
+      body,
+      job: {
+        project_id: projectId,
+        event_id: event.event_id,
+        object_key: objectKey,
+        ...(effectiveReceivedAt === undefined ? {} : { received_at: effectiveReceivedAt }),
+        ...(options?.capturePreset === undefined ? {} : { capture_preset: options.capturePreset }),
+        ...(options?.requestRouteEvidence === undefined
+          ? {}
+          : { request_route_evidence: true as const }),
+        ...(options?.immediateClientErrorStatuses === undefined
+          ? {}
+          : {
+              immediate_client_error_statuses: normalizeImmediateClientErrorStatuses(
+                options.immediateClientErrorStatuses
+              )
+            }),
+        ...(options?.immediateClientErrorPathRules === undefined
+          ? {}
+          : {
+              immediate_client_error_path_rules: normalizeImmediateClientErrorPathRules(
+                options.immediateClientErrorPathRules
+              )
+            }),
+        ...(options?.captureRule === undefined ? {} : { capture_rule: options.captureRule }),
+        ...(options?.noiseShield === undefined ? {} : { noise_shield: options.noiseShield })
+      }
+    };
   }
 
   async function persistPreparedRawEvent(
@@ -301,13 +309,15 @@ export function createIngestionPersistenceService(
 
   return {
     ...(input.analyticsAdmissionDb === undefined ? {} : { durableAnalyticsIngestion: true }),
-    ...(input.rawAdmission === undefined ? {} : {
-      rawAdmission: {
-        reserve: input.rawAdmission.reserve.bind(input.rawAdmission),
-        prepare: prepareRawEvent,
-        persist: persistPreparedRawEvent
-      }
-    }),
+    ...(input.rawAdmission === undefined
+      ? {}
+      : {
+          rawAdmission: {
+            reserve: input.rawAdmission.reserve.bind(input.rawAdmission),
+            prepare: prepareRawEvent,
+            persist: persistPreparedRawEvent
+          }
+        }),
     ...(input.evidenceReceipts === undefined
       ? {}
       : {

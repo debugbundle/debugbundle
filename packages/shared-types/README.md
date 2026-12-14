@@ -2,6 +2,8 @@
 
 Shared DebugBundle schemas, types, and constants.
 
+Version 3.13 exports Noise Shield defaults, override schemas, filtered-stats contracts (`NoiseShieldSchema`, `NoiseShieldOverridesSchema`, `NoiseShieldStatsSchema`, `buildNoiseShieldSampleTitle`), distinct-session threshold counting (`threshold_count_mode`: `"events" | "distinct_sessions"`), and optional `device.automated` client metadata. Existing event, bundle, and security contracts remain compatible.
+
 Version 3.12 updates the USD billing catalog amounts (`getBillingCatalogPrice`) and removes the temporary post-trial purchase delay in `getFirstPurchaseEligibility`. Existing event, bundle, and security contracts remain unchanged.
 
 Version 3.11 exports `SecurityEventSchema`, `SecurityBatchSchema`,

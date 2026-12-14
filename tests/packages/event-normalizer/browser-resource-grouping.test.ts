@@ -20,8 +20,21 @@ describe("browser resource grouping", () => {
       }))
     );
     const ordinary = { ...event, payload: { ...event.payload, browser_event: undefined } };
-    expect(fingerprint(normalizeEvent(ordinary))).toBe(fingerprint(normalizeEvent(ordinary, "v2")));
-    expect(fingerprintVersion(normalizeEvent(ordinary))).toBe("v2");
+    expect(fingerprintVersion(normalizeEvent(ordinary))).toBe("v4");
+    const ordinaryContext = buildEventFingerprintContext(ordinary, ["v1", "v2"]);
+    expect(ordinaryContext.fingerprint.version).toBe("v4");
+    expect(ordinaryContext.fingerprint_aliases).toContainEqual({
+      version: "v2",
+      value: fingerprint(normalizeEvent(ordinary, "v2"))
+    });
+    const ordinaryOtherRoute = {
+      ...ordinary,
+      payload: { ...ordinary.payload, route: "/settings" }
+    };
+    expect(fingerprint(normalizeEvent(ordinary))).toBe(
+      fingerprint(normalizeEvent(ordinaryOtherRoute))
+    );
+    expect(inferMatchedFields(normalizeEvent(ordinary))).not.toContain("route_template");
   });
   it("groups one concrete resource across routes and preserves route evidence", () => {
     const routes = ["/", "/login", "/auth/google/callback", "/dashboard"];

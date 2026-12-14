@@ -39,7 +39,9 @@ export function sdkEvidencePolicy(
   policy: ResolvedCapturePolicy,
   request: Parameters<typeof requestsEvidenceCapabilities>[0]
 ): ResolvedCapturePolicy {
-  const { capture_diagnostic_context, ...legacy } = policy;
+  const { capture_diagnostic_context, ...rest } = policy;
+  const legacy: ResolvedCapturePolicy = { ...rest };
+  delete legacy.noise_shield;
   return requestsEvidenceCapabilities(request)
     ? {
         ...legacy,

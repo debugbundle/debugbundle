@@ -15,6 +15,7 @@ import { REFERRAL_TABLES } from "./referral-schema.js";
 import { ORGANIZATION_MANAGEMENT_TABLES } from "./organization-management-schema.js";
 import type { Queryable } from "./types.js";
 import { PROJECT_SCOPED_RULE_TABLES } from "./project-rule-scope-schema.js";
+import { NOISE_SHIELD_TABLES } from "./noise-shield-schema.js";
 import { PROJECT_OBJECT_PREFIXES } from "./helpers.js";
 
 /** Every table needs an explicit disposition before consolidation can use it. */
@@ -76,6 +77,7 @@ export const PROJECT_MERGE_TABLE_DISPOSITIONS = {
     "alert_email_digest_items",
     "capture_rules",
     "capture_rule_threshold_events",
+    ...NOISE_SHIELD_TABLES,
     "probe_activations",
     "github_dispatch_rules",
     "github_dispatch_deliveries",

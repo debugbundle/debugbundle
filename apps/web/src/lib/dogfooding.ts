@@ -7,7 +7,6 @@ import {
 import {
   initializeWebFlows,
   observeWebFlowAuthentication,
-  setWebFlowCaptureAllowed,
   type WebFlowEnv
 } from "./dogfooding-flows.js";
 
@@ -52,48 +51,6 @@ type WebDogfoodingAnalyticsSdk<Method extends keyof DebugBundleBrowserSdk["analy
 };
 
 const browserDogfoodingSdk = createDebugBundleBrowserSdk();
-const analyticsConsentKey = "debugbundle.app.analytics_consent";
-let consentDeniedThisPage = false;
-let automaticAnalytics = false;
-
-export function readWebDogfoodingAnalyticsConsent(): boolean {
-  try {
-    const preference = window.localStorage.getItem(analyticsConsentKey);
-    return (
-      !consentDeniedThisPage &&
-      (preference === "true" || (preference === null && automaticAnalytics))
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function observeWebAnalyticsConsentWithdrawal(): () => void {
-  const onStorage = (event: StorageEvent): void => {
-    if ((event.key === analyticsConsentKey || event.key === null) && event.newValue !== "true") {
-      setWebDogfoodingAnalyticsConsent(false);
-    }
-  };
-  window.addEventListener("storage", onStorage);
-  return () => window.removeEventListener("storage", onStorage);
-}
-
-export function setWebDogfoodingAnalyticsConsent(granted: boolean): boolean {
-  let effective = false;
-  try {
-    if (granted) {
-      window.localStorage.setItem(analyticsConsentKey, "true");
-      effective = window.localStorage.getItem(analyticsConsentKey) === "true";
-    } else window.localStorage.setItem(analyticsConsentKey, "false");
-  } catch {
-    /* A blocked preference store cannot silently grant consent later. */
-  }
-  browserDogfoodingSdk.analytics.setConsent(effective);
-  setWebFlowCaptureAllowed(effective);
-  consentDeniedThisPage = !effective;
-  if (effective) trackWebDogfoodingPageView(window.location.pathname);
-  return effective;
-}
 const UUID_ROUTE_SEGMENT =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -301,7 +258,6 @@ export function initializeWebDogfooding(
   sdk: WebDogfoodingSdk = browserDogfoodingSdk,
   warn: (message: string) => void = console.warn
 ): WebDogfoodingConfig | null {
-  automaticAnalytics = false;
   initializeWebFlows({}, false);
   try {
     const config = resolveWebDogfoodingConfig(env);
@@ -315,14 +271,6 @@ export function initializeWebDogfooding(
         env.VITE_DEBUGBUNDLE_DOGFOOD_ANALYTICS_ENABLED,
         "VITE_DEBUGBUNDLE_DOGFOOD_ANALYTICS_ENABLED"
       ) ?? false;
-
-    automaticAnalytics =
-      analyticsEnabled &&
-      (parseBooleanFlag(
-        env.VITE_DEBUGBUNDLE_DOGFOOD_ANALYTICS_AUTO_START,
-        "VITE_DEBUGBUNDLE_DOGFOOD_ANALYTICS_AUTO_START"
-      ) ??
-        false);
 
     sdk.init({
       redactFields: [...REFERRAL_PAYOUT_REDACT_FIELDS],
@@ -344,7 +292,7 @@ export function initializeWebDogfooding(
             analytics: {
               enabled: true,
               privacyMode: "standard",
-              consentRequired: true,
+              consentRequired: false,
               // App routes contain project and incident IDs, so the router bridge below
               // emits explicit safe templates instead of SDK-derived raw pathnames.
               trackPageViews: false,
@@ -360,9 +308,8 @@ export function initializeWebDogfooding(
       ...(tracePropagationTargets === undefined ? {} : { tracePropagationTargets })
     } satisfies DebugBundleBrowserInitConfig);
 
-    // The operator's startup policy does not overwrite an explicit device preference.
-    sdk.analytics?.setConsent(analyticsEnabled && readWebDogfoodingAnalyticsConsent());
-    initializeWebFlows(env, analyticsEnabled && readWebDogfoodingAnalyticsConsent());
+    sdk.analytics?.setConsent(analyticsEnabled);
+    initializeWebFlows(env, analyticsEnabled);
 
     if (config.exposeTriggers) {
       target.__DEBUGBUNDLE_DOGFOOD__ = {
@@ -386,7 +333,6 @@ export function initializeWebDogfooding(
 
     return config;
   } catch (error) {
-    automaticAnalytics = false;
     const message = error instanceof Error ? error.message : "unknown_dogfooding_error";
     delete target.__DEBUGBUNDLE_DOGFOOD__;
     warn(`web_dogfooding_disabled: ${message}`);

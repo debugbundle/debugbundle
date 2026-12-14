@@ -1,5 +1,9 @@
 # @debugbundle/openclaw-plugin
 
+## Noise Shield
+
+`debugbundle_get_capture_policy` returns active project **Noise Shield** defaults and 7-day filtered counts; the optional `debugbundle_update_capture_policy` tool accepts `noise_shield` overrides to toggle filters or restore defaults.
+
 ## Unified 14-day trial switching
 
 The optional `debugbundle_switch_trial_plan` billing tool switches an active 14-day no-card trial between `solo`, `team`, and `business` without resetting the trial deadline. It remains disabled by default unless explicitly allowed, and requires explicit owner/billing confirmation before calling.

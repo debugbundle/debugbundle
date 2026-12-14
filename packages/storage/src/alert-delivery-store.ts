@@ -1,5 +1,8 @@
 import { alertNotificationHistorySql } from "./alert-notification-history.js";
-import { lockAlertAdmissionForProject, recordAlertAdmissionTime } from "./alert-delivery-admission.js";
+import {
+  lockAlertAdmissionForProject,
+  recordAlertAdmissionTime
+} from "./alert-delivery-admission.js";
 import type { CreateAlertDeliveryIntentInput } from "./alert-types.js";
 import { runInTransaction } from "./transaction.js";
 import { alertMatchesEnvironmentSql } from "./alert-environment-matching.js";
@@ -134,11 +137,18 @@ export async function readMatchingAlertCandidates(
       ORDER BY ar.created_at DESC, ar.id DESC
       ${limit === undefined ? "" : "LIMIT $5"}
     `,
-    [input.project_id, input.condition_type, input.service_name, input.environment, ...(limit === undefined ? [] : [limit + 1])]
+    [
+      input.project_id,
+      input.condition_type,
+      input.service_name,
+      input.environment,
+      ...(limit === undefined ? [] : [limit + 1])
+    ]
   );
 
   const truncated = limit !== undefined && result.rows.length > limit;
-  const alerts = result.rows.slice(0, limit ?? result.rows.length)
+  const alerts = result.rows
+    .slice(0, limit ?? result.rows.length)
     .filter(
       (row) =>
         row.channel !== "slack" || getTierCapabilities(row.organization_plan).slack_integration
@@ -234,12 +244,16 @@ export function createPostgresAlertDeliveryStore(
           });
           if (admission === undefined) return result;
           if (result.created && result.delivery_id !== null) {
-            const charged = await recordAlertAdmissionTime(tx, {
-              kind: "direct",
-              projectId: input.project_id,
-              deliveryId: result.delivery_id,
-              admissionId: result.delivery_id
-            }, admission);
+            const charged = await recordAlertAdmissionTime(
+              tx,
+              {
+                kind: "direct",
+                projectId: input.project_id,
+                deliveryId: result.delivery_id,
+                admissionId: result.delivery_id
+              },
+              admission
+            );
             if (!charged) throw new Error("direct_alert_admission_charge_missing");
           }
           return { ...result, monthly_allowance: admission.allowance };
@@ -450,7 +464,9 @@ export function createPostgresAlertDeliveryStore(
       return result.rows[0] ?? { status };
     },
 
-    async queueAlertEmailDigestItem(input): ReturnType<AlertDeliveryStore["queueAlertEmailDigestItem"]> {
+    async queueAlertEmailDigestItem(
+      input
+    ): ReturnType<AlertDeliveryStore["queueAlertEmailDigestItem"]> {
       if (db.transaction !== undefined || input.enforce_monthly_allowance) {
         return runInTransaction(db, async (tx) => {
           const admission = input.enforce_monthly_allowance
@@ -460,23 +476,33 @@ export function createPostgresAlertDeliveryStore(
             input.alert_id,
             input.notification_key
           ]);
-          const requireExistingCharge = admission !== undefined &&
+          const requireExistingCharge =
+            admission !== undefined &&
             (!input.allow_new_digest || admission.allowance.used >= admission.allowance.limit);
           const itemId = randomUUID();
-          const result = await createPostgresAlertDeliveryStore({
-            query: (sql, params) => tx.query(sql, params)
-          }, { itemId, requireExistingCharge }).queueAlertEmailDigestItem({
+          const result = await createPostgresAlertDeliveryStore(
+            {
+              query: (sql, params) => tx.query(sql, params)
+            },
+            { itemId, requireExistingCharge }
+          ).queueAlertEmailDigestItem({
             ...input,
             enforce_monthly_allowance: false,
             allow_new_digest: input.allow_new_digest && !requireExistingCharge
           });
           if (admission === undefined) return result;
-          const charged = result.digest_id !== null && await recordAlertAdmissionTime(tx, {
-            kind: "short_digest",
-            projectId: input.project_id,
-            deliveryId: result.digest_id,
-            admissionId: itemId
-          }, admission);
+          const charged =
+            result.digest_id !== null &&
+            (await recordAlertAdmissionTime(
+              tx,
+              {
+                kind: "short_digest",
+                projectId: input.project_id,
+                deliveryId: result.digest_id,
+                admissionId: itemId
+              },
+              admission
+            ));
           if (result.created_digest && !charged) throw new Error("digest_admission_charge_missing");
           return { ...result, created_digest: charged, monthly_allowance: admission.allowance };
         });
@@ -543,11 +569,13 @@ export function createPostgresAlertDeliveryStore(
               AND claimed_at IS NULL
               AND EXISTS (SELECT 1 FROM scoped_source)
               AND NOT EXISTS (SELECT 1 FROM upserted_digest)
-              ${digestAdmission?.requireExistingCharge
-                ? `AND EXISTS (SELECT 1 FROM alert_delivery_usage usage
+              ${
+                digestAdmission?.requireExistingCharge
+                  ? `AND EXISTS (SELECT 1 FROM alert_delivery_usage usage
                      WHERE usage.kind='short_digest' AND usage.delivery_id=existing.id
                        AND usage.project_id=existing.project_id)`
-                : ""}
+                  : ""
+              }
             LIMIT 1
           ),
           inserted_item AS (
@@ -809,6 +837,25 @@ export function createPostgresAlertDeliveryStore(
       );
 
       return result.rows[0] ?? { status };
+    },
+
+    async countRecentDeliveredAlertEmails(input: {
+      project_id: string;
+      recipient: string;
+      since: string;
+    }): Promise<number> {
+      const result = await db.query<{ delivered_count: number | string }>(
+        `
+          SELECT count(*)::int AS delivered_count
+          FROM alert_email_digests
+          WHERE project_id = ANY(debugbundle_project_origins(debugbundle_canonical_project($1::uuid)))
+            AND recipient = $2
+            AND status = 'delivered'
+            AND delivered_at >= $3::timestamptz
+        `,
+        [input.project_id, input.recipient, input.since]
+      );
+      return Number(result.rows[0]?.delivered_count ?? 0);
     }
   };
 }

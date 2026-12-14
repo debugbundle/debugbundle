@@ -68,6 +68,13 @@ runIntegration("browser resource capture controls", () => {
         "INSERT INTO project_tokens (id, project_id, token_hash, label) VALUES ($1, $2, $3, $4)",
         [randomUUID(), projectId, createHash("sha256").update(token).digest("hex"), "resource-test"]
       );
+      // Disable default built-in smart resource filtering so this test isolates explicit capture rules.
+      await pool.query(
+        `INSERT INTO capture_policies (project_id, preset, noise_shield)
+         VALUES ($1, 'balanced', '{"smart_resource_filtering": false}'::jsonb)
+         ON CONFLICT (project_id) DO UPDATE SET noise_shield = EXCLUDED.noise_shield`,
+        [projectId]
+      );
       const db = createQueryable(pool);
       const queue = createRedisQueueClient({ redisUrl });
       const objectStore = createS3ObjectStoreClient({
@@ -239,6 +246,13 @@ runIntegration("browser resource capture controls", () => {
     await pool.query(
       "INSERT INTO project_tokens (id, project_id, token_hash, label) VALUES ($1, $2, $3, $4)",
       [randomUUID(), projectId, createHash("sha256").update(token).digest("hex"), "threshold-test"]
+    );
+    // Disable default built-in smart resource filtering so this test isolates explicit threshold/allow rules.
+    await pool.query(
+      `INSERT INTO capture_policies (project_id, preset, noise_shield)
+       VALUES ($1, 'balanced', '{"smart_resource_filtering": false}'::jsonb)
+       ON CONFLICT (project_id) DO UPDATE SET noise_shield = EXCLUDED.noise_shield`,
+      [projectId]
     );
     const db = createQueryable(pool);
     const queue = createRedisQueueClient({ redisUrl });

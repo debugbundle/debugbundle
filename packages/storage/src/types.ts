@@ -17,6 +17,7 @@ import type {
   EventClass,
   EventEnvelope,
   ImmediateClientErrorPathRule,
+  NoiseShieldEvaluationResult,
   ProjectColorTag,
   TierName,
   MemberTokenPolicy,
@@ -105,6 +106,7 @@ export type {
   BuildBundleJob,
   BuildReproductionJob,
   CaptureRuleThresholdJobConfig,
+  NoiseShieldThresholdJobConfig,
   ClaimedRedisJob,
   CleanupRetentionJob,
   CreateRedisQueueClientInput,
@@ -174,6 +176,7 @@ export interface RawEventPersistenceOptions {
   immediateClientErrorStatuses?: number[];
   immediateClientErrorPathRules?: ImmediateClientErrorPathRule[];
   captureRule?: CaptureRuleEvaluationResult;
+  noiseShield?: NoiseShieldEvaluationResult;
 }
 
 export interface PreparedRawEvent {

@@ -208,10 +208,16 @@ export interface AlertDeliveryStore {
     severity: "low" | "medium" | "high" | "critical";
     lifecycle_event?: AlertSeverityLifecycleEvent;
   }): Promise<AlertRuleForDelivery[]>;
-  canDispatchDirectAlert?(input: { alert_id: string; project_id: string; environment: string }): Promise<boolean>;
-  createAlertDeliveryIntent(
-    input: CreateAlertDeliveryIntentInput
-  ): Promise<{ delivery_id: string | null; created: boolean; monthly_allowance?: AlertMonthlyAllowance }>;
+  canDispatchDirectAlert?(input: {
+    alert_id: string;
+    project_id: string;
+    environment: string;
+  }): Promise<boolean>;
+  createAlertDeliveryIntent(input: CreateAlertDeliveryIntentInput): Promise<{
+    delivery_id: string | null;
+    created: boolean;
+    monthly_allowance?: AlertMonthlyAllowance;
+  }>;
   markAlertDeliveryResult(
     input: MarkAlertDeliveryResultInput
   ): Promise<{ status: "delivered" | "failed" }>;
@@ -232,4 +238,9 @@ export interface AlertDeliveryStore {
     delivered: boolean;
     error_message: string | null;
   }): Promise<{ status: "delivered" | "failed" }>;
+  countRecentDeliveredAlertEmails?(input: {
+    project_id: string;
+    recipient: string;
+    since: string;
+  }): Promise<number>;
 }

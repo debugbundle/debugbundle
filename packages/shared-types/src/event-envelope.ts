@@ -155,7 +155,8 @@ const ClientDeviceInfoFields = {
   touch_capable: z.boolean().nullable(),
   language: z.string().nullable(),
   connection_type: z.string().nullable(),
-  color_scheme_preference: z.enum(["light", "dark", "no-preference"]).nullable()
+  color_scheme_preference: z.enum(["light", "dark", "no-preference"]).nullable(),
+  automated: z.boolean().optional()
 };
 
 export const MobileDeviceInfoSchema = z

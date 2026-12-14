@@ -1,4 +1,5 @@
 import {
+  FRONTEND_EXCEPTION_FINGERPRINT_VERSION,
   RESOURCE_FINGERPRINT_VERSION,
   fingerprint,
   fingerprintVersion,
@@ -7,6 +8,7 @@ import {
 export {
   FINGERPRINT_VERSION,
   RESOURCE_FINGERPRINT_VERSION,
+  FRONTEND_EXCEPTION_FINGERPRINT_VERSION,
   fingerprint,
   fingerprintVersion,
   inferMatchedFields
@@ -63,6 +65,7 @@ export interface NormalizedEvent {
   resource_host?: string | null;
   resource_path?: string | null;
   resource_type?: string;
+  route_independent_frontend?: boolean;
   incident_title?: string;
   payload: unknown;
 }
@@ -302,6 +305,10 @@ const LONG_ALPHANUMERIC_TOKEN_PATTERN =
 const LARGE_NUMBER_PATTERN = /\b\d{2,}\b/g;
 
 const DYNAMIC_SEGMENT_PATTERN = /^(?:\d+|[0-9a-f]{8}-[0-9a-f-]{27}|[A-Za-z0-9_-]{24,})$/;
+// Matches high-entropy mixed-case alphanumeric IDs (e.g. 16-char invite slugs like 5xjgaXHRd08HrmcW)
+// while avoiding false positives on kebab-case slugs or camelCase route words like OAuth2Callback.
+const MIXED_ENTROPY_ID_SEGMENT_PATTERN =
+  /^(?=[A-Za-z0-9]{12,}$)(?=(?:.*[A-Z]){2})(?=(?:.*[a-z]){2})(?=(?:.*\d){2})[A-Za-z0-9]+$/;
 
 const FRAME_NOISE_PATTERNS = ["node_modules/", "vendor/", "site-packages/", ".venv/"];
 
@@ -517,8 +524,12 @@ function decodeRouteSegment(segment: string): string {
   }
 }
 
+function matchesDynamicSegment(segment: string): boolean {
+  return DYNAMIC_SEGMENT_PATTERN.test(segment) || MIXED_ENTROPY_ID_SEGMENT_PATTERN.test(segment);
+}
+
 function isDynamicRouteSegment(segment: string): boolean {
-  if (DYNAMIC_SEGMENT_PATTERN.test(segment)) {
+  if (matchesDynamicSegment(segment)) {
     return true;
   }
 
@@ -527,14 +538,13 @@ function isDynamicRouteSegment(segment: string): boolean {
     return true;
   }
 
-  if (decodedSegment !== segment && DYNAMIC_SEGMENT_PATTERN.test(decodedSegment)) {
+  if (decodedSegment !== segment && matchesDynamicSegment(decodedSegment)) {
     return true;
   }
 
   const strippedMalformedPercent = decodedSegment.replace(/%+/g, "");
   return (
-    strippedMalformedPercent !== decodedSegment &&
-    DYNAMIC_SEGMENT_PATTERN.test(strippedMalformedPercent)
+    strippedMalformedPercent !== decodedSegment && matchesDynamicSegment(strippedMalformedPercent)
   );
 }
 
@@ -600,7 +610,7 @@ export function validateEvent(
 
 export function normalizeEvent(
   event: EventEnvelope,
-  version: FingerprintVersion = RESOURCE_FINGERPRINT_VERSION
+  version: FingerprintVersion = FRONTEND_EXCEPTION_FINGERPRINT_VERSION
 ): NormalizedEvent {
   const redactedPayload = redact(event.payload as JsonValue).redacted;
 
@@ -622,12 +632,13 @@ export function normalizeEvent(
   }
 
   if (event.event_type === "request_event") {
+    const routeTemplate = normalizeRoute(event.payload.route_template ?? event.payload.path);
     return {
       event_type: event.event_type,
       environment: event.service.environment,
       error_type: null,
-      normalized_message: `request ${event.payload.method} ${normalizeRoute(event.payload.path) ?? "/"}`,
-      route_template: normalizeRoute(event.payload.route_template ?? event.payload.path),
+      normalized_message: `request ${event.payload.method} ${routeTemplate ?? "/"}`,
+      route_template: routeTemplate,
       http_method: event.payload.method,
       http_status: event.payload.response_status,
       top_frames: [],
@@ -664,10 +675,15 @@ export function normalizeEvent(
     const topFrames = browserEvent?.opaque === true ? [] : selectTopFrames(event.payload.stack);
     const resource = describeBrowserResource(browserEvent);
     const concreteResource =
-      version === RESOURCE_FINGERPRINT_VERSION &&
+      (version === RESOURCE_FINGERPRINT_VERSION ||
+        version === FRONTEND_EXCEPTION_FINGERPRINT_VERSION) &&
       browserEvent?.opaque === true &&
       resource?.host != null &&
       resource.type !== null;
+    const routeIndependentFrontend =
+      version === FRONTEND_EXCEPTION_FINGERPRINT_VERSION &&
+      !concreteResource &&
+      browserEvent?.kind !== "resource_error";
 
     return {
       event_type: event.event_type,
@@ -682,6 +698,7 @@ export function normalizeEvent(
       resource_host: concreteResource ? resource.host : resourceIdentity.host,
       resource_path: concreteResource ? resource.path : resourceIdentity.path,
       ...(concreteResource ? { resource_type: resource.type! } : {}),
+      ...(routeIndependentFrontend ? { route_independent_frontend: true } : {}),
       ...(resource === null ? {} : { incident_title: resource.title }),
       payload: redactedPayload
     };
@@ -717,7 +734,7 @@ export function buildEventFingerprintContext(
   const version = fingerprintVersion(normalized);
   return {
     fingerprint: { version, value: fingerprint(normalized) },
-    fingerprint_aliases: (["v1", "v2"] as const)
+    fingerprint_aliases: (["v1", "v2", "v3"] as const)
       .filter((legacy) => legacy !== version && requestedVersions.includes(legacy))
       .map((legacy) => ({ version: legacy, value: fingerprint(normalizeEvent(event, legacy)) }))
   };

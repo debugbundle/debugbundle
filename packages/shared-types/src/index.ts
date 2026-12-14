@@ -456,6 +456,7 @@ export {
   normalizeImmediateClientErrorStatuses,
   normalizeImmediateClientErrorPathRules,
   getCapturePolicyOverrides,
+  getEffectiveNoiseShield,
   resolvePolicy,
   getDefaultPreset,
   classifyRequestStatus,
@@ -466,6 +467,7 @@ export {
 } from "./capture-policy.js";
 
 export { isLowValueExternalProbeRequestFailure404 } from "./request-failure-noise.js";
+export * from "./noise-shield.js";
 
 export {
   CaptureRuleActionValues,
@@ -477,6 +479,9 @@ export {
   CaptureRuleThresholdGroupByValues,
   CaptureRuleThresholdGroupBySchema,
   type CaptureRuleThresholdGroupBy,
+  CaptureRuleThresholdCountModeValues,
+  CaptureRuleThresholdCountModeSchema,
+  type CaptureRuleThresholdCountMode,
   type CaptureRuleExactUrlMatcher,
   CaptureRuleRuntimeSchema,
   type CaptureRuleRuntime,

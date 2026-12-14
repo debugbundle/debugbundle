@@ -12,7 +12,9 @@ describe("browser resource evidence", () => {
   it.each([
     ["https://www.googletagmanager.com/gtm.js", "Google Tag Manager", "tag_manager"],
     ["https://connect.facebook.net/en_US/fbevents.js", "Meta Pixel", "advertising"],
+    ["https://connect.facebook.net/signals/config/123456789", "Meta Pixel", "advertising"],
     ["https://www.clarity.ms/tag/abc123", "Microsoft Clarity", "analytics"],
+    ["https://scripts.clarity.ms/0.8.71/clarity.js", "Microsoft Clarity", "analytics"],
     [
       "https://www.googletagmanager.com/gtag/js?id=G-test",
       "Google tag (Analytics / Ads)",

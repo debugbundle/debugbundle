@@ -29,14 +29,22 @@ import {
   queueAllowanceLimitReachedNotification
 } from "../../../../packages/storage/src/index.js";
 import {
+  DEFAULT_NOISE_SHIELD,
   getTierCapabilities,
   EVENT_INGESTION_MAX_BODY_BYTES,
   resolvePolicy,
   PRESET_DEFAULTS,
   shouldCaptureEvent,
   getDefaultPreset,
-  isSelfHostMode
+  isSelfHostMode,
+  type NoiseShieldEvaluationResult
 } from "../../../../packages/shared-types/src/index.js";
+import {
+  applyNoiseShieldEventClass,
+  evaluateEventNoiseShield,
+  recordNoiseShieldHitsBestEffort,
+  type NoiseShieldHitRecord
+} from "./ingestion-noise-shield.js";
 import {
   applyCaptureRuleEventClass,
   buildCaptureRuleEvaluationContext,
@@ -357,7 +365,8 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
     const defaultPreset = getDefaultPreset(project.organization_plan);
     let capturePolicy: ResolvedCapturePolicy = {
       preset: defaultPreset,
-      ...PRESET_DEFAULTS[defaultPreset]
+      ...PRESET_DEFAULTS[defaultPreset],
+      noise_shield: DEFAULT_NOISE_SHIELD
     };
     if (dependencies.capturePolicyManagement !== undefined) {
       const policyRecord = await dependencies.capturePolicyManagement.getCapturePolicyForProject({
@@ -387,10 +396,12 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
       )
     );
     let matchedRuleHits: Array<{ event_index: number; rule_id: string; matched_at: string }> = [];
+    let noiseShieldHits: NoiseShieldHitRecord[] = [];
     const acceptedEvents: Array<{
       index: number;
       event: ReturnType<typeof redactEvent>;
       captureRule: CaptureRuleEvaluationResult | null;
+      noiseShield: NoiseShieldEvaluationResult | null;
       eventClass: EventClass;
     }> = [];
 
@@ -521,6 +532,39 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
           continue;
         }
 
+        const noiseShield = evaluateEventNoiseShield({
+          event: entry.event,
+          capturePolicy,
+          captureRule
+        });
+
+        if (noiseShield !== null) {
+          noiseShieldHits.push({
+            event_index: entry.index,
+            project_id: originFor(entry.index),
+            shield_key: noiseShield.shield_key,
+            outcome: noiseShield.outcome,
+            sample_title: noiseShield.sample_title,
+            matched_at: now.toISOString()
+          });
+        }
+
+        if (noiseShield?.outcome === "dropped") {
+          errors.push({ index: entry.index, reason: "noise_shield_dropped" });
+          rejectedMetricEvents.push({
+            event_id: entry.event.event_id,
+            reason: "noise_shield_dropped"
+          });
+          rejectedDiagnosticEvents.push(
+            buildRejectedDiagnosticFromEvent({
+              project_id: originFor(entry.index),
+              rejection_reason: "noise_shield_dropped",
+              event: entry.event
+            })
+          );
+          continue;
+        }
+
         if (captureRule !== null) {
           matchedRuleHits.push({
             event_index: entry.index,
@@ -529,13 +573,18 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
           });
         }
 
+        const ruleEventClass = applyCaptureRuleEventClass({
+          event_class: baseEventClass,
+          capture_rule: captureRule
+        });
         acceptedEvents.push({
           index: entry.index,
           event: entry.event,
           captureRule,
-          eventClass: applyCaptureRuleEventClass({
-            event_class: baseEventClass,
-            capture_rule: captureRule
+          noiseShield,
+          eventClass: applyNoiseShieldEventClass({
+            event_class: ruleEventClass,
+            noise_shield: noiseShield
           })
         });
         capturedEvents.push(entry);
@@ -559,33 +608,51 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
     let allowance: RawIngestionAllowance | undefined;
     let debugEventsToPersist = acceptedEvents;
     const atomic = isSelfHostMode() ? undefined : dependencies.ingestionPersistence.rawAdmission;
-    const preparedEvents = new Map<number, { prepared: PreparedRawEvent; decision: RawIngestionDecision }>();
+    const preparedEvents = new Map<
+      number,
+      { prepared: PreparedRawEvent; decision: RawIngestionDecision }
+    >();
     const rejections = new Map<number, "monthly_quota_exceeded" | "invalid_event">();
     const persistenceOptions = (
       captureRule: CaptureRuleEvaluationResult | null,
+      noiseShield: NoiseShieldEvaluationResult | null,
       eventType: string
     ): RawEventPersistenceOptions => ({
       receivedAt: now.toISOString(),
       capturePreset: capturePolicy.preset,
-      ...(eventType === "request_event" && capturePolicy.capture_request_events === "all" && captureRule === null
+      ...(eventType === "request_event" &&
+      capturePolicy.capture_request_events === "all" &&
+      captureRule === null
         ? { requestRouteEvidence: true as const }
         : {}),
       immediateClientErrorStatuses: capturePolicy.immediate_client_error_statuses,
       immediateClientErrorPathRules: capturePolicy.immediate_client_error_path_rules,
-      ...(captureRule === null ? {} : { captureRule })
+      ...(captureRule === null ? {} : { captureRule }),
+      ...(noiseShield === null ? {} : { noiseShield })
     });
 
-    if (project.organization_id !== undefined && atomic !== undefined && acceptedEvents.length > 0) {
+    if (
+      project.organization_id !== undefined &&
+      atomic !== undefined &&
+      acceptedEvents.length > 0
+    ) {
       const prepared = [];
       for (const entry of acceptedEvents) {
-        const raw = await atomic.prepare(entry.event, originFor(entry.index), persistenceOptions(entry.captureRule, entry.event.event_type));
+        const raw = await atomic.prepare(
+          entry.event,
+          originFor(entry.index),
+          persistenceOptions(entry.captureRule, entry.noiseShield, entry.event.event_type)
+        );
         prepared.push({ entry, raw });
       }
-      const admitted = await atomic.reserve(project.organization_id, prepared.map(({ entry, raw }) => ({
-        job: raw.job,
-        event_class: entry.eventClass,
-        body_sha256: createHash("sha256").update(raw.body).digest("hex")
-      })));
+      const admitted = await atomic.reserve(
+        project.organization_id,
+        prepared.map(({ entry, raw }) => ({
+          job: raw.job,
+          event_class: entry.eventClass,
+          body_sha256: createHash("sha256").update(raw.body).digest("hex")
+        }))
+      );
       allowance = admitted.allowance;
       prepared.forEach(({ entry, raw }, offset) => {
         const decision = admitted.decisions[offset];
@@ -628,14 +695,17 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
         if (reason === undefined) return true;
         errors.push({ index, reason });
         rejectedMetricEvents.push({ event_id: event.event_id, reason });
-        rejectedDiagnosticEvents.push(buildRejectedDiagnosticFromEvent({
-          project_id: originFor(index),
-          rejection_reason: reason,
-          event
-        }));
+        rejectedDiagnosticEvents.push(
+          buildRejectedDiagnosticFromEvent({
+            project_id: originFor(index),
+            rejection_reason: reason,
+            event
+          })
+        );
         return false;
       });
       matchedRuleHits = matchedRuleHits.filter(({ event_index }) => !rejections.has(event_index));
+      noiseShieldHits = noiseShieldHits.filter(({ event_index }) => !rejections.has(event_index));
 
       if (allowance !== undefined && [...rejections.values()].includes("monthly_quota_exceeded")) {
         if (dependencies.operationalEmailDelivery !== undefined) {
@@ -681,7 +751,7 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
     }
 
     let accepted = 0;
-    for (const { index, event, captureRule } of debugEventsToPersist) {
+    for (const { index, event, captureRule, noiseShield } of debugEventsToPersist) {
       const prepared = preparedEvents.get(index);
       if (prepared !== undefined && atomic !== undefined) {
         const { decision } = prepared;
@@ -692,7 +762,11 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
           await atomic.persist(prepared.prepared);
         }
       } else {
-        await dependencies.ingestionPersistence.persistAndEnqueue(event, originFor(index), persistenceOptions(captureRule, event.event_type));
+        await dependencies.ingestionPersistence.persistAndEnqueue(
+          event,
+          originFor(index),
+          persistenceOptions(captureRule, noiseShield, event.event_type)
+        );
       }
       accepted += 1;
     }
@@ -769,6 +843,12 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
         )
       );
     }
+
+    await recordNoiseShieldHitsBestEffort({
+      store: dependencies.noiseShieldStore,
+      log: request.log,
+      hits: noiseShieldHits
+    });
 
     const responseBody = await completeIngestion({
       dependencies,

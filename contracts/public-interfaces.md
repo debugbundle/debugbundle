@@ -2617,7 +2617,15 @@ Response `200`:
     "immediate_client_error_statuses": [401, 403, 409, 422],
     "immediate_client_error_path_rules": [
       { "status_code": 404, "path_pattern": "/checkout/*", "methods": ["GET", "POST"] }
-    ]
+    ],
+    "noise_shield": {
+      "filter_bots_and_crawlers": true,
+      "filter_browser_extensions": true,
+      "filter_opaque_script_errors": true,
+      "filter_browser_quirks_and_legacy": true,
+      "smart_resource_filtering": true,
+      "demote_rate_limit_429": true
+    }
   },
   "overrides": {
     "capture_logs": "off | warning | error | info | null",
@@ -2625,7 +2633,16 @@ Response `200`:
     "capture_breadcrumbs": "local_only | exception_only | standalone | null",
     "capture_probe_events": "buffer_only | standalone_when_activated | null",
     "immediate_client_error_statuses": null,
-    "immediate_client_error_path_rules": null
+    "immediate_client_error_path_rules": null,
+    "noise_shield": null
+  },
+  "noise_shield_stats": {
+    "window_days": 7,
+    "total_filtered": 0,
+    "dropped_count": 0,
+    "demoted_count": 0,
+    "thresholded_count": 0,
+    "by_shield": []
   },
   "access_mode": "editable | preview"
 }
@@ -2654,7 +2671,11 @@ Request body (all fields optional):
   "immediate_client_error_statuses": [401, 403, 409, 422],
   "immediate_client_error_path_rules": [
     { "status_code": 404, "path_pattern": "/checkout/*", "methods": ["GET", "POST"] }
-  ]
+  ],
+  "noise_shield": {
+    "filter_bots_and_crawlers": true,
+    "smart_resource_filtering": false
+  }
 }
 ```
 
@@ -2670,6 +2691,7 @@ Response `200`: same shape as GET response with updated values.
 - `null` for `immediate_client_error_statuses` means `use preset default`; `[]` means explicit `none`
 - `immediate_client_error_path_rules` must contain at most 25 rules; each rule uses a `4xx` `status_code`, a `path_pattern` that starts with `/` and may use only a terminal `*` wildcard, and optional HTTP `methods` normalized to uppercase
 - `null` for `immediate_client_error_path_rules` means `use preset default`; `[]` means explicit `none`
+- `noise_shield` accepts a partial object mapping any of the six shield keys (`filter_bots_and_crawlers`, `filter_browser_extensions`, `filter_opaque_script_errors`, `filter_browser_quirks_and_legacy`, `smart_resource_filtering`, `demote_rate_limit_429`) to `boolean | null` (merged onto existing overrides; `null` clears that key back to the default `true`), or top-level `null` to reset all six shields to default-on; omitted `noise_shield` preserves existing overrides. Explicit project capture rules always take precedence over Noise Shield; events dropped by Noise Shield return rejection reason `noise_shield_dropped`
 - Free-tier projects cannot set `capture_probe_events` to `standalone_when_activated` (returns 403)
 - Omitted override fields keep their existing override state; on a project with no saved capture-policy row yet, omitted overrides behave as `null` and resolve from preset defaults
 - Plain members receive `403 { "error": "forbidden" }` on update attempts
@@ -2710,7 +2732,7 @@ Authorization: Bearer dbundle_member_...  (or browser session, owner/admin only)
 Content-Type: application/json
 ```
 
-Request body matches the shared capture-rule schema and supports `action: "demote" | "sample" | "drop"` plus matcher fields such as `event_types`, `services`, `environments`, `runtime`, `browser_event_kind`, `browser_event_opaque`, `browser_page_visibility_state`, `browser_page_ready_state`, `browser_target_tag_name`, `browser_target_attributes`, `client_kind`, `bot_family`, `message_equals`, `message_contains`, `error_name`, `resource_url`, `request_url`, `status_codes`, `first_party`, and optional `fingerprint`. `browser_target_attributes` accepts the bounded keys `rel`, `as`, `type`, `media`, `cross_origin`, `async`, `defer`, and `integrity_present`; string fields are trimmed and lowercased and every requested field must be present and equal. Exact-fingerprint matchers are evaluated at ingestion against the server-derived, versioned canonical fingerprint used by worker grouping; clients do not provide or control the evaluated fingerprint.
+Request body matches the shared capture-rule schema and supports `action: "demote" | "sample" | "drop" | "threshold" | "allow"`, optional `threshold_count_mode: "events" | "distinct_sessions"` on `threshold` rules (defaulting to `"events"`), plus matcher fields such as `event_types`, `services`, `environments`, `runtime`, `browser_event_kind`, `browser_event_opaque`, `browser_page_visibility_state`, `browser_page_ready_state`, `browser_target_tag_name`, `browser_target_attributes`, `client_kind`, `bot_family`, `message_equals`, `message_contains`, `error_name`, `resource_url`, `resource_urls`, `request_url`, `status_codes`, `first_party`, and optional `fingerprint`. `browser_target_attributes` accepts the bounded keys `rel`, `as`, `type`, `media`, `cross_origin`, `async`, `defer`, and `integrity_present`; string fields are trimmed and lowercased and every requested field must be present and equal. Exact-fingerprint matchers are evaluated at ingestion against the server-derived, versioned canonical fingerprint used by worker grouping; clients do not provide or control the evaluated fingerprint.
 
 If any active rule uses page lifecycle, target tag, or target-attribute predicates, `GET /v1/sdk/config` returns an empty capture-rule list. A credential with multiple origin namespaces also receives an empty rule list because installed SDKs cannot enforce origin snapshots. Hosted ingestion evaluates the entire set. This preserves rule precedence when older SDKs cannot evaluate every predicate, including broad local drops overridden by narrower hosted rules.
 
@@ -3503,9 +3525,10 @@ debugbundle capture-policy set [--project <id>] --preset <minimal|balanced|inves
 debugbundle capture-policy set [--project <id>] --override capture_logs=warning --override capture_request_events=failures_only [--json]
 debugbundle capture-policy set [--project <id>] --override capture_diagnostic_context=<true|false|null> [--json]
 debugbundle capture-policy set [--project <id>] --client-error-incidents <preset-default|none|recommended|custom> [--client-error-statuses <401,403,...>] [--client-error-path-rule <404=/checkout/*@GET,POST>] [--client-error-path-rules-json <json>] [--json]
+debugbundle capture-policy set [--project <id>] --noise-shield <key=true|false|null> [--noise-shield-json <json|null>] [--json]
 ```
 
-`capture-policy get` displays the project's current resolved policy plus raw override semantics for client error incidents. `capture-policy set` updates the preset and/or individual override fields via `--override key=value` (use `null` to clear an override), and also supports the dedicated client-error incident mode flags shown above. `--client-error-path-rule` promotes a specific `4xx` status and path pattern without promoting that status globally. Owner-only.
+`capture-policy get` displays the project's current resolved policy, resolved Noise Shield toggles with 7-day filtered stats, and raw override semantics for client error incidents. `capture-policy set` updates the preset, individual override fields via `--override key=value` (use `null` to clear an override), built-in Noise Shield toggles via repeatable `--noise-shield <key=true|false|null>` or `--noise-shield-json <json|null>`, and dedicated client-error incident mode flags shown above. `--client-error-path-rule` promotes a specific `4xx` status and path pattern without promoting that status globally. Owner/admin only.
 
 ### 2.12a Capture Rule Commands
 

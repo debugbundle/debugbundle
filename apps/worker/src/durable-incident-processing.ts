@@ -16,6 +16,7 @@ import {
   createPostgresAccountAnalyticsStore,
   createPostgresAnalyticsCorrelationStore,
   createPostgresCaptureRuleThresholdStore,
+  createPostgresNoiseShieldStore,
   createPostgresImprovementOpportunityStore,
   createPostgresMetadataStore,
   type Queryable,
@@ -191,6 +192,7 @@ export function createDurableIncidentProcessing(input: {
             }
           },
           captureRuleThresholdStore: createPostgresCaptureRuleThresholdStore(tx),
+          noiseShieldStore: createPostgresNoiseShieldStore(tx),
           analyticsCorrelationStore: createPostgresAnalyticsCorrelationStore(tx),
           frequencyCounter: {
             recordOccurrence: (event) => input.frequencyCounter.recordOccurrence(event, tx)

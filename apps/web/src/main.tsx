@@ -10,7 +10,7 @@ import { createRoot } from "react-dom/client";
 
 import { isPublicStatusLocation } from "./lib/public-status-routing.js";
 import { App } from "./app.js";
-import { initializeWebDogfooding, observeWebAnalyticsConsentWithdrawal } from "./lib/dogfooding.js";
+import { initializeWebDogfooding } from "./lib/dogfooding.js";
 import "./styles/globals.css";
 
 const container = document.getElementById("root");
@@ -21,7 +21,6 @@ if (container === null) {
 
 if (!isPublicStatusLocation(import.meta.env.VITE_PUBLIC_STATUS_PAGE_BASE_URL, window.location)) {
   initializeWebDogfooding(import.meta.env);
-  observeWebAnalyticsConsentWithdrawal();
 }
 
 createRoot(container).render(

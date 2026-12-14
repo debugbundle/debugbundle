@@ -41,9 +41,9 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 ## 3. Domain & Shared Packages (`packages/`)
 
 ### Schemas, Privacy & Capture Foundation
-- `packages/shared-types` — Published (`@debugbundle/shared-types`). Canonical Zod v4 schemas and types for events, bundles, analytics, security events, capture rules, alert scopes, tier capabilities (`tier-capabilities.ts`), and USD billing catalog (`billing-catalog.ts`).
+- `packages/shared-types` — Published (`@debugbundle/shared-types`). Canonical Zod v4 schemas and types for events, bundles, analytics, security events, capture policies & built-in Noise Shield (`noise-shield.ts`, `noise-shield-schemas.ts`), capture rules, alert scopes, tier capabilities (`tier-capabilities.ts`), and USD billing catalog (`billing-catalog.ts`).
 - `packages/redaction` — Published (`@debugbundle/redaction`). Mandatory secret/PII redaction (`SEC-21`/`SEC-22`), exact-key redaction, `SEC-23a` protocol preservation, and browser stack URL sanitization.
-- `packages/event-normalizer` — Event normalization, fingerprinting, multiline/timer exception classification, local correlation scoping, and security-watch classification.
+- `packages/event-normalizer` — Event normalization, route-independent `v4` frontend exception and `v3` browser-resource fingerprinting, `route_template`-aware request normalization, multiline/timer exception classification, local correlation scoping, and security-watch classification.
 - `packages/log-parser` — Bounded log decoders for canonical NDJSON, Pino, Go JSON, and PHP/Apache formats.
 - `packages/runtime-logger` — Privacy-projecting Pino logger for API and worker processes.
 
@@ -56,8 +56,8 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 
 ### Auth, Storage & Integrations
 - `packages/auth` — Session cookies, email-code verification, Cloudflare Turnstile verification (`turnstile.ts`), member/project token hashing, project/organization authorization (`project-authorization.ts`), and OAuth/OIDC helpers.
-- `packages/storage` — PostgreSQL stores, ordered forward migrations (`migrations/`), fail-closed schema readiness guards, S3 bounded object reader/writer/namespace cleanup, Redis rate-limit/queue/coordination adapters, and durable `worker_jobs` store.
-- `packages/email` — Provider-agnostic email abstraction (SES/SMTP/local) and templates for auth, invites, alerts, digests, security, billing, Smart Reports, and creator notifications.
+- `packages/storage` — PostgreSQL stores, ordered forward migrations (`migrations/`), fail-closed schema readiness guards, Noise Shield stats/threshold storage (`noise-shield-store.ts`, `noise-shield-schema.ts`), S3 bounded object reader/writer/namespace cleanup, Redis rate-limit/queue/coordination adapters, and durable `worker_jobs` store.
+- `packages/email` — Provider-agnostic email abstraction (SES/SMTP/local) and templates (`alert-emails.ts`, `index.ts`) for auth, invites, alerts, digests (with conditional noise-management footer), security, billing, Smart Reports, and creator notifications.
 - `packages/billing` — Stripe catalog/config (`stripe-config.ts`), checkout admission, upgrade/plan-change quotes & schedules, and webhook transaction orchestration.
 - `packages/referrals` — Browser-safe commercial/programme policy schemas, signed offer quotes, offer-selection comparison, cash/ledger rules, and payout preferences.
 - `packages/mcp-core` — Shared MCP tool registry, schemas, bounded projections, and OpenAI-safe read-only handlers (used by both `apps/mcp` and `apps/api` without cross-app imports).
@@ -72,8 +72,8 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 
 ### Ingestion → Worker → Bundle Flow
 1. SDK or CLI posts batches to `apps/api` (`POST /v1/events`) authenticated by a write-only project token.
-2. API validates with `shared-types`, applies `redaction`, writes raw batch to S3, enqueues a lightweight pointer in Redis, and returns `202`.
-3. `apps/worker` adopts the Redis job into Postgres `worker_jobs` before Redis ACK, runs `event-normalizer`, applies `capture_rules` (including rolling-window thresholds), groups incidents, triggers `bundle-engine` + `repro-engine` + `request-security`, writes artifacts to S3, and enqueues delivery jobs in an independent lane.
+2. API validates with `shared-types`, applies `redaction`, evaluates explicit `capture_rules` followed by built-in Noise Shield (`ingestion-noise-shield.ts`), writes raw batch to S3, enqueues a lightweight pointer in Redis, and returns `202`.
+3. `apps/worker` adopts the Redis job into Postgres `worker_jobs` before Redis ACK, runs `event-normalizer`, enforces capture-rule and Noise Shield rolling-window thresholds (supporting raw events and distinct sessions), groups incidents, triggers `bundle-engine` + `repro-engine` + `request-security`, writes artifacts to S3, and enqueues delivery jobs in an independent lane.
 
 ### Official OpenAI MCP Flow
 - Hosted OAuth 2.1/OIDC (`apps/api/src/routes/oauth*`, backed by `oidc-provider` + Postgres adapter + Redis `jti`/rate coordination) issues audience-bound tokens exclusively for `https://mcp.debugbundle.com`.

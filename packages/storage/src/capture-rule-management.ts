@@ -112,7 +112,8 @@ export function createCaptureRuleManagement(
             ? {
                 threshold_count: null,
                 threshold_window_seconds: null,
-                threshold_group_by: null
+                threshold_group_by: null,
+                threshold_count_mode: null
               }
             : {})
         };
@@ -142,7 +143,8 @@ export function createCaptureRuleManagement(
             input.update.enabled !== undefined ||
             input.update.threshold_count !== undefined ||
             input.update.threshold_window_seconds !== undefined ||
-            input.update.threshold_group_by !== undefined)
+            input.update.threshold_group_by !== undefined ||
+            input.update.threshold_count_mode !== undefined)
         ) {
           await tx.query("DELETE FROM capture_rule_threshold_events WHERE rule_id = $1", [
             updated.id

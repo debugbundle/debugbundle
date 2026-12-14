@@ -490,6 +490,36 @@ export const SYSTEM_EMAIL_REVIEW_ENTRIES: readonly SystemEmailReviewEntry[] = [
     }
   },
   {
+    id: "alert-email-noise-hint",
+    title: "Alert delivery email (with noise-management footer)",
+    category: "alerts",
+    recipient: "Configured alert recipient",
+    trigger:
+      "Shown conditionally when noisy incident patterns or elevated 24h email volume are detected",
+    requiredInV1: false,
+    implementationStatus: "implemented",
+    notes:
+      "Footer is suppressed for clean high/critical crashes, security findings, and availability outages.",
+    get preview() {
+      return renderAlertEmail({
+        conditionType: "new_incident",
+        incidentId: "inc_noisy_456",
+        projectName: "Storefront Web",
+        occurredAt: "2026-05-18T09:12:00.000Z",
+        serviceName: "storefront-web",
+        environment: "production",
+        severity: "low",
+        incidentUrl: SAMPLE_INCIDENT_URL,
+        bundleUrl: SAMPLE_BUNDLE_URL,
+        brandMarkUrl: SAMPLE_EMAIL_BRAND_MARK_URL,
+        noiseManagementHint: {
+          dailyDigestUrl: "https://app.debugbundle.local/settings#notifications",
+          mode: "immediate"
+        }
+      });
+    }
+  },
+  {
     id: "daily-incident-digest",
     title: "Daily incident digest (two projects)",
     category: "alerts",

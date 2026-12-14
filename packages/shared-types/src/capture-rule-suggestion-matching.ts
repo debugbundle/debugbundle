@@ -18,7 +18,8 @@ function sameAction(rule: CaptureRule, suggestion: CaptureRuleCreate): boolean {
     rule.sample_event_class === suggestion.sample_event_class &&
     (rule.threshold_count ?? null) === (suggestion.threshold_count ?? null) &&
     (rule.threshold_window_seconds ?? null) === (suggestion.threshold_window_seconds ?? null) &&
-    (rule.threshold_group_by ?? null) === (suggestion.threshold_group_by ?? null)
+    (rule.threshold_group_by ?? null) === (suggestion.threshold_group_by ?? null) &&
+    (rule.threshold_count_mode ?? "events") === (suggestion.threshold_count_mode ?? "events")
   );
 }
 

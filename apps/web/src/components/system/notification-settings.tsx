@@ -35,9 +35,28 @@ const channelLabels: Record<NotificationChannel, string> = {
   discord: "Discord",
   webhook: "Alert webhooks"
 };
-export function NotificationSettings({ projectId }: { projectId?: string }): JSX.Element {
+export function NotificationSettings({
+  projectId,
+  collapsible,
+  initialOpen = false
+}: {
+  projectId?: string;
+  collapsible?: boolean;
+  initialOpen?: boolean;
+}): JSX.Element {
+  const isCollapsible = collapsible ?? projectId !== undefined;
   const [audience, setAudience] = useState<NotificationAudience>("personal");
+  const [open, setOpen] = useState(initialOpen);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const id = useId();
+  useEffect(() => {
+    if (initialOpen) {
+      setOpen(true);
+      if (typeof containerRef.current?.scrollIntoView === "function") {
+        containerRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+  }, [initialOpen]);
   const description = projectId
     ? "Inherit account defaults or customize delivery for this project."
     : "Manage delivery across your projects, including projects added later.";
@@ -71,18 +90,27 @@ export function NotificationSettings({ projectId }: { projectId?: string }): JSX
       />
     </FieldGroup>
   );
-  return projectId ? (
-    <CollapsibleCard title="Notifications" description={description} defaultOpen={false}>
-      {content}
-    </CollapsibleCard>
-  ) : (
-    <Card>
-      <CardHeader>
-        <CardTitle>Notifications</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent>{content}</CardContent>
-    </Card>
+  return (
+    <div id="notifications" ref={containerRef}>
+      {isCollapsible ? (
+        <CollapsibleCard
+          title="Notifications"
+          description={description}
+          open={open}
+          onOpenChange={setOpen}
+        >
+          {content}
+        </CollapsibleCard>
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle>Notifications</CardTitle>
+            <CardDescription>{description}</CardDescription>
+          </CardHeader>
+          <CardContent>{content}</CardContent>
+        </Card>
+      )}
+    </div>
   );
 }
 

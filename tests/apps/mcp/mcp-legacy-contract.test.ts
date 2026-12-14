@@ -29,6 +29,31 @@ function addOptionalDiagnosticPolicy(schema: PolicySchema): void {
   };
 }
 
+function addOptionalNoiseShieldPolicy(schema: PolicySchema): void {
+  // FR-EVT-06a: additive optional Noise Shield toggle object on update_capture_policy.
+  expect(schema.properties.update.properties).not.toHaveProperty("noise_shield");
+  const nullableBoolean = { type: ["boolean", "null"] };
+  schema.properties.update.properties["noise_shield"] = {
+    anyOf: [
+      {
+        additionalProperties: false,
+        properties: {
+          demote_rate_limit_429: nullableBoolean,
+          filter_bots_and_crawlers: nullableBoolean,
+          filter_browser_extensions: nullableBoolean,
+          filter_browser_quirks_and_legacy: nullableBoolean,
+          filter_opaque_script_errors: nullableBoolean,
+          smart_resource_filtering: nullableBoolean
+        },
+        type: "object"
+      },
+      { type: "null" }
+    ],
+    description:
+      "Toggle individual built-in Noise Shield filters (all default true) or pass null to restore all defaults."
+  };
+}
+
 function discloseConnectedDoctor(tool: { description: string }): void {
   // Connected doctor already performs health/auth reads. Correct only its
   // incomplete metadata; retain the historical schema, name and approval flags.
@@ -126,6 +151,33 @@ describe("legacy MCP and OpenClaw contract", () => {
         (tool) => tool.openClawToolName === "debugbundle_update_capture_policy"
       )!.parameters
     );
+    addOptionalNoiseShieldPolicy(
+      expected.tools.result.tools.find((tool) => tool.name === "update_capture_policy")!.inputSchema
+    );
+    addOptionalNoiseShieldPolicy(
+      expected.openClaw.tools.find(
+        (tool) => tool.openClawToolName === "debugbundle_update_capture_policy"
+      )!.parameters
+    );
+    for (const tool of [
+      expected.tools.result.tools.find((item) => item.name === "get_capture_policy")!,
+      expected.openClaw.tools.find(
+        (item) => item.openClawToolName === "debugbundle_get_capture_policy"
+      )!
+    ]) {
+      expect(tool.description).toBe("Get the resolved capture policy for a project.");
+      tool.description =
+        "Get the resolved capture policy, Noise Shield settings, and 7-day Noise Shield filtered stats for a project.";
+    }
+    for (const tool of [
+      expected.tools.result.tools.find((item) => item.name === "update_capture_policy")!,
+      expected.openClaw.tools.find(
+        (item) => item.openClawToolName === "debugbundle_update_capture_policy"
+      )!
+    ]) {
+      expect(tool.description).toBe("Update the capture policy for a project.");
+      tool.description = "Update the capture policy and Noise Shield toggles for a project.";
+    }
     for (const tool of expected.tools.result.tools)
       addOptionalProjectInputs(tool.name, tool.inputSchema);
     for (const tool of expected.openClaw.tools)

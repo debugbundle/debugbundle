@@ -5,6 +5,7 @@ export type IngestionRejectedDiagnosticReason =
   | "capture_policy_rejected"
   | "capture_rule_dropped"
   | "capture_rule_sampled_out"
+  | "noise_shield_dropped"
   | "invalid_event"
   | "monthly_quota_exceeded"
   | "rate_limited"
@@ -100,7 +101,9 @@ type MalformedFailureRow = {
 };
 
 function startOfUtcDay(date: Date): string {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())).toISOString();
+  return new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+  ).toISOString();
 }
 
 function startOfUtcMonth(date: Date): string {
@@ -155,8 +158,13 @@ function buildDiagnosticKey(input: {
 export function createPostgresIngestionRejectionDiagnosticStore(input: {
   db: Queryable;
 }): IngestionRejectionDiagnosticStore {
-  function buildStore(boundDb: Queryable, manageTransactions: boolean): IngestionRejectionDiagnosticStore {
-    const inStoreTransaction = async <Result>(callback: (tx: Queryable) => Promise<Result>): Promise<Result> => {
+  function buildStore(
+    boundDb: Queryable,
+    manageTransactions: boolean
+  ): IngestionRejectionDiagnosticStore {
+    const inStoreTransaction = async <Result>(
+      callback: (tx: Queryable) => Promise<Result>
+    ): Promise<Result> => {
       if (!manageTransactions) {
         return callback(boundDb);
       }

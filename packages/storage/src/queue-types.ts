@@ -1,10 +1,13 @@
 import type {
   CapturePreset,
   CaptureRuleEvaluationResult,
+  CaptureRuleThresholdCountMode,
   CaptureRuleThresholdGroupBy,
   EventClass,
   EventEnvelope,
-  ImmediateClientErrorPathRule
+  ImmediateClientErrorPathRule,
+  NoiseShieldEvaluationResult,
+  NoiseShieldKey
 } from "../../shared-types/src/index.js";
 import type { AlertSeverityLifecycleEvent } from "./alert-lifecycle.js";
 import type { BundleBuildContext } from "./bundle-types.js";
@@ -111,6 +114,7 @@ export interface NormalizeEventsJob {
   immediate_client_error_statuses?: number[];
   immediate_client_error_path_rules?: ImmediateClientErrorPathRule[];
   capture_rule?: CaptureRuleEvaluationResult;
+  noise_shield?: NoiseShieldEvaluationResult;
 }
 
 export interface CaptureRuleThresholdJobConfig {
@@ -118,8 +122,20 @@ export interface CaptureRuleThresholdJobConfig {
   threshold_count: number;
   threshold_window_seconds: number;
   threshold_group_by: CaptureRuleThresholdGroupBy;
+  threshold_count_mode?: CaptureRuleThresholdCountMode | null;
+  session_key?: string | null;
   bucket_key: string;
   rule_updated_at: string;
+  received_at: string;
+}
+
+export interface NoiseShieldThresholdJobConfig {
+  shield_key: NoiseShieldKey;
+  threshold_count: number;
+  threshold_window_seconds: number;
+  threshold_count_mode: CaptureRuleThresholdCountMode;
+  session_key?: string | null;
+  bucket_key: string;
   received_at: string;
 }
 
@@ -130,6 +146,7 @@ export interface GroupIncidentJob {
   event_class: EventClass;
   incident_trigger?: "request_anomaly";
   capture_rule_threshold?: CaptureRuleThresholdJobConfig;
+  noise_shield_threshold?: NoiseShieldThresholdJobConfig;
   service_name: string;
   environment: string;
   fingerprint: string;

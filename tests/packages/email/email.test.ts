@@ -530,6 +530,12 @@ describe("email package", () => {
     expect(rendered.html).toContain("word-break:break-word;overflow-wrap:anywhere;");
     expect(rendered.html).toContain("text-align:right;");
     expect(rendered.html).not.toContain('class="db-email-kv-list db-email-kv-list-fixed"');
+    expect(rendered.html).toContain('<meta name="color-scheme" content="light" />');
+    expect(rendered.html).toContain("border-collapse:separate;border-spacing:0;");
+    expect(rendered.html).not.toContain('<tr class="db-email-kv-row" style="border-top:');
+    expect(rendered.html).toContain(
+      '<td class="db-email-kv-divider-cell" colspan="2" style="padding:10px 0 0 0;border-bottom:1px solid #e7e5e4;'
+    );
   });
 
   it("renders system email review previews lazily from the current templates", () => {

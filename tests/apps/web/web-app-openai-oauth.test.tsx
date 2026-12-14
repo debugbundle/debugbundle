@@ -409,13 +409,17 @@ describe("web app - OpenAI OAuth", () => {
     render(<App initialEntries={["/settings"]} />);
 
     const openAiHeading = await screen.findByRole("heading", { name: /openai connections/i });
+    const notificationsTrigger = screen.getByRole("button", { name: "Notifications" });
     const signInHeading = screen.getByRole("heading", { name: /sign-in methods/i });
     const deleteAccountHeading = screen.getByRole("heading", { name: /delete account/i });
     expect(
-      signInHeading.compareDocumentPosition(openAiHeading) & Node.DOCUMENT_POSITION_FOLLOWING
+      notificationsTrigger.compareDocumentPosition(openAiHeading) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(
-      deleteAccountHeading.compareDocumentPosition(openAiHeading) & Node.DOCUMENT_POSITION_FOLLOWING
+      openAiHeading.compareDocumentPosition(signInHeading) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      openAiHeading.compareDocumentPosition(deleteAccountHeading) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect((await screen.findAllByText("Acme Engineering"))[0]).toBeInTheDocument();
     expect(screen.queryByText("Revoked")).not.toBeInTheDocument();

@@ -92,6 +92,17 @@ export type {
   EvaluateCaptureRuleThresholdResult
 } from "./capture-rule-threshold-store.js";
 export { createPostgresCaptureRuleThresholdStore } from "./capture-rule-threshold-store.js";
+export {
+  NOISE_SHIELD_MIGRATION,
+  NOISE_SHIELD_TABLES,
+  noiseShieldSchemaAvailable
+} from "./noise-shield-schema.js";
+export type {
+  EvaluateNoiseShieldThresholdInput,
+  NoiseShieldStore,
+  ThresholdWindowCandidateRow
+} from "./noise-shield-store.js";
+export { createPostgresNoiseShieldStore, selectThresholdWindowRows } from "./noise-shield-store.js";
 export type { ImprovementSettingsStore } from "./improvement-settings-store.js";
 export { createPostgresImprovementSettingsStore } from "./improvement-settings-store.js";
 export type { AnalyticsSettingsStore } from "./analytics-settings-store.js";

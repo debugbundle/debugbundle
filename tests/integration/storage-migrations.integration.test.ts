@@ -27,6 +27,7 @@ import { AVAILABILITY_MAINTENANCE_MIGRATION } from "../../packages/storage/src/a
 import { PROJECT_INVITE_RESEND_MIGRATION } from "../../packages/storage/src/project-invite-resend-schema.js";
 import { REQUEST_ROUTE_EVIDENCE_MIGRATION } from "../../packages/storage/src/request-route-evidence-schema.js";
 import { SECURITY_MIGRATION } from "../../packages/storage/src/security-schema.js";
+import { NOISE_SHIELD_MIGRATION } from "../../packages/storage/src/noise-shield-schema.js";
 import { INCIDENT_TRENDS_MIGRATION } from "../../packages/storage/src/incident-trends-schema.js";
 import {
   createIntegrationPool,
@@ -186,7 +187,8 @@ runIntegration("storage bootstrap integration", () => {
       PROJECT_INVITE_RESEND_MIGRATION.id,
       REQUEST_ROUTE_EVIDENCE_MIGRATION.id,
       INCIDENT_TRENDS_MIGRATION.id,
-      SECURITY_MIGRATION.id
+      SECURITY_MIGRATION.id,
+      NOISE_SHIELD_MIGRATION.id
     ];
     const projectId = randomUUID();
     await seedOwnedProject({
@@ -221,6 +223,18 @@ runIntegration("storage bootstrap integration", () => {
       );
     } finally {
       await pool.query("ALTER TABLE security_findings RENAME COLUMN absent_severity TO severity");
+    }
+    await pool.query(
+      "ALTER TABLE noise_shield_daily_stats RENAME COLUMN event_count TO absent_event_count"
+    );
+    try {
+      await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
+        "noise_shield_schema_incomplete"
+      );
+    } finally {
+      await pool.query(
+        "ALTER TABLE noise_shield_daily_stats RENAME COLUMN absent_event_count TO event_count"
+      );
     }
 
     expect(migrated.applied).toEqual(forwardMigrations);
@@ -809,7 +823,12 @@ runIntegration("storage bootstrap integration", () => {
     );
 
     const migrationId = "202611240001_add_capture_rule_thresholds";
+    await pool.query("DROP TABLE noise_shield_threshold_events");
+    await pool.query("DROP TABLE noise_shield_daily_stats");
     await pool.query("DROP TABLE capture_rule_threshold_events");
+    await pool.query(
+      "ALTER TABLE capture_rules DROP CONSTRAINT IF EXISTS capture_rules_threshold_count_mode_check"
+    );
     await pool.query(
       "ALTER TABLE capture_rules DROP CONSTRAINT IF EXISTS capture_rules_threshold_group_by_check"
     );
@@ -819,17 +838,22 @@ runIntegration("storage bootstrap integration", () => {
     await pool.query(
       "ALTER TABLE capture_rules DROP CONSTRAINT IF EXISTS capture_rules_threshold_count_check"
     );
+    await pool.query("ALTER TABLE capture_rules DROP COLUMN threshold_count_mode");
     await pool.query("ALTER TABLE capture_rules DROP COLUMN threshold_group_by");
     await pool.query("ALTER TABLE capture_rules DROP COLUMN threshold_window_seconds");
     await pool.query("ALTER TABLE capture_rules DROP COLUMN threshold_count");
-    await pool.query("DELETE FROM storage_migration_ledger WHERE id = $1", [migrationId]);
+    await pool.query("ALTER TABLE capture_policies DROP COLUMN noise_shield");
+    await pool.query("DELETE FROM storage_migration_ledger WHERE id IN ($1, $2)", [
+      migrationId,
+      NOISE_SHIELD_MIGRATION.id
+    ]);
 
     await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
       `storage_schema_missing_migrations: ${migrationId}`
     );
 
     const migrated = await migrateStorageSchema(db);
-    expect(migrated.applied).toEqual([migrationId]);
+    expect(migrated.applied).toEqual([migrationId, NOISE_SHIELD_MIGRATION.id]);
     await expect(assertStorageSchemaMigrationsApplied(db)).resolves.toBeUndefined();
     expect((await migrateStorageSchema(db)).applied).toEqual([]);
 

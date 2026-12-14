@@ -1,11 +1,15 @@
 import {
   ImmediateClientErrorPathRulesSchema,
+  NOISE_SHIELD_KEYS,
+  NoiseShieldOverridesSchema,
   RECOMMENDED_IMMEDIATE_CLIENT_ERROR_STATUSES
 } from "../../../packages/shared-types/src/index.js";
 import type {
   CapturePolicyUpdate,
   CaptureRuleCreate,
-  CaptureRuleUpdate
+  CaptureRuleUpdate,
+  NoiseShieldKey,
+  NoiseShieldOverrides
 } from "../../../packages/shared-types/src/index.js";
 import {
   getCapturePolicyWithAuthCommand as defaultGetCapturePolicyCommand,
@@ -126,12 +130,11 @@ export async function handleCapturePolicyCommand(
       throw new CliInputError("Missing required option --project.");
     }
 
-    const run = action === "get"
-      ? dependencies.getCapturePolicyCommand ?? defaultGetCapturePolicyCommand
-      : listRequestRouteSuggestionsWithAuthCommand;
-    return await run(
-      appendCommonAuthOptions(parsedArgv, { projectId })
-    );
+    const run =
+      action === "get"
+        ? (dependencies.getCapturePolicyCommand ?? defaultGetCapturePolicyCommand)
+        : listRequestRouteSuggestionsWithAuthCommand;
+    return await run(appendCommonAuthOptions(parsedArgv, { projectId }));
   }
 
   if (action === "set") {
@@ -144,7 +147,9 @@ export async function handleCapturePolicyCommand(
       "client-error-incidents",
       "client-error-statuses",
       "client-error-path-rule",
-      "client-error-path-rules-json"
+      "client-error-path-rules-json",
+      "noise-shield",
+      "noise-shield-json"
     ]);
     ensureNoExtraPositionals(parsedArgv, 2);
 
@@ -245,6 +250,42 @@ export async function handleCapturePolicyCommand(
       update.immediate_client_error_path_rules = ImmediateClientErrorPathRulesSchema.parse(
         clientErrorPathRuleOptions.map(parseClientErrorPathRuleOption)
       );
+    }
+
+    const noiseShieldOptions = readStringListOption(parsedArgv, "noise-shield") ?? [];
+    const noiseShieldJson = readJsonOption(parsedArgv, "noise-shield-json");
+    if (noiseShieldOptions.length > 0 && noiseShieldJson !== undefined) {
+      throw new CliInputError("Use either --noise-shield or --noise-shield-json, not both.");
+    }
+    if (noiseShieldJson !== undefined) {
+      if (noiseShieldJson === null) {
+        update.noise_shield = null;
+      } else {
+        const parsed = NoiseShieldOverridesSchema.safeParse(noiseShieldJson);
+        if (!parsed.success) {
+          throw new CliInputError("Invalid value for --noise-shield-json.");
+        }
+        update.noise_shield = parsed.data;
+      }
+    }
+    if (noiseShieldOptions.length > 0) {
+      const shieldPatch: NoiseShieldOverrides = {};
+      for (const entry of noiseShieldOptions) {
+        const separatorIndex = entry.indexOf("=");
+        if (separatorIndex <= 0 || separatorIndex === entry.length - 1) {
+          throw new CliInputError("Invalid value for --noise-shield.");
+        }
+        const key = entry.slice(0, separatorIndex);
+        const rawValue = entry.slice(separatorIndex + 1);
+        if (!(NOISE_SHIELD_KEYS as readonly string[]).includes(key)) {
+          throw new CliInputError(`Unknown Noise Shield key: ${key}`);
+        }
+        if (rawValue !== "true" && rawValue !== "false" && rawValue !== "null") {
+          throw new CliInputError("Invalid value for --noise-shield.");
+        }
+        shieldPatch[key as NoiseShieldKey] = rawValue === "null" ? null : rawValue === "true";
+      }
+      update.noise_shield = shieldPatch;
     }
 
     if (Object.keys(update).length === 0) {

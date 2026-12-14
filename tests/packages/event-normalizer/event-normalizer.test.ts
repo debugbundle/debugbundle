@@ -161,7 +161,8 @@ describe("event-normalizer", () => {
       },
       payload: {
         name: "TypeError",
-        message: "User 123 failed at 2026-03-10T10:10:10.000Z with id 550e8400-e29b-41d4-a716-446655440000",
+        message:
+          "User 123 failed at 2026-03-10T10:10:10.000Z with id 550e8400-e29b-41d4-a716-446655440000",
         stack: "TypeError: boom\\n at src/checkout.ts:10:2",
         handled: false,
         request: {
@@ -341,13 +342,13 @@ describe("event-normalizer", () => {
         level: "error",
         message:
           "SQLSTATE[08006] [7] connection to server at " +
-          "\"ls-f4e27e598f75398e5dff8de15f8c745a6c59858a.c502662kgtwo.eu-central-1.rds.amazonaws.com\" " +
-          "(172.26.14.174), port 5432 failed: FATAL:  no pg_hba.conf entry for host \"172.26.14.174\", " +
-          "user \"saycheese_admin\", database \"say_cheese\", SSL encryption\nconnection to server at " +
-          "\"ls-f4e27e598f75398e5dff8de15f8c745a6c59858a.c502662kgtwo.eu-central-1.rds.amazonaws.com\" " +
-          "(172.26.14.174), port 5432 failed: FATAL:  no pg_hba.conf entry for host \"172.26.14.174\", " +
-          "user \"saycheese_admin\", database \"say_cheese\", no encryption " +
-          "(Connection: pgsql, SQL: select * from \"sessions\" where \"id\" = dL1FUsfsgOzi1g6dQL98CY0riaCwPLgSpQomOdOk limit 1)",
+          '"ls-f4e27e598f75398e5dff8de15f8c745a6c59858a.c502662kgtwo.eu-central-1.rds.amazonaws.com" ' +
+          '(172.26.14.174), port 5432 failed: FATAL:  no pg_hba.conf entry for host "172.26.14.174", ' +
+          'user "saycheese_admin", database "say_cheese", SSL encryption\nconnection to server at ' +
+          '"ls-f4e27e598f75398e5dff8de15f8c745a6c59858a.c502662kgtwo.eu-central-1.rds.amazonaws.com" ' +
+          '(172.26.14.174), port 5432 failed: FATAL:  no pg_hba.conf entry for host "172.26.14.174", ' +
+          'user "saycheese_admin", database "say_cheese", no encryption ' +
+          '(Connection: pgsql, SQL: select * from "sessions" where "id" = dL1FUsfsgOzi1g6dQL98CY0riaCwPLgSpQomOdOk limit 1)',
         attributes: {}
       }
     });
@@ -393,8 +394,8 @@ describe("event-normalizer", () => {
         level: "error",
         message:
           "SQLSTATE[23505]: Unique violation: 7 ERROR: duplicate key value violates unique constraint " +
-          "\"users_email_unique\" (Connection: pgsql, SQL: insert into \"users\" " +
-          "(\"email\", \"external_id\", \"created_at\") values ('jane@example.com', " +
+          '"users_email_unique" (Connection: pgsql, SQL: insert into "users" ' +
+          '("email", "external_id", "created_at") values (\'jane@example.com\', ' +
           "'usr_29QkY4P8PzK4q8v7mJ2JfL1j', '2026-03-10T10:10:10.000Z'))",
         attributes: {}
       }
@@ -402,8 +403,10 @@ describe("event-normalizer", () => {
 
     const normalized = normalizeEvent(event);
 
-    expect(normalized.normalized_message).toContain("duplicate key value violates unique constraint");
-    expect(normalized.normalized_message).toContain("(Connection: pgsql, SQL: insert into \"users\"");
+    expect(normalized.normalized_message).toContain(
+      "duplicate key value violates unique constraint"
+    );
+    expect(normalized.normalized_message).toContain('(Connection: pgsql, SQL: insert into "users"');
     expect(normalized.normalized_message).not.toContain("jane@example.com");
     expect(normalized.normalized_message).not.toContain("usr_29QkY4P8PzK4q8v7mJ2JfL1j");
     expect(normalized.normalized_message).not.toContain("2026-03-10T10:10:10.000Z");
@@ -726,7 +729,8 @@ describe("event-normalizer", () => {
       payload: {
         name: "Error",
         message: "Browser resource load error",
-        stack: "Error: Browser resource load error\\n    at chunkLoader (https://app.example/assets/chunk.js:42:1)",
+        stack:
+          "Error: Browser resource load error\\n    at chunkLoader (https://app.example/assets/chunk.js:42:1)",
         route: "/checkout",
         browser: {
           name: "Chrome",
@@ -758,7 +762,8 @@ describe("event-normalizer", () => {
       payload: {
         name: "Error",
         message: "Browser resource load error",
-        stack: "Error: Browser resource load error\\n    at chunkLoader (https://app.example/assets/chunk.js:99:1)",
+        stack:
+          "Error: Browser resource load error\\n    at chunkLoader (https://app.example/assets/chunk.js:99:1)",
         route: "/checkout",
         browser: {
           name: "Chrome",
@@ -789,7 +794,13 @@ describe("event-normalizer", () => {
     expect(normalizedA.resource_path).toBe("/assets/app.js");
     expect(normalizedA.top_frames).toEqual([]);
     expect(inferMatchedFields(normalizedA)).toEqual(
-      expect.arrayContaining(["environment", "browser_event_kind", "resource_host", "resource_path", "resource_type"])
+      expect.arrayContaining([
+        "environment",
+        "browser_event_kind",
+        "resource_host",
+        "resource_path",
+        "resource_type"
+      ])
     );
     expect(fingerprint(normalizedA)).toBe(fingerprint(normalizedB));
   });
@@ -806,7 +817,8 @@ describe("event-normalizer", () => {
       payload: {
         name: "Error",
         message: "Browser resource load error",
-        stack: "Error: Browser resource load error\\n    at onError (https://app.example/debugbundle.js:10:1)",
+        stack:
+          "Error: Browser resource load error\\n    at onError (https://app.example/debugbundle.js:10:1)",
         route: "/checkout",
         browser: {
           name: "Chrome",
@@ -838,7 +850,8 @@ describe("event-normalizer", () => {
       payload: {
         name: "Error",
         message: "Browser resource load error",
-        stack: "Error: Browser resource load error\\n    at onError (https://app.example/debugbundle.js:10:1)",
+        stack:
+          "Error: Browser resource load error\\n    at onError (https://app.example/debugbundle.js:10:1)",
         route: "/checkout",
         browser: {
           name: "Chrome",
@@ -860,5 +873,90 @@ describe("event-normalizer", () => {
     });
 
     expect(fingerprint(normalizeEvent(eventA))).not.toBe(fingerprint(normalizeEvent(eventB)));
+  });
+
+  it("should use route_template in request_event normalized_message and fingerprint", (): void => {
+    const reqA = createEventEnvelope({
+      event_type: "request_event",
+      service: {
+        name: "patients-api",
+        environment: "production",
+        runtime: "java",
+        framework: "spring-boot"
+      },
+      payload: {
+        method: "GET",
+        path: "/api/v1/patients/pat-alpha",
+        route_template: "/api/v1/patients/{patientId}",
+        query: {},
+        headers: {},
+        response_status: 404,
+        duration_ms: 12
+      }
+    });
+    const reqB = createEventEnvelope({
+      event_type: "request_event",
+      service: {
+        name: "patients-api",
+        environment: "production",
+        runtime: "java",
+        framework: "spring-boot"
+      },
+      payload: {
+        method: "GET",
+        path: "/api/v1/patients/pat-beta",
+        route_template: "/api/v1/patients/{patientId}",
+        query: {},
+        headers: {},
+        response_status: 404,
+        duration_ms: 18
+      }
+    });
+
+    const normA = normalizeEvent(reqA);
+    const normB = normalizeEvent(reqB);
+    expect(normA.route_template).toBe("/api/v1/patients/{patientId}");
+    expect(normA.normalized_message).toBe("request GET /api/v1/patients/{patientId}");
+    expect(fingerprint(normA)).toBe(fingerprint(normB));
+  });
+
+  it("should normalize 16-char mixed-entropy invite slugs without collapsing camelCase routes", (): void => {
+    const inviteEvent = createEventEnvelope({
+      event_type: "request_event",
+      service: {
+        name: "saycheese-web",
+        environment: "production",
+        runtime: "php",
+        framework: "laravel"
+      },
+      payload: {
+        method: "GET",
+        path: "/j/5xjgaXHRd08HrmcW",
+        query: {},
+        headers: {},
+        response_status: 500,
+        duration_ms: 20
+      }
+    });
+    const camelRouteEvent = createEventEnvelope({
+      event_type: "request_event",
+      service: {
+        name: "saycheese-web",
+        environment: "production",
+        runtime: "php",
+        framework: "laravel"
+      },
+      payload: {
+        method: "GET",
+        path: "/auth/OAuth2Callback",
+        query: {},
+        headers: {},
+        response_status: 500,
+        duration_ms: 20
+      }
+    });
+
+    expect(normalizeEvent(inviteEvent).route_template).toBe("/j/{param}");
+    expect(normalizeEvent(camelRouteEvent).route_template).toBe("/auth/OAuth2Callback");
   });
 });

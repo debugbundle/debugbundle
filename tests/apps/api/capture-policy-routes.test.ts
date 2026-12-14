@@ -342,7 +342,8 @@ describe("capture-policy routes", () => {
           capture_breadcrumbs: null,
           capture_probe_events: null,
           immediate_client_error_statuses: null,
-          immediate_client_error_path_rules: null
+          immediate_client_error_path_rules: null,
+          noise_shield: null
         }
       });
     });
@@ -476,7 +477,8 @@ describe("capture-policy routes", () => {
           capture_breadcrumbs: null,
           capture_probe_events: null,
           immediate_client_error_statuses: null,
-          immediate_client_error_path_rules: null
+          immediate_client_error_path_rules: null,
+          noise_shield: null
         }
       });
     });

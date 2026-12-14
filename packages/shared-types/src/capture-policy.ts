@@ -1,4 +1,15 @@
 import { z } from "zod";
+import {
+  DEFAULT_NOISE_SHIELD,
+  NoiseShieldOverridesSchema,
+  NoiseShieldSettingsSchema,
+  NoiseShieldStatsSummarySchema,
+  normalizeNoiseShieldOverrides,
+  resolveNoiseShield,
+  type NoiseShieldOverrides,
+  type NoiseShieldSettings,
+  type NoiseShieldStatsSummary
+} from "./noise-shield-schemas.js";
 
 // ---------------------------------------------------------------------------
 // Event Classification
@@ -162,6 +173,7 @@ export interface ResolvedCapturePolicy {
   capture_diagnostic_context?: boolean | undefined;
   immediate_client_error_statuses: number[];
   immediate_client_error_path_rules: ImmediateClientErrorPathRule[];
+  noise_shield?: NoiseShieldSettings | undefined;
 }
 
 export const ResolvedCapturePolicySchema = z.object({
@@ -172,7 +184,8 @@ export const ResolvedCapturePolicySchema = z.object({
   capture_probe_events: CaptureProbeEventsSchema,
   capture_diagnostic_context: z.boolean().optional(),
   immediate_client_error_statuses: ImmediateClientErrorStatusesSchema,
-  immediate_client_error_path_rules: ImmediateClientErrorPathRulesSchema.default([])
+  immediate_client_error_path_rules: ImmediateClientErrorPathRulesSchema.default([]),
+  noise_shield: NoiseShieldSettingsSchema.optional()
 });
 
 export interface CapturePolicyOverrides {
@@ -183,6 +196,7 @@ export interface CapturePolicyOverrides {
   capture_diagnostic_context?: boolean | null | undefined;
   immediate_client_error_statuses: number[] | null;
   immediate_client_error_path_rules: ImmediateClientErrorPathRule[] | null;
+  noise_shield?: NoiseShieldOverrides | null | undefined;
 }
 
 export const CapturePolicyOverridesSchema = z.object({
@@ -192,19 +206,22 @@ export const CapturePolicyOverridesSchema = z.object({
   capture_probe_events: CaptureProbeEventsSchema.nullable(),
   capture_diagnostic_context: z.boolean().nullable().optional(),
   immediate_client_error_statuses: ImmediateClientErrorStatusesSchema.nullable(),
-  immediate_client_error_path_rules: ImmediateClientErrorPathRulesSchema.nullable().default(null)
+  immediate_client_error_path_rules: ImmediateClientErrorPathRulesSchema.nullable().default(null),
+  noise_shield: NoiseShieldOverridesSchema.nullable().optional()
 });
 
 export interface CapturePolicyResponse {
   access_mode: "manage" | "preview";
   policy: ResolvedCapturePolicy;
   overrides: CapturePolicyOverrides;
+  noise_shield_stats?: NoiseShieldStatsSummary | undefined;
 }
 
 export const CapturePolicyResponseSchema = z.object({
   access_mode: z.enum(["manage", "preview"]),
   policy: ResolvedCapturePolicySchema,
-  overrides: CapturePolicyOverridesSchema
+  overrides: CapturePolicyOverridesSchema,
+  noise_shield_stats: NoiseShieldStatsSummarySchema.optional()
 });
 
 // ---------------------------------------------------------------------------
@@ -221,6 +238,7 @@ export const CapturePolicySchema = z.object({
   capture_diagnostic_context: z.boolean().nullable().optional(),
   immediate_client_error_statuses: ImmediateClientErrorStatusesSchema.nullable(),
   immediate_client_error_path_rules: ImmediateClientErrorPathRulesSchema.nullable().default(null),
+  noise_shield: NoiseShieldOverridesSchema.nullable().optional(),
   updated_at: z.string().datetime()
 });
 
@@ -238,7 +256,8 @@ export const CapturePolicyUpdateSchema = z.object({
   capture_probe_events: CaptureProbeEventsSchema.nullable().optional(),
   capture_diagnostic_context: z.boolean().nullable().optional(),
   immediate_client_error_statuses: ImmediateClientErrorStatusesSchema.nullable().optional(),
-  immediate_client_error_path_rules: ImmediateClientErrorPathRulesSchema.nullable().optional()
+  immediate_client_error_path_rules: ImmediateClientErrorPathRulesSchema.nullable().optional(),
+  noise_shield: NoiseShieldOverridesSchema.nullable().optional()
 });
 
 export type CapturePolicyUpdate = z.infer<typeof CapturePolicyUpdateSchema>;
@@ -309,8 +328,17 @@ export function resolvePolicy(record: CapturePolicyRecord): ResolvedCapturePolic
     ),
     immediate_client_error_path_rules: normalizeImmediateClientErrorPathRules(
       record.immediate_client_error_path_rules ?? defaults.immediate_client_error_path_rules
-    )
+    ),
+    ...(record.noise_shield === undefined
+      ? {}
+      : { noise_shield: resolveNoiseShield(record.noise_shield) })
   };
+}
+
+export function getEffectiveNoiseShield(
+  policy: Pick<ResolvedCapturePolicy, "noise_shield"> | null | undefined
+): NoiseShieldSettings {
+  return policy?.noise_shield ?? DEFAULT_NOISE_SHIELD;
 }
 
 export function getCapturePolicyOverrides(record: CapturePolicyRecord): CapturePolicyOverrides {
@@ -330,7 +358,10 @@ export function getCapturePolicyOverrides(record: CapturePolicyRecord): CaptureP
       record.immediate_client_error_path_rules === null ||
       record.immediate_client_error_path_rules === undefined
         ? null
-        : normalizeImmediateClientErrorPathRules(record.immediate_client_error_path_rules)
+        : normalizeImmediateClientErrorPathRules(record.immediate_client_error_path_rules),
+    ...(record.noise_shield === undefined
+      ? {}
+      : { noise_shield: normalizeNoiseShieldOverrides(record.noise_shield) })
   };
 }
 

@@ -113,10 +113,17 @@ export function renderEmailKeyValueList(
 ): string {
   const fixedLayout = options.fixedLayout === true;
   const contentHtml = [
-    `<table class="db-email-kv-list${fixedLayout ? " db-email-kv-list-fixed" : ""}" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${fixedLayout ? "table-layout:fixed;" : ""}border-collapse:collapse;">`,
+    `<table class="db-email-kv-list${fixedLayout ? " db-email-kv-list-fixed" : ""}" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${fixedLayout ? "table-layout:fixed;" : ""}border-collapse:separate;border-spacing:0;">`,
     ...items.map((item, index) =>
       [
-        `<tr class="db-email-kv-row"${index > 0 ? ` style="border-top:1px solid ${EMAIL_BORDER};"` : ""}>`,
+        ...(index > 0
+          ? [
+              '<tr class="db-email-kv-divider" aria-hidden="true">',
+              `<td class="db-email-kv-divider-cell" colspan="2" style="padding:10px 0 0 0;border-bottom:1px solid ${EMAIL_BORDER};font-size:1px;line-height:1px;mso-line-height-rule:exactly;">&nbsp;</td>`,
+              "</tr>"
+            ]
+          : []),
+        '<tr class="db-email-kv-row">',
         `<td class="db-email-kv-label db-email-kv-label-${index === 0 ? "first" : "rest"}" style="display:table-cell;width:34%;padding:${index === 0 ? "0 12px 0 0" : "12px 12px 0 0"};vertical-align:top;color:${EMAIL_TEXT_QUIET};font-size:13px;line-height:18px;font-weight:600;letter-spacing:0.02em;text-transform:uppercase;text-align:left;">${escapeHtml(item.label)}</td>`,
         `<td class="db-email-kv-value db-email-kv-value-${index === 0 ? "first" : "rest"}${index === items.length - 1 ? " db-email-kv-value-last" : ""}" style="display:table-cell;width:66%;padding:${index === 0 ? "0" : "12px 0 0 0"};vertical-align:top;color:${EMAIL_TEXT};font-size:15px;line-height:22px;text-align:right;"><div class="db-email-kv-value-wrap" style="${fixedLayout ? "word-wrap:break-word;" : ""}word-break:break-word;overflow-wrap:anywhere;">${item.valueHtml}</div></td>`,
         "</tr>"
@@ -165,11 +172,15 @@ export function renderEmailLayout(input: {
     "<head>",
     '<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />',
     '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+    '<meta name="color-scheme" content="light" />',
+    '<meta name="supported-color-schemes" content="light" />',
     "<style>",
+    ":root { color-scheme: light; supported-color-schemes: light; }",
     "@media only screen and (max-width: 480px) {",
     "  .db-email-shell { padding-top:20px !important; padding-right:12px !important; padding-bottom:20px !important; padding-left:12px !important; }",
     "  .db-email-title { font-size:24px !important; line-height:30px !important; }",
     "  .db-email-kv-label, .db-email-kv-value { display:block !important; width:100% !important; text-align:left !important; }",
+    "  .db-email-kv-divider-cell { padding-top:0 !important; }",
     "  .db-email-kv-label-first { padding:0 0 8px 0 !important; }",
     "  .db-email-kv-label-rest { padding:14px 0 8px 0 !important; }",
     "  .db-email-kv-value-first, .db-email-kv-value-rest { padding:0 0 16px 0 !important; }",

@@ -172,6 +172,21 @@ vi.mock("../../packages/storage/src/index.js", () => ({
   createPostgresAnalyticsSettingsStore: createPostgresAnalyticsSettingsStoreMock,
   createPostgresAnalyticsUsageStore: createPostgresAnalyticsUsageStoreMock,
   createPostgresCapturePolicyStore: createPostgresCapturePolicyStoreMock,
+  createPostgresNoiseShieldStore: () => ({
+    recordNoiseShieldEvent: vi.fn(),
+    getNoiseShieldStats: vi.fn().mockResolvedValue({
+      window_days: 7,
+      total_filtered: 0,
+      dropped_count: 0,
+      demoted_count: 0,
+      thresholded_count: 0,
+      by_shield: []
+    }),
+    pruneOldNoiseShieldDailyStats: vi.fn(),
+    evaluateNoiseShieldThresholdGate: vi.fn(),
+    consumeNoiseShieldThresholdEvents: vi.fn(),
+    pruneExpiredNoiseShieldThresholdEvents: vi.fn()
+  }),
   createPostgresAvailabilityCheckStore: createPostgresAvailabilityCheckStoreMock,
   createMemberAuthService: createMemberAuthServiceMock,
   createIngestionPersistenceService: createIngestionPersistenceServiceMock,

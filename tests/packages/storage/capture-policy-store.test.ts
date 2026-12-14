@@ -110,10 +110,11 @@ describe("capture policy store", () => {
       });
 
       expect(result).toEqual(row);
-      // The new nullable context override follows the preserved eight existing parameters.
+      // The nullable context and noise_shield overrides follow the preserved eight existing parameters.
       const params = query.mock.calls[0]![1] as unknown[];
-      expect(params).toHaveLength(9);
+      expect(params).toHaveLength(10);
       expect(params[8]).toBeNull();
+      expect(params[9]).toBeNull();
       expect(params[6]).toBe(JSON.stringify([]));
       expect(params[7]).toBeNull();
     });

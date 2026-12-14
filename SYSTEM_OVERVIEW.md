@@ -25,8 +25,8 @@ Application SDK / Log Capture
 
 ### Event Ingestion, Redaction & Capture Controls
 - Lightweight `POST /v1/events` validates envelopes with Zod, enforces mandatory redaction (`SEC-21`/`SEC-22` + `SEC-23a` protocol preservation + optional exact-key redaction), persists raw batches to S3, and enqueues processing.
-- Project **capture policies** (`minimal`, `balanced`, `investigative`) and **capture rules** (`demote`, `sample`, `drop`, `threshold`, `allow`, multi-URL `resource_urls`, browser visibility/tag/link predicates) control incident volume and noise deterministically.
-- Browser resource incidents distinguish opaque/hidden/unloaded speculative failures (`customer_visible: false`), track bfcache-safe `pagehide`/`pageshow` state, and support passive CSP/timing and explicit recovery correlation (`browser_recovery_events`).
+- Project **capture policies** (`minimal`, `balanced`, `investigative`), **built-in Noise Shield** (six default-on, per-project toggleable shields with 7-day filtered stats: bots/crawlers, browser extensions, opaque `Script error.`, browser quirks & legacy browsers, smart browser resource filtering with distinct-session thresholds on first-party assets — 3 for code/styles and 5 for media within 15 minutes, alerting immediately on confirmed HTTP ≥ 400 — and HTTP `429` demotion while preserving `Project → Security` tracking), and manual **capture rules** (`demote`, `sample`, `drop`, `threshold` with `events` or `distinct_sessions` counting, `allow`, multi-URL `resource_urls`, browser visibility/tag/link predicates) control incident volume and noise deterministically. Explicit capture rules always take precedence over Noise Shield.
+- Browser resource incidents distinguish opaque/hidden/unloaded speculative failures (`customer_visible: false`), track bfcache-safe `pagehide`/`pageshow` state, and support passive CSP/timing and explicit recovery correlation (`browser_recovery_events`). Non-resource `frontend_exception` grouping uses route-independent `v4` fingerprints (with `v1`–`v3` aliases) and `request_event` normalization preserves SDK `route_template` and scrubs high-entropy path IDs.
 
 ### Durable Worker & Bundle Engine
 - Workers adopt Redis ingress into a Postgres `worker_jobs` journal before acknowledgement, committing domain state and follow-up intents atomically with savepoints, fenced claims, bounded retries, and fair lane scheduling (incidents, deliveries, improvements, security, reports).
@@ -46,7 +46,7 @@ Application SDK / Log Capture
 - **Improvement Opportunities** surfaces slow requests, request failures, post-deploy 404 regressions, and friction signals alongside explicitly consented **Weekly Improvement Reviews** (`/plan` + `/bundle`).
 
 ### Alerts, Notifications, Webhooks & Integrations
-- Alert rules support project/service/environment filters, severity thresholds, per-channel cooldowns, burst suppression, short/daily email digest batching, Slack, Discord, and HMAC-SHA256 signed webhooks (`webhook_payload_version`).
+- Alert rules support project/service/environment filters, severity thresholds, per-channel cooldowns, burst suppression, short/daily email digest batching, Slack, Discord, and HMAC-SHA256 signed webhooks (`webhook_payload_version`). Incident and digest emails conditionally append a quiet noise-management footer pointing to notification preferences (`#notifications`) and noise docs only when noisy patterns or high email volume are detected (never on security findings or availability outages).
 - GitHub App integration links repositories and automates issue/PR workflows.
 
 ### Auth, Access Control & Token Separation

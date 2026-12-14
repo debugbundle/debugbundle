@@ -372,8 +372,7 @@ describe("capture rule store", () => {
         JSON.stringify(["resource", "cdn.example.com", "/assets/app.js"]),
         "2026-11-24T08:00:00.000Z",
         "2026-11-24T09:00:00.000Z",
-        3600,
-        3
+        3600
       ]);
     });
 

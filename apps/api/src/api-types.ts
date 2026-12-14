@@ -45,6 +45,7 @@ import type {
   AnalyticsIngestionPersistenceService,
   ObjectStoreClient,
   ObjectStoreReader,
+  NoiseShieldStore,
   MemberAuthService,
   WeeklyReportChannel,
   WeeklyReportChannelRecord,
@@ -533,6 +534,9 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
           update: CapturePolicyUpdate;
         }): Promise<CapturePolicyRecord | null>;
       }
+    | undefined;
+  noiseShieldStore?:
+    | Pick<NoiseShieldStore, "recordNoiseShieldEvent" | "getNoiseShieldStats">
     | undefined;
   captureRuleV2WritesEnabled?: boolean;
   atomicMonthlyProbeAdmission?: boolean;

@@ -13,6 +13,7 @@ import type {
   BuildBundleJob,
   BuildAnalyticsBundleJob,
   CaptureRuleThresholdStore,
+  NoiseShieldStore,
   CleanupRetentionJob,
   RetentionCleanupResult,
   DeliverAlertEmailDigestJob,
@@ -102,10 +103,14 @@ export interface NormalizeWorkerDependencies {
   ) => Promise<void>;
   recordBrowserRecoveryContext?: (projectId: string, event: EventEnvelope) => Promise<void>;
   recordRequestSecurity?: (
-    input: Parameters<typeof import("../../../packages/storage/src/request-security.js").recordRequestSecurity>[1]
+    input: Parameters<
+      typeof import("../../../packages/storage/src/request-security.js").recordRequestSecurity
+    >[1]
   ) => Promise<void>;
   recordRequestRouteEvidence?: (
-    input: Parameters<typeof import("../../../packages/storage/src/request-route-evidence-store.js").recordRequestRouteEvidence>[1]
+    input: Parameters<
+      typeof import("../../../packages/storage/src/request-route-evidence-store.js").recordRequestRouteEvidence
+    >[1]
   ) => Promise<void>;
   deferImprovement?: (
     input: Omit<
@@ -180,6 +185,10 @@ export interface GroupIncidentWorkerDependencies {
   captureRuleThresholdStore?: Pick<
     CaptureRuleThresholdStore,
     "evaluateThresholdGate" | "consumeThresholdEvents"
+  >;
+  noiseShieldStore?: Pick<
+    NoiseShieldStore,
+    "evaluateNoiseShieldThresholdGate" | "consumeNoiseShieldThresholdEvents"
   >;
   frequencyCounter: IncidentFrequencyCounter;
   lifecycleWebhookPublisher: IncidentLifecycleWebhookPublisher;
@@ -479,6 +488,7 @@ export interface AlertEmailDigestTransport {
     project_id: string;
     recipient: string;
     total_incident_count?: number;
+    recent_delivered_email_count_24h?: number;
     items: Array<{
       incident_id: string;
       condition_type: AlertConditionType;
@@ -525,7 +535,10 @@ export interface DeliverAlertEmailDigestWorkerDependencies extends WorkerAccount
     "enqueue" | "listLegacyDigestItems"
   >;
   queue: WorkerQueue;
-  alertStore: Pick<AlertDeliveryStore, "getAlertEmailDigest" | "markAlertEmailDigestResult">;
+  alertStore: Pick<
+    AlertDeliveryStore,
+    "getAlertEmailDigest" | "markAlertEmailDigestResult" | "countRecentDeliveredAlertEmails"
+  >;
   alertEmailDigestTransport: AlertEmailDigestTransport;
 }
 

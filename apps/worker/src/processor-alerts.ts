@@ -391,12 +391,29 @@ export async function processNextDeliverAlertEmailDigestJob(
     return { processed: true };
   }
 
+  let recentDeliveredEmailCount24h: number | undefined;
+  if (dependencies.alertStore.countRecentDeliveredAlertEmails !== undefined) {
+    try {
+      const since = new Date(Date.now() - 86_400_000).toISOString();
+      recentDeliveredEmailCount24h = await dependencies.alertStore.countRecentDeliveredAlertEmails({
+        project_id: digest.digest.project_id,
+        recipient: digest.digest.recipient,
+        since
+      });
+    } catch {
+      // Alert volume count is purely informational for the email footer; never fail delivery.
+    }
+  }
+
   try {
     await dependencies.alertEmailDigestTransport.deliver({
       digest_id: digest.digest.digest_id,
       project_id: digest.digest.project_id,
       recipient: digest.digest.recipient,
       total_incident_count: digest.total_incident_count ?? digest.items.length,
+      ...(recentDeliveredEmailCount24h === undefined
+        ? {}
+        : { recent_delivered_email_count_24h: recentDeliveredEmailCount24h }),
       items: digest.items.map((item) => ({
         incident_id: item.incident_id,
         condition_type: item.condition_type,

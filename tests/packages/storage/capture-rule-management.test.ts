@@ -52,7 +52,8 @@ it("clears sample-only and threshold-only fields when changing a capture rule to
     sample_event_class: null,
     threshold_count: null,
     threshold_window_seconds: null,
-    threshold_group_by: null
+    threshold_group_by: null,
+    threshold_count_mode: null
   });
 });
 
@@ -69,9 +70,10 @@ it("clears pending threshold events when pausing or updating threshold policy", 
     rule_id: "00000000-0000-4000-8000-000000000101",
     update: { enabled: false }
   });
-  expect(query).toHaveBeenCalledWith("DELETE FROM capture_rule_threshold_events WHERE rule_id = $1", [
-    "00000000-0000-4000-8000-000000000101"
-  ]);
+  expect(query).toHaveBeenCalledWith(
+    "DELETE FROM capture_rule_threshold_events WHERE rule_id = $1",
+    ["00000000-0000-4000-8000-000000000101"]
+  );
 });
 
 it("rejects merged threshold updates whose matcher violates resource-threshold constraints", async () => {

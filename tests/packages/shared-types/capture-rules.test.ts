@@ -147,14 +147,16 @@ describe("capture rule schemas", () => {
     ).toBe(false);
   });
 
-  it("rejects browser resource rules without host, path, or fingerprint narrowing", () => {
-    expect(
+  it("rejects browser resource rules with no narrowing beyond browser_event_kind", () => {
+    const parse = (matcher: Record<string, unknown>) =>
       CaptureRuleMatcherSchema.safeParse({
         browser_event_kind: "resource_error",
         event_types: ["frontend_exception"],
-        first_party: false
-      }).success
-    ).toBe(false);
+        ...matcher
+      }).success;
+    expect(parse({})).toBe(false);
+    expect(parse({ first_party: false })).toBe(true);
+    expect(parse({ client_kind: "bot" })).toBe(true);
   });
 
   it("accepts valid persisted rules", () => {

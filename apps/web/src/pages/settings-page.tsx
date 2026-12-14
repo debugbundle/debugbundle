@@ -1,10 +1,8 @@
 import { PendingButton } from "../components/system/pending-button.js";
 import { NotificationSettings } from "../components/system/notification-settings.js";
-import { DownloadIcon, ShieldAlertIcon, Trash2Icon } from "lucide-react";
+import { DownloadIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
-import { CalloutCard } from "../components/system/callout-card.js";
-import { PageHeader } from "../components/system/page-header.js";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { OpenAiConnectionsSection } from "../components/system/openai-connections-section.js";
 import { UserAvatar } from "../components/system/user-avatar.js";
 import {
@@ -18,10 +16,11 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger
 } from "../components/ui/alert-dialog.js";
+import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
-import { Checkbox } from "../components/ui/checkbox.js";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -29,6 +28,8 @@ import {
 } from "../components/ui/card.js";
 import { Field, FieldDescription, FieldLabel } from "../components/ui/field.js";
 import { Input } from "../components/ui/input.js";
+import { Notice } from "../components/ui/notice.js";
+import { Separator } from "../components/ui/separator.js";
 import {
   deleteAccount,
   exportAccountData,
@@ -36,16 +37,13 @@ import {
   requestAccountDeletionOtp
 } from "../lib/api.js";
 import { showErrorToast, showSuccessToast } from "../lib/notify.js";
-import {
-  readWebDogfoodingAnalyticsConsent,
-  setWebDogfoodingAnalyticsConsent
-} from "../lib/dogfooding.js";
 import { useSession } from "../lib/session.js";
 
 const DELETE_ACCOUNT_CONFIRMATION_TEXT = "Delete my account";
 
 export function SettingsPage(): JSX.Element {
   const { session, setSession } = useSession();
+  const location = useLocation();
   const navigate = useNavigate();
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deleteConfirmationText, setDeleteConfirmationText] = useState("");
@@ -56,7 +54,6 @@ export function SettingsPage(): JSX.Element {
   const [isImportingAvatar, setIsImportingAvatar] = useState(false);
   const [isRequestingDeleteOtp, setIsRequestingDeleteOtp] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [analyticsConsent, setAnalyticsConsent] = useState(readWebDogfoodingAnalyticsConsent);
 
   useEffect(() => {
     if (!isDeleteDialogOpen) {
@@ -154,7 +151,6 @@ export function SettingsPage(): JSX.Element {
         confirmation_text: deleteConfirmationText.trim(),
         otp: deleteOtp.trim()
       });
-      setWebDogfoodingAnalyticsConsent(false);
       setSession(null);
       setIsDeleteDialogOpen(false);
       showSuccessToast("Account deleted successfully.");
@@ -209,165 +205,112 @@ export function SettingsPage(): JSX.Element {
   }
 
   return (
-    <div className="space-y-8">
-      <PageHeader description="Review your active sign-in methods, account verification state, and account lifecycle controls." />
-      <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] xl:items-start">
         <div className="flex min-w-0 flex-col gap-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Profile</CardTitle>
-              <CardDescription>Session-backed account details for this workspace.</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-4 text-sm sm:grid-cols-2">
-              <DetailBlock label="Email" value={session.email} />
-              <DetailBlock label="Workspace" value={session.organization_id} />
-              <DetailBlock label="Role" value={session.role} />
-              <DetailBlock label="Session" value={session.session_id} />
-            </CardContent>
-          </Card>
+          <NotificationSettings
+            key={session.session_id}
+            collapsible
+            initialOpen={location.hash === "#notifications"}
+          />
 
-          <NotificationSettings key={session.session_id} />
+          <OpenAiConnectionsSection />
 
           <Card>
-            <CardHeader>
-              <CardTitle>Optional visit analytics</CardTitle>
-              <CardDescription>Control optional browser analytics on this device.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Field orientation="horizontal" className="items-start gap-2">
-                <Checkbox
-                  id="account-analytics-consent"
-                  checked={analyticsConsent}
-                  onCheckedChange={(checked) => {
-                    const granted = checked === true;
-                    const effective = setWebDogfoodingAnalyticsConsent(granted);
-                    setAnalyticsConsent(effective);
-                  }}
-                />
-                <FieldLabel htmlFor="account-analytics-consent" className="font-normal leading-5">
-                  Share optional visit analytics. Turning this off clears queued analytics.
-                </FieldLabel>
-              </Field>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Avatar</CardTitle>
-              <CardDescription>
-                GitHub avatars sync automatically when available. Gravatar import is always
-                explicit.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-4">
-                <UserAvatar email={session.email} avatarUrl={session.avatar_url} size="lg" />
-                <div className="space-y-1 text-sm">
-                  <p className="font-medium text-foreground">
-                    {session.avatar_url === null
-                      ? "Initials fallback active"
-                      : "Cached profile avatar active"}
-                  </p>
-                  <p className="text-muted-foreground">
-                    Imports are fetched server-side and cached in DebugBundle storage.
-                  </p>
-                </div>
+            <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="space-y-1">
+                <CardTitle>Account data export</CardTitle>
+                <CardDescription>
+                  Download a JSON archive of members, projects, tokens, incidents, and debugging
+                  artifacts.
+                </CardDescription>
               </div>
               <PendingButton
-                pending={isImportingAvatar}
+                icon={<DownloadIcon data-icon="inline-start" />}
+                pending={isExporting}
                 type="button"
                 variant="outline"
-                onClick={() => void handleImportGravatarAvatar()}
-                disabled={isImportingAvatar}
+                size="sm"
+                className="shrink-0 self-start"
+                onClick={() => void handleExportAccountData()}
+                disabled={!canManageOrganizationAccount || isExporting}
               >
-                {isImportingAvatar ? "Importing..." : "Import from Gravatar"}
+                {isExporting ? "Preparing export..." : "Download export"}
               </PendingButton>
-            </CardContent>
+            </CardHeader>
+            {!canManageOrganizationAccount ? (
+              <CardContent>
+                <p className="text-sm text-muted-foreground">
+                  Only owners can export or delete this account.
+                </p>
+              </CardContent>
+            ) : null}
           </Card>
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
           <Card>
             <CardHeader>
-              <CardTitle>Account data export</CardTitle>
-              <CardDescription>Download the retained data tied to this account.</CardDescription>
+              <CardAction>
+                <Badge variant={session.email_verified_at === null ? "warning" : "success"}>
+                  {session.email_verified_at === null ? "Unverified" : "Verified"}
+                </Badge>
+              </CardAction>
+              <CardTitle>Profile</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="rounded-lg border border-border/80 bg-background/70 p-4 text-sm text-muted-foreground">
-                <div className="flex items-center gap-2 font-medium text-foreground">
-                  <DownloadIcon className="size-4" />
-                  Export retained data
+            <CardContent className="space-y-4 text-sm">
+              <div className="flex items-center gap-3">
+                <UserAvatar email={session.email} avatarUrl={session.avatar_url} size="lg" />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-medium break-all text-foreground">{session.email}</p>
+                  <p className="capitalize text-muted-foreground">{session.role}</p>
                 </div>
-                <p className="mt-2 leading-6">
-                  Exports retained account data, including members, projects, tokens, incidents, and
-                  debugging artifacts, as a JSON attachment.
-                </p>
               </div>
-              {!canManageOrganizationAccount ? (
-                <p className="text-sm text-muted-foreground">
-                  Only owners can export or delete this account.
-                </p>
-              ) : null}
-              <PendingButton
-                icon={<DownloadIcon data-icon="inline-start" />}
-                pending={isExporting}
-                type="button"
-                variant="outline"
-                onClick={() => void handleExportAccountData()}
-                disabled={!canManageOrganizationAccount || isExporting}
-              >
-                {isExporting ? "Preparing export..." : "Download export"}
-              </PendingButton>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Verification status</CardTitle>
-              <CardDescription>Email verification gates first token issuance.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
               {session.email_verified_at === null ? (
-                <CalloutCard
-                  eyebrow="Pending"
-                  title="Verification required"
-                  description="Verify your email before creating your first access token."
-                  tone="warning"
-                />
-              ) : (
-                <CalloutCard
-                  eyebrow="Ready"
-                  title="Verified"
-                  description="This account can issue access tokens for CLI and MCP access."
-                  tone="neutral"
-                />
-              )}
+                <Notice tone="warning" title="Verification required">
+                  Verify your email before creating your first access token.
+                </Notice>
+              ) : null}
+              <Separator />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground">
+                  {session.avatar_url === null
+                    ? "Initials fallback active"
+                    : "Cached profile avatar active"}
+                </p>
+                <PendingButton
+                  pending={isImportingAvatar}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleImportGravatarAvatar()}
+                  disabled={isImportingAvatar}
+                >
+                  {isImportingAvatar ? "Importing..." : "Import from Gravatar"}
+                </PendingButton>
+              </div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader>
               <CardTitle>Sign-in methods</CardTitle>
-              <CardDescription>
-                Browser sign-in options currently attached to this member identity.
-              </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4 text-sm">
-              <DetailBlock
-                label="Email code"
-                value={hasEmailCredential ? "Enabled" : "Unavailable"}
-              />
-              <DetailBlock
-                label="GitHub OAuth"
-                value={hasGithubCredential ? "Enabled" : "Not connected"}
-              />
-              {hasEmailCredential ? (
-                <p className="text-muted-foreground">
-                  Email sign-in uses a one-time code and completes account verification as part of
-                  the same flow.
-                </p>
-              ) : (
-                <p className="text-muted-foreground">
+            <CardContent className="space-y-3 text-sm">
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-muted-foreground">Email code</span>
+                <Badge variant={hasEmailCredential ? "secondary" : "outline"}>
+                  {hasEmailCredential ? "Enabled" : "Unavailable"}
+                </Badge>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-muted-foreground">GitHub OAuth</span>
+                <Badge variant={hasGithubCredential ? "secondary" : "outline"}>
+                  {hasGithubCredential ? "Enabled" : "Not connected"}
+                </Badge>
+              </div>
+              {hasEmailCredential ? null : (
+                <p className="pt-1 text-xs leading-5 text-muted-foreground">
                   This account currently relies on GitHub only. Request an email code from the login
                   screen if email access should be enabled.
                 </p>
@@ -379,36 +322,29 @@ export function SettingsPage(): JSX.Element {
             <CardHeader>
               <CardTitle>Delete account</CardTitle>
               <CardDescription>
-                Irreversible removal of this account and its retained debugging data.
+                Permanently removes this account, its members, projects, incidents, tokens, and
+                retained debugging artifacts. This cannot be undone.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="rounded-lg border border-destructive/25 bg-background/70 p-4 text-sm text-muted-foreground">
-                <div className="flex items-center gap-2 font-medium text-foreground">
-                  <ShieldAlertIcon className="size-4" />
-                  Destructive operation
-                </div>
-                <p className="mt-2 leading-6">
-                  Deleting this account removes its members, projects, incidents, tokens, and
-                  retained debugging artifacts. This cannot be undone.
-                </p>
-              </div>
+            <CardContent className="space-y-3">
               {!canManageOrganizationAccount ? (
                 <p className="text-sm text-muted-foreground">
                   Only owners can delete this account.
                 </p>
               ) : null}
               <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    disabled={!canManageOrganizationAccount || isDeleting}
-                  >
-                    <Trash2Icon data-icon="inline-start" />
-                    Delete account
-                  </Button>
-                </AlertDialogTrigger>
+                <div className="flex justify-end">
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      disabled={!canManageOrganizationAccount || isDeleting}
+                    >
+                      <Trash2Icon data-icon="inline-start" />
+                      Delete account
+                    </Button>
+                  </AlertDialogTrigger>
+                </div>
                 <AlertDialogContent>
                   <AlertDialogHeader>
                     <AlertDialogTitle>Delete account</AlertDialogTitle>
@@ -514,16 +450,6 @@ export function SettingsPage(): JSX.Element {
           </Card>
         </div>
       </div>
-      <OpenAiConnectionsSection />
-    </div>
-  );
-}
-
-function DetailBlock({ label, value }: { label: string; value: string }): JSX.Element {
-  return (
-    <div>
-      <p className="text-muted-foreground">{label}</p>
-      <p className="font-medium break-all">{value}</p>
     </div>
   );
 }

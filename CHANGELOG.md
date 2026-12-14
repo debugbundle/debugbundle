@@ -6,6 +6,26 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.36.0] - 2026-12-14
+
+### Added
+
+- Enable six built-in **Noise Shield** filters by default across browser and backend ingestion (suppressing automated `webdriver` bots, non-actionable third-party/extension/localhost resource noise, transient 15-minute sub-threshold failures requiring 3 distinct sessions for scripts/styles or 5 for media, and expected `429` rate limits demoted to context while preserving security tracking), with per-project controls and 7-day filtered counters via API, CLI (`capture-policy get/set --noise-shield`), ordinary MCP (`get_capture_policy`/`update_capture_policy`), and Project Settings.
+- Support session-distinct capture rule threshold counting (`threshold_count_mode`: `"events" | "distinct_sessions"`) and add `v4` route-independent frontend exception grouping with `:slug`, URL/query/hash stripping, and high-entropy ID normalization (`route_template`) for JS/Ruby/Python/Go/Rust/PHP/Java/.NET SDKs.
+- Show a noise-triggered footer hint in incident alert and digest emails when three or more alert emails hit the same project within 24 hours, linking to `/projects/:id/settings#notifications` (or `/settings#notifications` for account daily digests) and `/docs/managing-noise`.
+
+### Changed
+
+- Arrange Billing **Allowance capacity** metrics in a 2×2 card grid and declutter Account Settings (`Notifications` collapsible with `#notifications` deep-link expansion, `OpenAI connections` in the primary column, compact `Profile` with inline verification badge, and streamlined telemetry/export/deletion cards) while running hosted first-party dogfooding analytics automatically whenever configured.
+
+### Fixed
+
+- Render email table horizontal dividers on dedicated `colspan="2"` `<td>` rows under `border-collapse: separate` with light color-scheme hints so Apple Mail does not darken dividers unpredictably.
+
+### Upgrade
+
+- Apply the forward migration `202612140001_add_noise_shield_and_session_thresholds` before starting the API and worker. Retain the additive schema if rolling back the application.
+
 ## [1.35.0] - 2026-12-14
 
 ### Added

@@ -13,6 +13,7 @@ export type IngestionRejectedMetricEvent = {
     | "capture_policy_rejected"
     | "capture_rule_dropped"
     | "capture_rule_sampled_out"
+    | "noise_shield_dropped"
     | "invalid_event"
     | "unsafe_event"
     | "monthly_quota_exceeded"

@@ -142,43 +142,48 @@ describe("web app - auth routes", () => {
   it.each([
     ["/login", /continue to debugbundle/i, /pick up right where your investigation left off/i],
     ["/signup", /^create your account$/i, /turn production errors into agent-ready debug bundles/i]
-  ])("renders the public auth route %s with split brand context", async (path, heading, brandHeadline) => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      if (requestUrl(input).endsWith("/v1/auth/session")) {
-        return jsonResponse(401, { error: "invalid_session" });
-      }
+  ])(
+    "renders the public auth route %s with split brand context",
+    async (path, heading, brandHeadline) => {
+      const fetchMock = vi.fn((input: RequestInfo | URL) => {
+        if (requestUrl(input).endsWith("/v1/auth/session")) {
+          return jsonResponse(401, { error: "invalid_session" });
+        }
 
-      return jsonResponse(200, { success: true });
-    });
+        return jsonResponse(200, { success: true });
+      });
 
-    vi.stubGlobal("fetch", fetchMock);
+      vi.stubGlobal("fetch", fetchMock);
 
-    render(<App initialEntries={[path]} />);
+      render(<App initialEntries={[path]} />);
 
-    const title = await screen.findByRole("heading", { name: heading });
-    expect(title.closest(".min-h-screen")).toHaveClass("px-4", "sm:px-6");
-    const brandAside = screen.getByRole("complementary", { name: /debugbundle overview/i });
-    expect(within(brandAside).getByRole("heading", { name: brandHeadline })).toBeInTheDocument();
-    expect(within(brandAside).getByText("Built for coding agents")).toBeInTheDocument();
-    expect(within(brandAside).getByText("Application security included")).toBeInTheDocument();
-    expect(within(brandAside).getByText("Redacted before sharing")).toBeInTheDocument();
-    const brandLogoLink = within(brandAside).getByRole("link", { name: "DebugBundle" });
-    const homeFooterLink = within(brandAside).getByRole("link", { name: "debugbundle.com" });
-    expect(brandLogoLink).toHaveAttribute("href", "http://localhost:5292/");
-    expect(brandLogoLink).not.toHaveAttribute("target");
-    expect(homeFooterLink).toHaveAttribute("href", "http://localhost:5292/");
-    expect(homeFooterLink).not.toHaveAttribute("target");
-    expect(
-      brandAside.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).not.toBe(0);
-    expect(screen.getByRole("link", { name: /continue with github/i })).toHaveAttribute(
-      "data-size",
-      "lg"
-    );
-    expect(screen.getByRole("button", { name: "Send code" })).toHaveAttribute("data-size", "lg");
-    expect(screen.getByText(/continue with email/i)).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: /allow this signup to be linked/i })).toBeNull();
-  });
+      const title = await screen.findByRole("heading", { name: heading });
+      expect(title.closest(".min-h-screen")).toHaveClass("px-4", "sm:px-6");
+      const brandAside = screen.getByRole("complementary", { name: /debugbundle overview/i });
+      expect(within(brandAside).getByRole("heading", { name: brandHeadline })).toBeInTheDocument();
+      expect(within(brandAside).getByText("Built for coding agents")).toBeInTheDocument();
+      expect(within(brandAside).getByText("Application security included")).toBeInTheDocument();
+      expect(within(brandAside).getByText("Redacted before sharing")).toBeInTheDocument();
+      const brandLogoLink = within(brandAside).getByRole("link", { name: "DebugBundle" });
+      const homeFooterLink = within(brandAside).getByRole("link", { name: "debugbundle.com" });
+      expect(brandLogoLink).toHaveAttribute("href", "http://localhost:5292/");
+      expect(brandLogoLink).not.toHaveAttribute("target");
+      expect(homeFooterLink).toHaveAttribute("href", "http://localhost:5292/");
+      expect(homeFooterLink).not.toHaveAttribute("target");
+      expect(brandAside.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(
+        0
+      );
+      expect(screen.getByRole("link", { name: /continue with github/i })).toHaveAttribute(
+        "data-size",
+        "lg"
+      );
+      expect(screen.getByRole("button", { name: "Send code" })).toHaveAttribute("data-size", "lg");
+      expect(screen.getByText(/continue with email/i)).toBeInTheDocument();
+      expect(
+        screen.queryByRole("checkbox", { name: /allow this signup to be linked/i })
+      ).toBeNull();
+    }
+  );
 
   it.each(["/login", "/signup"])(
     "places GitHub auth above email with an 'or' divider on %s",
@@ -659,16 +664,19 @@ describe("web app - auth routes", () => {
     render(<App initialEntries={["/settings"]} />);
 
     expect(await screen.findByRole("heading", { name: /settings/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Notifications" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    expect(screen.getByText("Verified")).toBeInTheDocument();
+    expect(screen.queryByText("ses_123")).toBeNull();
+    expect(screen.queryByRole("heading", { name: /verification status/i })).toBeNull();
     expect(screen.getByText(/^Email code$/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /change password/i })).toBeNull();
     expect(screen.getByRole("heading", { name: /account data export/i })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /email access/i })).toBeNull();
-    const consent = screen.getByRole("checkbox", { name: /Share optional visit analytics/i });
-    const user = userEvent.setup();
-    await user.click(consent);
-    expect(window.localStorage.getItem("debugbundle.app.analytics_consent")).toBe("true");
-    await user.click(consent);
-    expect(window.localStorage.getItem("debugbundle.app.analytics_consent")).toBe("false");
+    expect(screen.queryByRole("heading", { name: /optional visit analytics/i })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /share optional visit analytics/i })).toBeNull();
   });
 
   it("supports resending codes and switching back to the email step", async () => {

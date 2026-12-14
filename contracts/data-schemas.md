@@ -1640,6 +1640,7 @@ all canonical origins and is protected by the project write fence.
 | capture_request_events | text        |                            |
 | capture_breadcrumbs    | text        |                            |
 | capture_probe_events   | text        |                            |
+| noise_shield           | jsonb       | Nullable partial override map for the six built-in Noise Shield toggles |
 | updated_at             | timestamptz | NOT NULL DEFAULT now()     |
 
 One row per project. Created on project creation with the `balanced` preset on known hosted plans. The SQL default remains `minimal` as a compatibility fallback. Nullable override columns (`capture_logs`, etc.) mean "inherit from preset"; non-null means explicit override.
@@ -1663,10 +1664,14 @@ One row per project. Created on project creation with the `balanced` preset on k
 | name                     | text             | NOT NULL                                                                 |
 | description              | text             |                                                                          |
 | enabled                  | boolean          | NOT NULL DEFAULT true                                                    |
-| action                   | text             | NOT NULL, CHECK IN (`demote`, `sample`, `drop`)                          |
+| action                   | text             | NOT NULL, CHECK IN (`demote`, `sample`, `drop`, `threshold`, `allow`)    |
 | matcher                  | jsonb            | NOT NULL                                                                 |
 | sample_rate              | double precision | Required only when `action = 'sample'`                                   |
 | sample_event_class       | text             | Required only when `action = 'sample'`, CHECK IN (`preserve`, `context`) |
+| threshold_count          | integer          | Required only when `action = 'threshold'` (`2..1000`)                    |
+| threshold_window_seconds | integer          | Required only when `action = 'threshold'` (`60..86400`)                  |
+| threshold_group_by       | text             | Required only when `action = 'threshold'` (`resource`, `fingerprint`)    |
+| threshold_count_mode     | text             | Optional on `action = 'threshold'`, CHECK IN (`events`, `distinct_sessions`) |
 | created_by_user_id       | text             |                                                                          |
 | created_from_incident_id | text             |                                                                          |
 | created_from_event_id    | uuid             |                                                                          |
@@ -1682,6 +1687,13 @@ Capture rules are project-level manual decisions for known noisy event patterns.
 
 - `capture_rules_project_enabled_idx` on (project_id, enabled)
 - `capture_rules_project_updated_idx` on (project_id, updated_at DESC)
+
+### 5.16a noise_shield_threshold_events & noise_shield_daily_stats
+
+Added by forward migration `202612140001_add_noise_shield_and_session_thresholds` (alongside `capture_policies.noise_shield`, `capture_rules.threshold_count_mode`, `capture_rule_threshold_events.session_key`, and `alert_email_digests_project_recipient_delivered_idx`):
+
+- `noise_shield_threshold_events` holds bounded rolling-window candidate rows (`event_id`, `project_id`, `shield_key`, `service_name`, `environment`, `bucket_key`, hashed `session_key`, `resource_route`, `occurred_at`, `received_at`, `expires_at`) for built-in smart resource thresholding (default 3 distinct sessions for code/styles and 5 for media within 15 minutes).
+- `noise_shield_daily_stats` holds compact per-project UTC daily rollup counts (`project_id`, `bucket_date`, `shield_key`, `outcome`, `event_count`, `last_sample_title`, `last_matched_at`) pruned after 30 days by retention cleanup and surfaced as 7-day observability stats in `GET /v1/projects/{id}/capture-policy`.
 
 ### 5.17 github_installations
 

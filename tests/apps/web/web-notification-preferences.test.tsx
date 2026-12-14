@@ -384,3 +384,18 @@ it("preserves a saved minute-level schedule and permits switching back to an hou
     )
   );
 });
+
+it("supports collapsible account notification settings with hash-triggered initial expansion", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<NotificationSettings collapsible />);
+  const trigger = screen.getByRole("button", { name: "Notifications" });
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByLabelText("Email delivery")).not.toBeInTheDocument();
+
+  rerender(<NotificationSettings collapsible initialOpen />);
+  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  expect(await screen.findByLabelText("Email delivery")).toBeInTheDocument();
+
+  await user.click(trigger);
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+});

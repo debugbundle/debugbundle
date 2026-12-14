@@ -64,7 +64,7 @@ export const CaptureRuleEvaluationContextSchema = z.object({
   status_code: z.number().int().min(0).max(599).optional(),
   fingerprint: CaptureRuleFingerprintSchema.optional(),
   // Server-derived prior versions keep installed exact-match rules effective.
-  fingerprint_aliases: z.array(CaptureRuleFingerprintSchema).max(2).optional()
+  fingerprint_aliases: z.array(CaptureRuleFingerprintSchema).max(4).optional()
 });
 
 export type CaptureRuleEvaluationContext = z.infer<typeof CaptureRuleEvaluationContextSchema>;
@@ -243,6 +243,11 @@ function readDeviceUserAgent(payload: Record<string, unknown>): string | undefin
   return readString(device?.["user_agent"]);
 }
 
+function readDeviceAutomated(payload: Record<string, unknown>): boolean {
+  const device = readRecord(payload["device"]);
+  return device?.["automated"] === true;
+}
+
 export function classifyCaptureRuleClientFromUserAgent(userAgent: string | null | undefined): {
   client_kind: CaptureRuleClientKind;
   bot_family?: string;
@@ -253,16 +258,74 @@ export function classifyCaptureRuleClientFromUserAgent(userAgent: string | null 
 
   const lower = userAgent.toLowerCase();
   const knownBots: Array<{ family: string; markers: readonly string[] }> = [
-    { family: "Googlebot", markers: ["googlebot", "adsbot-google", "google-inspectiontool"] },
-    { family: "Bingbot", markers: ["bingbot", "msnbot"] },
-    { family: "DuckDuckBot", markers: ["duckduckbot"] },
+    {
+      family: "Googlebot",
+      markers: [
+        "googlebot",
+        "adsbot-google",
+        "google-inspectiontool",
+        "googleother",
+        "google-extended",
+        "mediapartners-google",
+        "apis-google",
+        "storebot-google",
+        "google-read-aloud"
+      ]
+    },
+    { family: "Bingbot", markers: ["bingbot", "msnbot", "bingpreview", "adidxbot"] },
+    { family: "DuckDuckBot", markers: ["duckduckbot", "duckassistbot"] },
     { family: "Applebot", markers: ["applebot"] },
-    { family: "YandexBot", markers: ["yandexbot"] },
+    {
+      family: "YandexBot",
+      markers: [
+        "yandexbot",
+        "yandexaccessibilitybot",
+        "yandexmobilebot",
+        "yandeximages",
+        "yandexmetrika"
+      ]
+    },
     { family: "Baiduspider", markers: ["baiduspider"] },
     { family: "FacebookBot", markers: ["facebookexternalhit", "facebot"] },
+    {
+      family: "MetaBot",
+      markers: ["meta-externalagent", "meta-externalfetcher", "meta-webindexer"]
+    },
     { family: "LinkedInBot", markers: ["linkedinbot"] },
     { family: "TwitterBot", markers: ["twitterbot"] },
-    { family: "Slackbot", markers: ["slackbot"] }
+    { family: "Slackbot", markers: ["slackbot"] },
+    { family: "OpenAIBot", markers: ["gptbot", "oai-searchbot", "chatgpt-user"] },
+    { family: "AnthropicBot", markers: ["claudebot", "claude-web", "anthropic-ai"] },
+    { family: "PerplexityBot", markers: ["perplexitybot", "perplexity-user"] },
+    { family: "ByteDanceBot", markers: ["bytespider"] },
+    { family: "AmazonBot", markers: ["amazonbot"] },
+    { family: "AhrefsBot", markers: ["ahrefsbot"] },
+    { family: "SemrushBot", markers: ["semrushbot"] },
+    { family: "MJ12Bot", markers: ["mj12bot"] },
+    { family: "PetalBot", markers: ["petalbot"] },
+    { family: "SogouBot", markers: ["sogou"] },
+    {
+      family: "HeadlessBrowser",
+      markers: [
+        "headlesschrome",
+        "playwright",
+        "puppeteer",
+        "phantomjs",
+        "chrome-lighthouse",
+        "lighthouse"
+      ]
+    },
+    {
+      family: "UptimeMonitor",
+      markers: [
+        "uptimerobot",
+        "pingdom",
+        "statuscake",
+        "datadog/synthetics",
+        "checkly",
+        "newrelicpinger"
+      ]
+    }
   ];
 
   const knownBot = knownBots.find((entry) =>
@@ -272,7 +335,11 @@ export function classifyCaptureRuleClientFromUserAgent(userAgent: string | null 
     return { client_kind: "bot", bot_family: knownBot.family };
   }
 
-  if (["bot", "crawler", "spider", "slurp"].some((marker) => lower.includes(marker))) {
+  // Strip known Android phone model tokens (e.g. Cubot) before generic bot matching.
+  const sanitized = lower.replace(/\bcubot\b/g, "");
+  if (
+    ["bot", "crawler", "spider", "slurp", "webindexer"].some((marker) => sanitized.includes(marker))
+  ) {
     return { client_kind: "bot", bot_family: "OtherBot" };
   }
 
@@ -304,6 +371,12 @@ export function buildCaptureRuleEvaluationContext(input: {
   fingerprint?: CaptureRuleFingerprint;
   fingerprint_aliases?: CaptureRuleFingerprint[];
 }): CaptureRuleEvaluationContext {
+  const uaClient = classifyCaptureRuleClientFromUserAgent(readEventUserAgent(input.event));
+  const clientInfo =
+    uaClient.client_kind !== "bot" && readDeviceAutomated(input.event.payload)
+      ? { client_kind: "bot" as const, bot_family: "AutomatedBrowser" }
+      : uaClient;
+
   const context: CaptureRuleEvaluationContext = {
     project_id: input.project_id,
     event_id: input.event.event_id,
@@ -312,7 +385,7 @@ export function buildCaptureRuleEvaluationContext(input: {
     ...(input.service_aliases === undefined ? {} : { service_aliases: input.service_aliases }),
     environment: input.event.service.environment,
     runtime: normalizeRuntime(input.event.service.runtime),
-    ...classifyCaptureRuleClientFromUserAgent(readEventUserAgent(input.event)),
+    ...clientInfo,
     ...(input.fingerprint === undefined ? {} : { fingerprint: input.fingerprint }),
     ...(input.fingerprint_aliases === undefined
       ? {}

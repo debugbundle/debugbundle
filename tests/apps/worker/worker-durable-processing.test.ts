@@ -38,6 +38,7 @@ vi.mock("../../../packages/storage/src/worker-job-store.js", () => ({
 vi.mock("../../../packages/storage/src/index.js", () => ({
   createPostgresMetadataStore: () => ({ upsertIncident: mocks.upsertIncident }),
   createPostgresCaptureRuleThresholdStore: () => ({}),
+  createPostgresNoiseShieldStore: () => ({}),
   createPostgresAccountAnalyticsStore: () => mocks.analyticsStore,
   createPostgresAnalyticsCorrelationStore: () => ({}),
   createPostgresImprovementOpportunityStore: () => mocks.opportunityStore

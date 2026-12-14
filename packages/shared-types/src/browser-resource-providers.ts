@@ -30,13 +30,13 @@ const PROVIDERS: readonly ResourceProvider[] = [
     name: "Meta Pixel",
     role: "advertising",
     hosts: ["connect.facebook.net"],
-    paths: [/^\/[a-z]{2}_[A-Z]{2}\/fbevents\.js$/]
+    paths: [/^\/[a-z]{2}_[A-Z]{2}\/fbevents\.js$/, /^\/signals\/config\/[0-9]+$/]
   },
   {
     name: "Microsoft Clarity",
     role: "analytics",
-    hosts: ["www.clarity.ms"],
-    paths: [/^\/tag\/[A-Za-z0-9]+$/]
+    hosts: ["www.clarity.ms", "scripts.clarity.ms"],
+    paths: [/^\/tag\/[A-Za-z0-9]+$/, /^\/[0-9.]+\/clarity\.js$/]
   },
   {
     name: "Hotjar",

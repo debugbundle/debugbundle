@@ -166,7 +166,7 @@ describe("api runtime start", () => {
     });
 
     // Startup validates each installed guard alongside the ordered ledger.
-    expect(queryMock).toHaveBeenCalledTimes(44);
+    expect(queryMock).toHaveBeenCalledTimes(45);
     for (const guard of [
       "referral_creator_email_deliveries",
       "referral_creator_email_state",
@@ -174,6 +174,7 @@ describe("api runtime start", () => {
       "report_identity_snapshots",
       "report_runs_factual_no_ai",
       "capture_rule_threshold_events_bucket_idx",
+      "noise_shield_daily_stats",
       "project_analytics_review_privacy_guard",
       "improvement_reviews_context_size_check",
       "alert_rules_environments_check",

@@ -1,5 +1,9 @@
 # @debugbundle/mcp
 
+## Noise Shield and session thresholds
+
+Use `get_capture_policy` and `update_capture_policy` (`noise_shield` overrides and 7-day filtered stats) to inspect and tune project **Noise Shield** defaults, and pass `threshold_count_mode` (`"events"` or `"distinct_sessions"`) when configuring threshold capture rules. Hosted OpenAI MCP remains a read-only 23-tool projection.
+
 ## Unified 14-day trial switching
 
 Check the connected tool catalog for `switch_trial_plan` (`group: "billing"`) alongside `get_billing_summary` and `start_trial`. `switch_trial_plan` switches an active 14-day no-card trial between `solo`, `team`, and `business` without resetting `trial_ends_at`, and cleans up excluded paid features when stepping down. Billing tools are excluded from Hosted OpenAI MCP and restricted agent-read mode. Obtain explicit owner/billing confirmation before mutating plan or trial state.

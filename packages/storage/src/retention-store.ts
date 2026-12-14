@@ -1,6 +1,7 @@
 import { pruneOfferTransientState } from "./offer-transient-retention.js";
 import { pruneRequestRouteEvidence } from "./request-route-evidence-store.js";
 import { createPostgresCaptureRuleThresholdStore } from "./capture-rule-threshold-store.js";
+import { createPostgresNoiseShieldStore } from "./noise-shield-store.js";
 import { createReportHealthStore } from "./report-health-store.js";
 import { createReportLifecycleStore } from "./report-lifecycle-store.js";
 import { createReportSourceTextStore } from "./report-source-text-store.js";
@@ -114,12 +115,26 @@ export function createPostgresRetentionStore(db: Queryable): RetentionStore {
   const reportText = createReportSourceTextStore(db);
   const reportAvailability = createReportAvailabilityStore(db);
   const captureRuleThreshold = createPostgresCaptureRuleThresholdStore(db);
+  const noiseShield = createPostgresNoiseShieldStore(db);
   return {
     ...createEvidenceContextRetentionStore(db),
     pruneExpiredIncidentTrends: (input) => pruneIncidentTrends(db, input),
     pruneExpiredRequestRouteEvidence: (input) => pruneRequestRouteEvidence(db, input),
     pruneExpiredCaptureRuleThresholdEvents: (input) =>
       captureRuleThreshold.pruneExpiredCaptureRuleThresholdEvents(input),
+    pruneExpiredNoiseShieldData: async (input) => {
+      const prunedThresholdEvents = await noiseShield.pruneExpiredNoiseShieldThresholdEvents(input);
+      const nowMs = Date.parse(input.now);
+      const olderThanDate = new Date(
+        (Number.isFinite(nowMs) ? nowMs : Date.now()) - 30 * 86_400_000
+      )
+        .toISOString()
+        .slice(0, 10);
+      const prunedDailyStats = await noiseShield.pruneOldNoiseShieldDailyStats({
+        older_than_date: olderThanDate
+      });
+      return prunedThresholdEvents + prunedDailyStats;
+    },
     pruneOfferTransientState: (input) => pruneOfferTransientState(db, input),
     pruneExpiredReportLifecycleFacts: (input) => reportFacts.prune(input),
     pruneExpiredReportSourceText: (input) => reportText.prune(input),
@@ -562,6 +577,7 @@ export function createRetentionCleanupService(input: {
       let reportFactsHaveMore = false;
       for (const method of [
         "pruneExpiredCaptureRuleThresholdEvents",
+        "pruneExpiredNoiseShieldData",
         "pruneExpiredIncidentTrends",
         "pruneExpiredRequestRouteEvidence",
         "pruneExpiredReportLifecycleFacts",

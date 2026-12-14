@@ -6,6 +6,7 @@ import { useNavigate, useOutletContext, useLocation } from "react-router-dom";
 import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { ProjectColorTagPicker } from "../components/system/project-color-tag-picker.js";
 import { ProjectCapturePolicyCard } from "../components/system/project-capture-policy-card.js";
+import { ProjectNoiseShieldCard } from "../components/system/project-noise-shield-card.js";
 import { ProjectCaptureRulesCard } from "../components/system/project-capture-rules-card.js";
 import { ProjectImprovementSettingsCard } from "../components/system/project-improvement-settings-card.js";
 import { ProjectAnalyticsSettingsCard } from "../components/system/project-analytics-settings-card.js";
@@ -166,6 +167,11 @@ export function ProjectSettingsPage(): JSX.Element {
             organizationPlan={project.organization_plan}
             canEdit={canManageProject}
           />
+          <ProjectNoiseShieldCard
+            projectId={project.project_id}
+            initialOpen={location.hash === "#noise-shield"}
+            canEdit={canManageProject}
+          />
           <ProjectCaptureRulesCard
             projectId={project.project_id}
             environmentDefault={project.environment_default}
@@ -186,7 +192,11 @@ export function ProjectSettingsPage(): JSX.Element {
             organizationPlan={project.organization_plan}
             canEdit={canManageProject}
           />
-          <NotificationSettings key={project.project_id} projectId={project.project_id} />
+          <NotificationSettings
+            key={project.project_id}
+            projectId={project.project_id}
+            initialOpen={location.hash === "#notifications"}
+          />
         </div>
 
         <div className="space-y-4">

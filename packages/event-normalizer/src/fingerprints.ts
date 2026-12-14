@@ -3,10 +3,17 @@ import type { NormalizedEvent } from "./index.js";
 
 export const FINGERPRINT_VERSION = "v2";
 export const RESOURCE_FINGERPRINT_VERSION = "v3";
-export type FingerprintVersion = "v1" | "v2" | "v3";
+export const FRONTEND_EXCEPTION_FINGERPRINT_VERSION = "v4";
+export type FingerprintVersion = "v1" | "v2" | "v3" | "v4";
 
-export function fingerprintVersion(event: NormalizedEvent): "v2" | "v3" {
-  return event.resource_type != null ? RESOURCE_FINGERPRINT_VERSION : FINGERPRINT_VERSION;
+export function fingerprintVersion(event: NormalizedEvent): "v2" | "v3" | "v4" {
+  if (event.resource_type != null) {
+    return RESOURCE_FINGERPRINT_VERSION;
+  }
+  if (event.route_independent_frontend === true) {
+    return FRONTEND_EXCEPTION_FINGERPRINT_VERSION;
+  }
+  return FINGERPRINT_VERSION;
 }
 
 function stableJson(value: unknown): string {
@@ -31,25 +38,42 @@ export function fingerprint(event: NormalizedEvent): string {
           environment: event.environment,
           fingerprint_version: RESOURCE_FINGERPRINT_VERSION
         }
-      : {
-          // Preserve exact historical bytes for every non-resource event and explicit legacy normalization.
-          error_type: event.error_type,
-          normalized_message: event.normalized_message,
-          top_frames: event.top_frames,
-          route_template: event.route_template,
-          browser_event_kind: event.browser_event_kind,
-          resource_host: event.resource_host,
-          resource_path: event.resource_path,
-          http_method: event.http_method,
-          http_status: event.http_status,
-          environment: event.environment
-        };
+      : event.route_independent_frontend === true
+        ? {
+            // Non-resource frontend JS exceptions group across SPA routes while preserving route breakdown evidence.
+            error_type: event.error_type,
+            normalized_message: event.normalized_message,
+            top_frames: event.top_frames,
+            browser_event_kind: event.browser_event_kind,
+            environment: event.environment,
+            fingerprint_version: FRONTEND_EXCEPTION_FINGERPRINT_VERSION
+          }
+        : {
+            // Preserve exact historical bytes for backend/request/log events, untargeted resources, and explicit legacy normalization.
+            error_type: event.error_type,
+            normalized_message: event.normalized_message,
+            top_frames: event.top_frames,
+            route_template: event.route_template,
+            browser_event_kind: event.browser_event_kind,
+            resource_host: event.resource_host,
+            resource_path: event.resource_path,
+            http_method: event.http_method,
+            http_status: event.http_status,
+            environment: event.environment
+          };
   return createHash("sha256").update(stableJson(canonical)).digest("hex");
 }
 
 export function inferMatchedFields(event: NormalizedEvent): string[] {
   if (event.resource_type != null)
     return ["environment", "browser_event_kind", "resource_host", "resource_path", "resource_type"];
+  if (event.route_independent_frontend === true) {
+    const fields = ["environment", "normalized_message"];
+    if (event.error_type !== null) fields.push("error_type");
+    if (event.top_frames.length > 0) fields.push("top_frames");
+    if (event.browser_event_kind != null) fields.push("browser_event_kind");
+    return fields;
+  }
   const fields = ["environment", "normalized_message"];
   if (event.error_type !== null) fields.push("error_type");
   if (event.route_template !== null) fields.push("route_template");

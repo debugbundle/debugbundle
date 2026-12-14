@@ -40,6 +40,10 @@ export const CaptureRuleThresholdGroupByValues = ["resource", "fingerprint"] as 
 export const CaptureRuleThresholdGroupBySchema = z.enum(CaptureRuleThresholdGroupByValues);
 export type CaptureRuleThresholdGroupBy = z.infer<typeof CaptureRuleThresholdGroupBySchema>;
 
+export const CaptureRuleThresholdCountModeValues = ["events", "distinct_sessions"] as const;
+export const CaptureRuleThresholdCountModeSchema = z.enum(CaptureRuleThresholdCountModeValues);
+export type CaptureRuleThresholdCountMode = z.infer<typeof CaptureRuleThresholdCountModeSchema>;
+
 export const CaptureRuleRuntimeSchema = z.enum(CAPTURE_RULE_RUNTIME_VALUES);
 export type CaptureRuleRuntime = z.infer<typeof CaptureRuleRuntimeSchema>;
 
@@ -182,10 +186,12 @@ const ExactUrlMatcherSchema = z
     path_equals: z.string().trim().min(1).max(1024)
   })
   .strict()
-  .transform((value): CaptureRuleExactUrlMatcher => ({
-    host: value.host.toLowerCase(),
-    path_equals: value.path_equals.startsWith("/") ? value.path_equals : `/${value.path_equals}`
-  }));
+  .transform(
+    (value): CaptureRuleExactUrlMatcher => ({
+      host: value.host.toLowerCase(),
+      path_equals: value.path_equals.startsWith("/") ? value.path_equals : `/${value.path_equals}`
+    })
+  );
 
 function normalizeExactUrlMatchers(
   values: readonly CaptureRuleExactUrlMatcher[] | undefined
@@ -417,14 +423,25 @@ export const CaptureRuleMatcherSchema = z
     }
 
     if (value.browser_event_kind === "resource_error") {
-      const hasResourceConstraint =
+      const hasResourceNarrowing =
         hasValue(value.resource_url) ||
         hasValue(value.resource_urls) ||
-        hasValue(value.fingerprint);
-      if (!hasResourceConstraint) {
+        hasValue(value.fingerprint) ||
+        hasValue(value.first_party) ||
+        hasValue(value.client_kind) ||
+        hasValue(value.bot_family) ||
+        hasValue(value.browser_page_visibility_state) ||
+        hasValue(value.browser_page_ready_state) ||
+        hasValue(value.browser_target_tag_name) ||
+        hasValue(value.browser_target_attributes) ||
+        hasValue(value.error_name) ||
+        hasValue(value.message_contains) ||
+        hasValue(value.message_equals);
+      if (!hasResourceNarrowing) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "Resource-error rules require a resource URL constraint or an exact fingerprint."
+          message:
+            "Resource-error rules require at least one resource, origin, client, page-lifecycle, or fingerprint narrowing field."
         });
       }
     }
@@ -441,6 +458,7 @@ const CaptureRuleCoreObjectSchema = z.object({
   threshold_count: z.number().int().min(2).max(1000).nullable().optional(),
   threshold_window_seconds: z.number().int().min(60).max(86400).nullable().optional(),
   threshold_group_by: CaptureRuleThresholdGroupBySchema.nullable().optional(),
+  threshold_count_mode: CaptureRuleThresholdCountModeSchema.nullable().optional(),
   created_by_user_id: z.string().min(1).max(120).nullable(),
   created_from_incident_id: z.string().min(1).max(120).nullable(),
   created_from_event_id: z.string().min(1).max(120).nullable(),
@@ -473,6 +491,7 @@ function addCaptureRuleActionValidation<Schema extends z.ZodObject>(schema: Sche
     const thresholdCount = value["threshold_count"];
     const thresholdWindowSeconds = value["threshold_window_seconds"];
     const thresholdGroupBy = value["threshold_group_by"];
+    const thresholdCountMode = value["threshold_count_mode"];
     const matcher = value["matcher"] as CaptureRuleMatcher | undefined;
 
     if (action === "sample") {
@@ -555,6 +574,13 @@ function addCaptureRuleActionValidation<Schema extends z.ZodObject>(schema: Sche
         message: "Only threshold rules can set threshold_group_by."
       });
     }
+    if (hasValue(thresholdCountMode)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["threshold_count_mode"],
+        message: "Only threshold rules can set threshold_count_mode."
+      });
+    }
   });
 }
 
@@ -585,6 +611,7 @@ export const CaptureRuleCreateSchema = z
     threshold_count: z.number().int().min(2).max(1000).nullable().optional(),
     threshold_window_seconds: z.number().int().min(60).max(86400).nullable().optional(),
     threshold_group_by: CaptureRuleThresholdGroupBySchema.nullable().optional(),
+    threshold_count_mode: CaptureRuleThresholdCountModeSchema.nullable().optional(),
     created_by_user_id: z.string().min(1).max(120).nullable().default(null),
     created_from_incident_id: z.string().min(1).max(120).nullable().default(null),
     created_from_event_id: z.string().min(1).max(120).nullable().default(null),
@@ -664,6 +691,13 @@ export const CaptureRuleCreateSchema = z
         message: "Only threshold rules can set threshold_group_by."
       });
     }
+    if (hasValue(value.threshold_count_mode)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["threshold_count_mode"],
+        message: "Only threshold rules can set threshold_count_mode."
+      });
+    }
   })
   .transform((value) => ({
     ...value,
@@ -671,16 +705,22 @@ export const CaptureRuleCreateSchema = z
     sample_event_class: value.action === "sample" ? (value.sample_event_class ?? "preserve") : null,
     threshold_count: value.action === "threshold" ? value.threshold_count! : null,
     threshold_window_seconds: value.action === "threshold" ? value.threshold_window_seconds! : null,
-    threshold_group_by: value.action === "threshold" ? value.threshold_group_by! : null
+    threshold_group_by: value.action === "threshold" ? value.threshold_group_by! : null,
+    ...(value.threshold_count_mode === undefined
+      ? {}
+      : {
+          threshold_count_mode: value.action === "threshold" ? value.threshold_count_mode : null
+        })
   }));
 
 export type CaptureRuleCreate = Omit<
   z.infer<typeof CaptureRuleCreateSchema>,
-  "threshold_count" | "threshold_window_seconds" | "threshold_group_by"
+  "threshold_count" | "threshold_window_seconds" | "threshold_group_by" | "threshold_count_mode"
 > & {
   threshold_count?: number | null;
   threshold_window_seconds?: number | null;
   threshold_group_by?: CaptureRuleThresholdGroupBy | null;
+  threshold_count_mode?: CaptureRuleThresholdCountMode | null | undefined;
 };
 
 export const CaptureRuleUpdateSchema = z
@@ -696,6 +736,7 @@ export const CaptureRuleUpdateSchema = z
     threshold_count: z.number().int().min(2).max(1000).nullable().optional(),
     threshold_window_seconds: z.number().int().min(60).max(86400).nullable().optional(),
     threshold_group_by: CaptureRuleThresholdGroupBySchema.nullable().optional(),
+    threshold_count_mode: CaptureRuleThresholdCountModeSchema.nullable().optional(),
     expires_at: z.string().datetime().nullable().optional()
   })
   .superRefine((value, context) => {
@@ -788,6 +829,13 @@ export const CaptureRuleUpdateSchema = z
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["threshold_group_by"],
+        message: "Threshold rule fields can only be updated while setting action to threshold."
+      });
+    }
+    if ("threshold_count_mode" in value) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["threshold_count_mode"],
         message: "Threshold rule fields can only be updated while setting action to threshold."
       });
     }

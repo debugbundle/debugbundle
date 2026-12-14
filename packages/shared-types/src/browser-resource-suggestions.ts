@@ -102,6 +102,10 @@ export function buildBrowserResourceSuggestions(input: {
     service !== undefined &&
     environment !== undefined &&
     opacity !== undefined;
+  const isRotatingVersionedProvider =
+    resource !== null &&
+    scopedHost === "scripts.clarity.ms" &&
+    /^\/[0-9.]+\/clarity\.js$/i.test(resource.path);
   const matcher: CaptureRuleMatcher = hasScopedResource
     ? {
         event_types: ["frontend_exception"],
@@ -110,7 +114,9 @@ export function buildBrowserResourceSuggestions(input: {
         ...(resource.type === null ? {} : { browser_target_tag_name: resource.type }),
         services: [service],
         environments: [environment],
-        resource_url: { host: scopedHost, path_equals: resource.path }
+        resource_url: isRotatingVersionedProvider
+          ? { host: scopedHost }
+          : { host: scopedHost, path_equals: resource.path }
       }
     : {
         event_types: ["frontend_exception"],
@@ -186,7 +192,9 @@ export function buildBrowserResourceSuggestions(input: {
       parentSlash > 0;
     const thresholdResourceMatcher = useAssetDirectory
       ? { host: scopedHost, path_prefix: resource.path.slice(0, parentSlash + 1) }
-      : { host: scopedHost, path_equals: resource.path };
+      : isRotatingVersionedProvider
+        ? { host: scopedHost }
+        : { host: scopedHost, path_equals: resource.path };
     baseControls.push({
       suggestion_id: "resource_threshold",
       label: useAssetDirectory

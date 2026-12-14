@@ -86,6 +86,7 @@ export async function processNextGroupIncidentJob(
 
   let priorThresholdEvents: CaptureRuleThresholdWindowEvent[] | undefined;
   let consumedThresholdEventIds: string[] = [];
+  let consumedNoiseShieldEventIds: string[] = [];
   if (
     job.capture_rule_threshold !== undefined &&
     dependencies.captureRuleThresholdStore !== undefined
@@ -99,10 +100,16 @@ export async function processNextGroupIncidentJob(
       occurred_at: job.occurred_at,
       received_at: job.capture_rule_threshold.received_at,
       ...(job.resource_route === undefined ? {} : { resource_route: job.resource_route }),
+      ...(job.capture_rule_threshold.session_key === undefined
+        ? {}
+        : { session_key: job.capture_rule_threshold.session_key }),
       rule_id: job.capture_rule_threshold.rule_id,
       threshold_count: job.capture_rule_threshold.threshold_count,
       threshold_window_seconds: job.capture_rule_threshold.threshold_window_seconds,
       threshold_group_by: job.capture_rule_threshold.threshold_group_by,
+      ...(job.capture_rule_threshold.threshold_count_mode === undefined
+        ? {}
+        : { threshold_count_mode: job.capture_rule_threshold.threshold_count_mode }),
       bucket_key: job.capture_rule_threshold.bucket_key,
       rule_updated_at: job.capture_rule_threshold.rule_updated_at
     });
@@ -112,6 +119,35 @@ export async function processNextGroupIncidentJob(
     if (thresholdGate.status === "crossed") {
       priorThresholdEvents = thresholdGate.prior_events;
       consumedThresholdEventIds = thresholdGate.consumed_event_ids;
+    }
+  } else if (
+    job.noise_shield_threshold !== undefined &&
+    dependencies.noiseShieldStore !== undefined
+  ) {
+    const shieldGate = await dependencies.noiseShieldStore.evaluateNoiseShieldThresholdGate({
+      project_id: job.project_id,
+      shield_key: job.noise_shield_threshold.shield_key,
+      service_name: job.service_name,
+      environment: job.environment,
+      fingerprint: job.fingerprint,
+      event_id: job.event_id,
+      occurred_at: job.occurred_at,
+      received_at: job.noise_shield_threshold.received_at,
+      ...(job.resource_route === undefined ? {} : { resource_route: job.resource_route }),
+      ...(job.noise_shield_threshold.session_key === undefined
+        ? {}
+        : { session_key: job.noise_shield_threshold.session_key }),
+      threshold_count: job.noise_shield_threshold.threshold_count,
+      threshold_window_seconds: job.noise_shield_threshold.threshold_window_seconds,
+      threshold_count_mode: job.noise_shield_threshold.threshold_count_mode,
+      bucket_key: job.noise_shield_threshold.bucket_key
+    });
+    if (shieldGate.status === "pending") {
+      return { processed: true, reason: "threshold_pending" };
+    }
+    if (shieldGate.status === "crossed") {
+      priorThresholdEvents = shieldGate.prior_events;
+      consumedNoiseShieldEventIds = shieldGate.consumed_event_ids;
     }
   }
 
@@ -138,6 +174,11 @@ export async function processNextGroupIncidentJob(
   if (consumedThresholdEventIds.length > 0) {
     await dependencies.captureRuleThresholdStore?.consumeThresholdEvents({
       event_ids: consumedThresholdEventIds
+    });
+  }
+  if (consumedNoiseShieldEventIds.length > 0) {
+    await dependencies.noiseShieldStore?.consumeNoiseShieldThresholdEvents({
+      event_ids: consumedNoiseShieldEventIds
     });
   }
 

@@ -3,6 +3,7 @@ import type {
   CaptureRuleAction,
   CaptureRuleMatcher,
   CaptureRuleSampleEventClass,
+  CaptureRuleThresholdCountMode,
   CaptureRuleThresholdGroupBy,
   CaptureRuleUpdate
 } from "../../shared-types/src/index.js";
@@ -23,6 +24,7 @@ type CaptureRuleRow = Omit<
   threshold_count?: number | string | null;
   threshold_window_seconds?: number | string | null;
   threshold_group_by?: CaptureRuleThresholdGroupBy | null;
+  threshold_count_mode?: CaptureRuleThresholdCountMode | null;
   hit_count: number | string;
   expires_at: string | Date | null;
   last_matched_at: string | Date | null;
@@ -50,6 +52,7 @@ export interface CaptureRuleStore {
     threshold_count?: number | null;
     threshold_window_seconds?: number | null;
     threshold_group_by?: CaptureRuleThresholdGroupBy | null;
+    threshold_count_mode?: CaptureRuleThresholdCountMode | null | undefined;
     created_by_user_id?: string | null;
     created_from_incident_id?: string | null;
     created_from_event_id?: string | null;
@@ -82,6 +85,7 @@ function selectColumns(viewParameter?: string): string {
     threshold_count,
     threshold_window_seconds,
     threshold_group_by,
+    threshold_count_mode,
     created_by_user_id,
     created_from_incident_id,
     created_from_event_id,
@@ -109,6 +113,9 @@ function normalizeCaptureRuleRow(row: CaptureRuleRow): CaptureRule {
     threshold_window_seconds:
       row.threshold_window_seconds == null ? null : Number(row.threshold_window_seconds),
     threshold_group_by: row.threshold_group_by ?? null,
+    ...(row.threshold_count_mode === undefined
+      ? {}
+      : { threshold_count_mode: row.threshold_count_mode ?? null }),
     hit_count: Number(row.hit_count),
     expires_at: toIsoString(row.expires_at),
     last_matched_at: toIsoString(row.last_matched_at),
@@ -188,6 +195,7 @@ export function createPostgresCaptureRuleStore(db: Queryable): CaptureRuleStore 
             threshold_count,
             threshold_window_seconds,
             threshold_group_by,
+            threshold_count_mode,
             created_by_user_id,
             created_from_incident_id,
             created_from_event_id,
@@ -197,7 +205,7 @@ export function createPostgresCaptureRuleStore(db: Queryable): CaptureRuleStore 
             created_at,
             updated_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, 0, NULL, NOW(), NOW())
+          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 0, NULL, NOW(), NOW())
           RETURNING ${selectColumns()}
         `,
         [
@@ -213,6 +221,7 @@ export function createPostgresCaptureRuleStore(db: Queryable): CaptureRuleStore 
           input.threshold_count ?? null,
           input.threshold_window_seconds ?? null,
           input.threshold_group_by ?? null,
+          input.threshold_count_mode ?? null,
           input.created_by_user_id ?? null,
           input.created_from_incident_id ?? null,
           input.created_from_event_id ?? null,
@@ -285,6 +294,12 @@ export function createPostgresCaptureRuleStore(db: Queryable): CaptureRuleStore 
       if (input.threshold_group_by !== undefined) {
         updates.push(`threshold_group_by = $${paramIndex}`);
         params.push(input.threshold_group_by);
+        paramIndex += 1;
+      }
+
+      if (input.threshold_count_mode !== undefined) {
+        updates.push(`threshold_count_mode = $${paramIndex}`);
+        params.push(input.threshold_count_mode);
         paramIndex += 1;
       }
 

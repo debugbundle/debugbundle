@@ -398,6 +398,51 @@ export interface ImmediateClientErrorPathRule {
   methods: Array<"GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS">;
 }
 
+export type NoiseShieldKey =
+  | "filter_bots_and_crawlers"
+  | "filter_browser_extensions"
+  | "filter_opaque_script_errors"
+  | "filter_browser_quirks_and_legacy"
+  | "smart_resource_filtering"
+  | "demote_rate_limit_429";
+
+export type NoiseShieldOutcome = "dropped" | "demoted" | "thresholded";
+
+export interface NoiseShieldSettings {
+  filter_bots_and_crawlers: boolean;
+  filter_browser_extensions: boolean;
+  filter_opaque_script_errors: boolean;
+  filter_browser_quirks_and_legacy: boolean;
+  smart_resource_filtering: boolean;
+  demote_rate_limit_429: boolean;
+}
+
+export interface NoiseShieldOverrides {
+  filter_bots_and_crawlers?: boolean | null;
+  filter_browser_extensions?: boolean | null;
+  filter_opaque_script_errors?: boolean | null;
+  filter_browser_quirks_and_legacy?: boolean | null;
+  smart_resource_filtering?: boolean | null;
+  demote_rate_limit_429?: boolean | null;
+}
+
+export interface NoiseShieldStatItem {
+  shield_key: NoiseShieldKey;
+  outcome: NoiseShieldOutcome;
+  event_count: number;
+  last_sample_title: string | null;
+  last_matched_at: string | null;
+}
+
+export interface NoiseShieldStatsSummary {
+  window_days: number;
+  total_filtered: number;
+  dropped_count: number;
+  demoted_count: number;
+  thresholded_count: number;
+  by_shield: NoiseShieldStatItem[];
+}
+
 export interface ProjectCapturePolicy {
   preset: CapturePreset;
   capture_logs: CaptureLogs;
@@ -406,6 +451,7 @@ export interface ProjectCapturePolicy {
   capture_probe_events: CaptureProbeEvents;
   immediate_client_error_statuses: number[];
   immediate_client_error_path_rules: ImmediateClientErrorPathRule[];
+  noise_shield?: NoiseShieldSettings;
 }
 
 export interface ProjectCapturePolicyOverrides {
@@ -415,12 +461,14 @@ export interface ProjectCapturePolicyOverrides {
   capture_probe_events: CaptureProbeEvents | null;
   immediate_client_error_statuses: number[] | null;
   immediate_client_error_path_rules: ImmediateClientErrorPathRule[] | null;
+  noise_shield?: NoiseShieldOverrides | null;
 }
 
 export interface ProjectCapturePolicyResponse {
   access_mode: "manage" | "preview";
   policy: ProjectCapturePolicy;
   overrides: ProjectCapturePolicyOverrides;
+  noise_shield_stats?: NoiseShieldStatsSummary;
 }
 
 export interface ProjectCapturePolicyUpdate {
@@ -431,6 +479,7 @@ export interface ProjectCapturePolicyUpdate {
   capture_probe_events?: CaptureProbeEvents | null;
   immediate_client_error_statuses?: number[] | null;
   immediate_client_error_path_rules?: ImmediateClientErrorPathRule[] | null;
+  noise_shield?: NoiseShieldOverrides | null;
 }
 
 export type ImprovementBundleSensitivity = "high_confidence" | "balanced" | "verbose";

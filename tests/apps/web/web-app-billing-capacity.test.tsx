@@ -73,6 +73,13 @@ describe("billing capacity", () => {
 
     expect(await screen.findByRole("heading", { name: /billing/i, level: 1 })).toBeInTheDocument();
     expect(await screen.findByText(/billing is managed internally/i)).toBeInTheDocument();
+    const includedLabel = screen.getByText("Included units");
+    const capacityGrid = includedLabel.parentElement?.parentElement;
+    expect(capacityGrid).toHaveClass("grid", "sm:grid-cols-2");
+    expect(capacityGrid?.children).toHaveLength(4);
+    expect(screen.getByText("Additional purchased units")).toBeInTheDocument();
+    expect(screen.getByText("Active projects")).toBeInTheDocument();
+    expect(screen.getByText("Total allowance units")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /view plans/i })).toHaveAttribute(
       "href",
       "http://localhost:5292/pricing/"

@@ -199,7 +199,7 @@ export const CLI_USAGE_LINES = [
   "  debugbundle capture-policy get --project <id> [--auth-file <path>] [--json]",
   "  debugbundle capture-policy 404-suggestions --project <id> [--auth-file <path>] [--json]",
   "  debugbundle capture-policy set --project <id> --override capture_diagnostic_context=<true|false|null> [--json]",
-  "  debugbundle capture-policy set --project <id> [--preset <minimal|balanced|investigative>] [--override <key=value>] [--client-error-incidents <preset-default|none|recommended|custom>] [--client-error-statuses <400,401,...>] [--client-error-path-rule <404=/path/*@GET,POST>] [--client-error-path-rules-json <json|null>] [--auth-file <path>] [--json]",
+  "  debugbundle capture-policy set --project <id> [--preset <minimal|balanced|investigative>] [--override <key=value>] [--client-error-incidents <preset-default|none|recommended|custom>] [--client-error-statuses <400,401,...>] [--client-error-path-rule <404=/path/*@GET,POST>] [--client-error-path-rules-json <json|null>] [--noise-shield <key=true|false|null>] [--noise-shield-json <json|null>] [--auth-file <path>] [--json]",
   "  debugbundle capture-rule list --project-id <id> [--auth-file <path>] [--json]",
   "  debugbundle capture-rule suggest <incident-id> [--auth-file <path>] [--json]",
   "  debugbundle capture-rule create-from-suggestion <incident-id> --suggestion-id <id> [--name <name>] [--description <text>] [--enabled <true|false>] [--expires-at <ISO8601>] [--auth-file <path>] [--json]",

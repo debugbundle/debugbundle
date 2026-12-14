@@ -1,11 +1,13 @@
 import type { FastifyInstance } from "fastify";
 
 import {
+  DEFAULT_NOISE_SHIELD,
   getCapturePolicyOverrides,
   CapturePolicyUpdateSchema,
   PRESET_DEFAULTS,
   type CapturePolicyOverrides,
   type CapturePolicyResponse,
+  type NoiseShieldStatsSummary,
   getDefaultPreset,
   isImmediateRequestIncident,
   resolvePolicy,
@@ -21,7 +23,8 @@ function buildDefaultRecord(plan: string | undefined): ResolvedCapturePolicy {
   const preset = getDefaultPreset(plan);
   return {
     preset,
-    ...PRESET_DEFAULTS[preset]
+    ...PRESET_DEFAULTS[preset],
+    noise_shield: DEFAULT_NOISE_SHIELD
   };
 }
 
@@ -32,7 +35,8 @@ function buildDefaultOverrides(): CapturePolicyOverrides {
     capture_breadcrumbs: null,
     capture_probe_events: null,
     immediate_client_error_statuses: null,
-    immediate_client_error_path_rules: null
+    immediate_client_error_path_rules: null,
+    noise_shield: null
   };
 }
 
@@ -40,11 +44,13 @@ function buildCapturePolicyResponse(input: {
   accessMode: CapturePolicyResponse["access_mode"];
   resolvedPolicy: ResolvedCapturePolicy;
   recordOverrides?: CapturePolicyOverrides;
+  noiseShieldStats?: NoiseShieldStatsSummary;
 }): CapturePolicyResponse {
   return {
     access_mode: input.accessMode,
     policy: input.resolvedPolicy,
-    overrides: input.recordOverrides ?? buildDefaultOverrides()
+    overrides: input.recordOverrides ?? buildDefaultOverrides(),
+    ...(input.noiseShieldStats === undefined ? {} : { noise_shield_stats: input.noiseShieldStats })
   };
 }
 
@@ -129,11 +135,24 @@ export function registerCapturePolicyRoutes(
       policy = buildDefaultRecord(auth.access.organization_plan);
     }
 
+    let noiseShieldStats: NoiseShieldStatsSummary | undefined;
+    if (dependencies.noiseShieldStore !== undefined) {
+      try {
+        noiseShieldStats = await dependencies.noiseShieldStore.getNoiseShieldStats({
+          project_id: parsedParams.data.id,
+          window_days: 7
+        });
+      } catch {
+        // Noise Shield stats are informational; never fail reading capture policy.
+      }
+    }
+
     return reply.status(200).send(
       buildCapturePolicyResponse({
         accessMode,
         resolvedPolicy: policy,
-        ...(record === null ? {} : { recordOverrides: getCapturePolicyOverrides(record) })
+        ...(record === null ? {} : { recordOverrides: getCapturePolicyOverrides(record) }),
+        ...(noiseShieldStats === undefined ? {} : { noiseShieldStats })
       })
     );
   });

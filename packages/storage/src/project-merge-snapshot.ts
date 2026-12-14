@@ -148,6 +148,7 @@ export async function readProjectMergeSnapshot(
       capture_diagnostic_context: null,
       immediate_client_error_statuses: null,
       immediate_client_error_path_rules: null,
+      noise_shield: null,
       updated_at: "1970-01-01T00:00:00.000Z"
     };
     const settings: Record<string, unknown> = {

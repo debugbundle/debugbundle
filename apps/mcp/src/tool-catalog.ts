@@ -30,6 +30,7 @@ import {
   SERVICE_DEFINITION_MCP_TOOL_CATALOG
 } from "./service-definition-tools.js";
 
+import { NoiseShieldOverridesSchema } from "../../../packages/shared-types/src/index.js";
 import { ALERT_MCP_TOOL_NAMES } from "./alert-tools.js";
 import { ANALYZE_MCP_TOOL_NAMES } from "./analyze-tools.js";
 import { ANALYTICS_METRICS_MCP_TOOL_CATALOG } from "./analytics-metrics-tool-catalog.js";
@@ -214,7 +215,8 @@ export const MCP_TOOL_CATALOG = [
   {
     name: "get_capture_policy",
     group: "capture_policy",
-    description: "Get the resolved capture policy for a project.",
+    description:
+      "Get the resolved capture policy, Noise Shield settings, and 7-day Noise Shield filtered stats for a project.",
     inputSchema: z.object({
       bearerToken: z.string(),
       projectId: z.string()
@@ -223,7 +225,7 @@ export const MCP_TOOL_CATALOG = [
   {
     name: "update_capture_policy",
     group: "capture_policy",
-    description: "Update the capture policy for a project.",
+    description: "Update the capture policy and Noise Shield toggles for a project.",
     inputSchema: z.object({
       bearerToken: z.string(),
       projectId: z.string(),
@@ -255,7 +257,12 @@ export const MCP_TOOL_CATALOG = [
             })
           )
           .nullable()
+          .optional(),
+        noise_shield: NoiseShieldOverridesSchema.nullable()
           .optional()
+          .describe(
+            "Toggle individual built-in Noise Shield filters (all default true) or pass null to restore all defaults."
+          )
       })
     })
   },

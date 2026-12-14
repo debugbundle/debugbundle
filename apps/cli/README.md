@@ -1,5 +1,9 @@
 # @debugbundle/cli
 
+## Noise Shield and session thresholds
+
+Use `debugbundle capture-policy get --project <id> [--json]` to inspect resolved **Noise Shield** defaults and 7-day filtered counts, and `debugbundle capture-policy set --project <id> --noise-shield <key=true|false|null>` (or `--noise-shield-json <json|null>`) to toggle individual shields or restore defaults. Capture rules also support distinct-session threshold counting via `--threshold-count-mode <events|distinct_sessions>`.
+
 ## Unified 14-day trial switching
 
 Use `debugbundle billing trial switch --plan <solo|team|business> [--auth-file <path>] [--json]` to switch an active 14-day no-card trial between Solo, Team, and Business without resetting `trial_ends_at`. Use `debugbundle billing get --json` to inspect current allowances, trial state, and USD catalog pricing. Switching requires explicit owner/billing confirmation.

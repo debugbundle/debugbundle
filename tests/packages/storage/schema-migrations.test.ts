@@ -8,6 +8,7 @@ import { ANALYTICS_INGESTION_ADMISSION_MIGRATION } from "../../../packages/stora
 import { AVAILABILITY_MAINTENANCE_MIGRATION } from "../../../packages/storage/src/availability-maintenance-schema.js";
 import { PROJECT_INVITE_RESEND_MIGRATION } from "../../../packages/storage/src/project-invite-resend-schema.js";
 import { SECURITY_MIGRATION } from "../../../packages/storage/src/security-schema.js";
+import { NOISE_SHIELD_MIGRATION } from "../../../packages/storage/src/noise-shield-schema.js";
 import { INCIDENT_TRENDS_MIGRATION } from "../../../packages/storage/src/incident-trends-schema.js";
 import { REQUEST_ROUTE_EVIDENCE_MIGRATION } from "../../../packages/storage/src/request-route-evidence-schema.js";
 import { AVAILABILITY_SEVERITY_MIGRATION } from "../../../packages/storage/src/availability-severity-schema.js";
@@ -495,7 +496,8 @@ describe("storage schema migrations", () => {
       PROJECT_INVITE_RESEND_MIGRATION.id,
       REQUEST_ROUTE_EVIDENCE_MIGRATION.id,
       INCIDENT_TRENDS_MIGRATION.id,
-      SECURITY_MIGRATION.id
+      SECURITY_MIGRATION.id,
+      NOISE_SHIELD_MIGRATION.id
     ]);
     expect(result.already_applied).toEqual(
       STORAGE_SCHEMA_MIGRATIONS.filter(
@@ -520,7 +522,8 @@ describe("storage schema migrations", () => {
             PROJECT_INVITE_RESEND_MIGRATION.id,
             REQUEST_ROUTE_EVIDENCE_MIGRATION.id,
             INCIDENT_TRENDS_MIGRATION.id,
-            SECURITY_MIGRATION.id
+            SECURITY_MIGRATION.id,
+            NOISE_SHIELD_MIGRATION.id
           ].includes(migration.id)
       ).map((migration) => migration.id)
     );

@@ -627,27 +627,26 @@ export function BillingPage(): JSX.Element {
                   />
                 )}
               </CardHeader>
-              <CardContent className="space-y-4 text-sm">
-                <div>
-                  <p className="text-muted-foreground">Included units</p>
-                  <p className="font-medium">{billing.capacity_units.included}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Additional purchased units</p>
-                  <p className="font-medium">{billing.capacity_units.additional_purchased}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Active projects</p>
-                  <p className="font-medium">{billing.active_projects}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Total allowance units</p>
-                  <p className="font-medium">{billing.capacity_units.total}</p>
+              <CardContent className="space-y-3 text-sm">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <AllowanceMetricCard
+                    label="Included units"
+                    value={billing.capacity_units.included}
+                  />
+                  <AllowanceMetricCard
+                    label="Additional purchased units"
+                    value={billing.capacity_units.additional_purchased}
+                  />
+                  <AllowanceMetricCard label="Active projects" value={billing.active_projects} />
+                  <AllowanceMetricCard
+                    label="Total allowance units"
+                    value={billing.capacity_units.total}
+                  />
                 </div>
                 {pendingReduction === null ? null : (
-                  <div>
+                  <div className="rounded-lg border border-border bg-muted/40 p-4">
                     <p className="text-muted-foreground">Scheduled allowance</p>
-                    <p className="font-medium">
+                    <p className="mt-1 font-medium text-foreground">
                       {pendingReduction.total} total units on{" "}
                       {formatDate(pendingReduction.effective_at)}
                     </p>
@@ -712,6 +711,15 @@ export function BillingPage(): JSX.Element {
           />
         </>
       )}
+    </div>
+  );
+}
+
+function AllowanceMetricCard({ label, value }: { label: string; value: number }): JSX.Element {
+  return (
+    <div className="flex min-w-0 flex-col justify-between gap-2 rounded-lg border border-border bg-muted/40 p-4">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="text-2xl font-medium tabular-nums tracking-tight text-foreground">{value}</p>
     </div>
   );
 }

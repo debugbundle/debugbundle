@@ -1,12 +1,16 @@
 import {
   CapturePolicyResponseSchema,
   CapturePolicyUpdateSchema,
+  NOISE_SHIELD_KEYS,
   RECOMMENDED_IMMEDIATE_CLIENT_ERROR_STATUSES,
   type CapturePolicyResponse,
   type CapturePolicyUpdate
 } from "../../../packages/shared-types/src/index.js";
 import { createCliHttpClient, runAuthenticatedCliCommand } from "./auth-context.js";
-import { RequestRouteSuggestionsSchema, type RequestRouteSuggestions } from "../../../packages/shared-types/src/request-route-suggestions.js";
+import {
+  RequestRouteSuggestionsSchema,
+  type RequestRouteSuggestions
+} from "../../../packages/shared-types/src/request-route-suggestions.js";
 import { readCliAuthState } from "./auth-state.js";
 import type { CliAuthState } from "./auth-state.js";
 import type { CliCommandResult } from "./token-commands.js";
@@ -53,7 +57,10 @@ export function createCapturePolicyApi(httpClient: {
     bearerToken: string;
     projectId: string;
   }): Promise<CapturePolicyResponse>;
-  listRequestRouteSuggestions(input: { bearerToken: string; projectId: string }): Promise<RequestRouteSuggestions>;
+  listRequestRouteSuggestions(input: {
+    bearerToken: string;
+    projectId: string;
+  }): Promise<RequestRouteSuggestions>;
   updateCapturePolicy(input: {
     bearerToken: string;
     projectId: string;
@@ -70,7 +77,8 @@ export function createCapturePolicyApi(httpClient: {
       if (response.status !== 200)
         throw toApiError(response.status, response.body, "Failed to get route suggestions.");
       const parsed = RequestRouteSuggestionsSchema.safeParse(response.body);
-      if (!parsed.success) throw new CapturePolicyApiError(500, "Invalid route suggestions response.");
+      if (!parsed.success)
+        throw new CapturePolicyApiError(500, "Invalid route suggestions response.");
       return parsed.data;
     },
     async getCapturePolicy(input): Promise<CapturePolicyResponse> {
@@ -178,6 +186,27 @@ function formatClientErrorIncidents(response: CapturePolicyResponse): string {
   return `custom (${formatStatusList(rawOverride)})`;
 }
 
+function formatNoiseShield(response: CapturePolicyResponse): string[] {
+  const lines: string[] = [];
+  const shield = response.policy.noise_shield;
+  if (shield !== undefined) {
+    const disabled = NOISE_SHIELD_KEYS.filter((key) => !shield[key]);
+    const activeCount = NOISE_SHIELD_KEYS.length - disabled.length;
+    lines.push(
+      disabled.length === 0
+        ? `noise_shield: ${activeCount}/${NOISE_SHIELD_KEYS.length} enabled (all defaults active)`
+        : `noise_shield: ${activeCount}/${NOISE_SHIELD_KEYS.length} enabled (disabled: ${disabled.join(", ")})`
+    );
+  }
+  const stats = response.noise_shield_stats;
+  if (stats !== undefined) {
+    lines.push(
+      `noise_shield_filtered_${stats.window_days}d: ${stats.total_filtered} (${stats.dropped_count} dropped, ${stats.demoted_count} demoted, ${stats.thresholded_count} thresholded)`
+    );
+  }
+  return lines;
+}
+
 function formatPolicy(response: CapturePolicyResponse): string {
   const policy = response.policy;
 
@@ -191,7 +220,8 @@ function formatPolicy(response: CapturePolicyResponse): string {
       ? []
       : [`capture_diagnostic_context: ${policy.capture_diagnostic_context}`]),
     `client_error_incidents: ${formatClientErrorIncidents(response)}`,
-    `client_error_path_rules: ${formatClientErrorPathRules(response)}`
+    `client_error_path_rules: ${formatClientErrorPathRules(response)}`,
+    ...formatNoiseShield(response)
   ].join("\n");
 }
 
@@ -343,14 +373,16 @@ export async function listRequestRouteSuggestionsWithAuthCommand(
           bearerToken: authState.bearer_token,
           projectId: input.projectId
         });
-        const rows = result.suggestions.map((row) =>
-          `${row.method} ${row.route} (${row.service} / ${row.environment}). Prior success ${row.prior_success_at}. Deploy ${row.deployed_at}. ${row.retained_404_count} retained 404s from ${row.first_404_at} to ${row.last_404_at}.${row.already_promoted ? " Already covered by capture policy." : ""}`
+        const rows = result.suggestions.map(
+          (row) =>
+            `${row.method} ${row.route} (${row.service} / ${row.environment}). Prior success ${row.prior_success_at}. Deploy ${row.deployed_at}. ${row.retained_404_count} retained 404s from ${row.first_404_at} to ${row.last_404_at}.${row.already_promoted ? " Already covered by capture policy." : ""}`
         );
-        const output = result.coverage === "limited"
-          ? "Current capture policy provides limited request evidence."
-          : rows.length > 0
-            ? [...rows, "Capture policy changes apply across the project."].join("\n")
-            : "No route regressions met the evidence threshold.";
+        const output =
+          result.coverage === "limited"
+            ? "Current capture policy provides limited request evidence."
+            : rows.length > 0
+              ? [...rows, "Capture policy changes apply across the project."].join("\n")
+              : "No route regressions met the evidence threshold.";
         return { exitCode: 0, output: input.json ? JSON.stringify(result) : output };
       } catch (error) {
         return {

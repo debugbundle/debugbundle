@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   FINGERPRINT_VERSION,
   fingerprintVersion,
@@ -13,7 +14,10 @@ import {
   applyCaptureRuleEventClass,
   getRequestAnomalyThreshold
 } from "../../../packages/shared-types/src/index.js";
-import type { CaptureRuleThresholdJobConfig } from "../../../packages/storage/src/index.js";
+import type {
+  CaptureRuleThresholdJobConfig,
+  NoiseShieldThresholdJobConfig
+} from "../../../packages/storage/src/index.js";
 import { isObjectMissing } from "../../../packages/storage/src/object-store-errors.js";
 import { evaluateRequestAnomalyCandidate } from "./request-anomaly.js";
 import { inferSeverity } from "./severity.js";
@@ -71,9 +75,16 @@ export async function processNextNormalizeEventsJob(
 
   const normalized = normalizeEvent(event);
   const captureRule = job.capture_rule ?? null;
+  const noiseShield = job.noise_shield ?? null;
   let effectiveNormalized = normalized;
   let captureRuleThreshold: CaptureRuleThresholdJobConfig | undefined;
+  let noiseShieldThreshold: NoiseShieldThresholdJobConfig | undefined;
   let computedFingerprint = fingerprint(effectiveNormalized);
+  const rawSessionId = event.correlation?.session_id?.trim() ?? "";
+  const sessionKey =
+    rawSessionId.length > 0
+      ? createHash("sha256").update(`${job.project_id}:session:${rawSessionId}`).digest("hex")
+      : null;
 
   if (
     captureRule?.outcome === "threshold" &&
@@ -109,6 +120,10 @@ export async function processNextNormalizeEventsJob(
           threshold_count: captureRule.threshold_count,
           threshold_window_seconds: captureRule.threshold_window_seconds,
           threshold_group_by: "resource",
+          ...(captureRule.threshold_count_mode === undefined
+            ? {}
+            : { threshold_count_mode: captureRule.threshold_count_mode }),
+          ...(sessionKey === null ? {} : { session_key: sessionKey }),
           bucket_key: JSON.stringify(["resource", resource.host, resource.path]),
           rule_updated_at: ruleUpdatedAt,
           received_at: receivedAt
@@ -120,11 +135,52 @@ export async function processNextNormalizeEventsJob(
         threshold_count: captureRule.threshold_count,
         threshold_window_seconds: captureRule.threshold_window_seconds,
         threshold_group_by: "fingerprint",
+        ...(captureRule.threshold_count_mode === undefined
+          ? {}
+          : { threshold_count_mode: captureRule.threshold_count_mode }),
+        ...(sessionKey === null ? {} : { session_key: sessionKey }),
         bucket_key: JSON.stringify(["fingerprint", computedFingerprint]),
         rule_updated_at: ruleUpdatedAt,
         received_at: receivedAt
       };
     }
+  } else if (
+    captureRule === null &&
+    noiseShield?.outcome === "thresholded" &&
+    noiseShield.threshold_count != null &&
+    noiseShield.threshold_window_seconds != null
+  ) {
+    const receivedAt = job.received_at ?? event.occurred_at;
+    const browserEvent =
+      event.event_type === "frontend_exception" ? event.payload.browser_event : undefined;
+    const resource = describeBrowserResource(browserEvent);
+    let bucketKey = JSON.stringify(["fingerprint", computedFingerprint]);
+    if (
+      event.event_type === "frontend_exception" &&
+      browserEvent?.kind === "resource_error" &&
+      resource?.host != null &&
+      resource.path.length > 0
+    ) {
+      if (browserEvent.opaque === true && effectiveNormalized.resource_type === undefined) {
+        effectiveNormalized = {
+          ...effectiveNormalized,
+          resource_host: resource.host,
+          resource_path: resource.path,
+          resource_type: "unknown"
+        };
+        computedFingerprint = fingerprint(effectiveNormalized);
+      }
+      bucketKey = JSON.stringify(["resource", resource.host, resource.path]);
+    }
+    noiseShieldThreshold = {
+      shield_key: noiseShield.shield_key,
+      threshold_count: noiseShield.threshold_count,
+      threshold_window_seconds: noiseShield.threshold_window_seconds,
+      threshold_count_mode: noiseShield.threshold_count_mode ?? "distinct_sessions",
+      ...(sessionKey === null ? {} : { session_key: sessionKey }),
+      bucket_key: bucketKey,
+      received_at: receivedAt
+    };
   }
 
   const capturePreset = job.capture_preset ?? "minimal";
@@ -140,10 +196,12 @@ export async function processNextNormalizeEventsJob(
     immediateClientErrorPathRules,
     event.service.runtime
   );
-  const eventClass = applyCaptureRuleEventClass({
+  const ruleEventClass = applyCaptureRuleEventClass({
     event_class: baseEventClass,
     capture_rule: captureRule
   });
+  const eventClass =
+    captureRule === null && noiseShield?.outcome === "demoted" ? "context_signal" : ruleEventClass;
   const matchedFields = inferMatchedFields(effectiveNormalized);
   if (captureRule?.outcome === "demote") {
     matchedFields.push("capture_rule_demote");
@@ -151,6 +209,10 @@ export async function processNextNormalizeEventsJob(
     matchedFields.push("capture_rule_sample_context");
   } else if (captureRuleThreshold !== undefined) {
     matchedFields.push("capture_rule_threshold");
+  } else if (captureRule === null && noiseShield?.outcome === "demoted") {
+    matchedFields.push("noise_shield_demote");
+  } else if (noiseShieldThreshold !== undefined) {
+    matchedFields.push("noise_shield_threshold");
   }
   const severity = inferSeverity(
     event,
@@ -189,7 +251,11 @@ export async function processNextNormalizeEventsJob(
       receivedAt: job.received_at
     });
   }
-  if (job.request_route_evidence === true && job.received_at && event.event_type === "request_event") {
+  if (
+    job.request_route_evidence === true &&
+    job.received_at &&
+    event.event_type === "request_event"
+  ) {
     await dependencies.recordRequestRouteEvidence?.({
       projectId: job.project_id,
       event,
@@ -223,7 +289,8 @@ export async function processNextNormalizeEventsJob(
   }
 
   const resourceRoute =
-    effectiveNormalized.resource_type === undefined
+    effectiveNormalized.resource_type === undefined &&
+    effectiveNormalized.route_independent_frontend !== true
       ? null
       : normalizeResourceRoute(effectiveNormalized.route_template);
   const alertNotification = buildAlertNotificationContext({
@@ -239,6 +306,7 @@ export async function processNextNormalizeEventsJob(
     event_type: event.event_type,
     event_class: eventClass,
     ...(captureRuleThreshold === undefined ? {} : { capture_rule_threshold: captureRuleThreshold }),
+    ...(noiseShieldThreshold === undefined ? {} : { noise_shield_threshold: noiseShieldThreshold }),
     service_name: event.service.name,
     environment: event.service.environment,
     fingerprint: computedFingerprint,
@@ -277,6 +345,7 @@ export async function processNextNormalizeEventsJob(
     eventClass === "context_signal" &&
     captureRule?.outcome !== "demote" &&
     !(captureRule?.action === "sample" && captureRule.sample_event_class === "context") &&
+    noiseShield?.outcome !== "demoted" &&
     getRequestAnomalyThreshold({ responseStatus: normalized.http_status, capturePreset }) !== null
   ) {
     const anomalyJob = await evaluateRequestAnomalyCandidate({

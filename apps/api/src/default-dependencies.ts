@@ -33,6 +33,7 @@ import {
 import {
   getDefaultPreset,
   isSelfHostMode,
+  mergeNoiseShieldOverrides,
   type CapturePolicyUpdate,
   type ImprovementSettingsUpdate
 } from "../../../packages/shared-types/src/index.js";
@@ -48,6 +49,7 @@ import {
   createPostgresIngestionRejectionDiagnosticStore,
   createPostgresAuthStore,
   createPostgresCapturePolicyStore,
+  createPostgresNoiseShieldStore,
   createPostgresImprovementOpportunityStore,
   createPostgresImprovementSettingsStore,
   createPostgresGitHubMarketplaceStore,
@@ -335,7 +337,11 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
     ...(offers === undefined ? {} : { offers }),
     notificationPreferences,
     security: createSecurityStore(input.db),
-    readAlertCoverage: createAlertCoverageReader(input.db, notificationPreferences, slackDestinationStore),
+    readAlertCoverage: createAlertCoverageReader(
+      input.db,
+      notificationPreferences,
+      slackDestinationStore
+    ),
     organizationManagement: createPostgresOrganizationManagementStore(input.db),
     reportGenerationEnabled: input.smartReportConfig?.enabled === true,
     improvementReviewsEnabled: input.smartImprovementReviewsEnabled === true,
@@ -635,7 +641,11 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
             immediate_client_error_path_rules:
               input.update.immediate_client_error_path_rules !== undefined
                 ? input.update.immediate_client_error_path_rules
-                : (existingRecord?.immediate_client_error_path_rules ?? null)
+                : (existingRecord?.immediate_client_error_path_rules ?? null),
+            noise_shield:
+              input.update.noise_shield !== undefined
+                ? mergeNoiseShieldOverrides(existingRecord?.noise_shield, input.update.noise_shield)
+                : (existingRecord?.noise_shield ?? null)
           });
 
           if (accountAnalyticsStore !== undefined) {
@@ -695,7 +705,12 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       }
     },
     ...(input.availabilityMaintenanceOperatorEmails?.length && !isSelfHostMode()
-      ? { availabilityMaintenance: createAvailabilityMaintenanceDependencies(input.db, input.availabilityMaintenanceOperatorEmails) }
+      ? {
+          availabilityMaintenance: createAvailabilityMaintenanceDependencies(
+            input.db,
+            input.availabilityMaintenanceOperatorEmails
+          )
+        }
       : {}),
     availabilityCheckManagement: {
       ...availabilityCheckStore,
@@ -791,6 +806,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       deleteAlertForOrganization: (input) => metadataStore.deleteAlertForOrganization(input)
     },
     alertGroupInspection: createPostgresAlertGroupInspectionStore(input.db),
+    noiseShieldStore: createPostgresNoiseShieldStore(input.db),
     slackManagement: slackDestinationStore,
     weeklyReportManagement: weeklyReportChannelStore,
     operationalEmailDelivery,

@@ -8,6 +8,7 @@ import {
   type AlertEmailInput,
   type EmailTransport
 } from "../../../packages/email/src/index.js";
+import { shouldShowIncidentEmailNoiseHint } from "../../../packages/shared-types/src/index.js";
 import {
   decryptIntegrationSecret,
   type SlackDestinationStore
@@ -36,7 +37,12 @@ interface CreateAlertTransportInput {
 
 function safeAlertPayload(payload: unknown): Record<string, unknown> {
   const result = sanitizeTelemetry(payload);
-  if (!result.ok || result.value === null || Array.isArray(result.value) || typeof result.value !== "object") {
+  if (
+    !result.ok ||
+    result.value === null ||
+    Array.isArray(result.value) ||
+    typeof result.value !== "object"
+  ) {
     throw new AlertDeliveryError("alert_payload_unsafe");
   }
   return result.value;
@@ -45,7 +51,8 @@ function safeAlertPayload(payload: unknown): Record<string, unknown> {
 function safeAlertText(value: string | null | undefined): string | null {
   if (value === undefined || value === null) return null;
   const result = sanitizeTelemetry(value);
-  if (!result.ok || typeof result.value !== "string") throw new AlertDeliveryError("alert_payload_unsafe");
+  if (!result.ok || typeof result.value !== "string")
+    throw new AlertDeliveryError("alert_payload_unsafe");
   return result.value;
 }
 
@@ -53,8 +60,13 @@ function directGroupUrl(
   apiBaseUrl: string | null | undefined,
   event: { delivery_id?: string; project_id?: string }
 ): string | undefined {
-  if (apiBaseUrl === undefined || apiBaseUrl === null ||
-    event.delivery_id === undefined || event.project_id === undefined) return undefined;
+  if (
+    apiBaseUrl === undefined ||
+    apiBaseUrl === null ||
+    event.delivery_id === undefined ||
+    event.project_id === undefined
+  )
+    return undefined;
   return `${apiBaseUrl}/v1/alert-groups/direct/${encodeURIComponent(event.delivery_id)}?project_id=${encodeURIComponent(event.project_id)}`;
 }
 
@@ -101,9 +113,7 @@ function buildAlertNotificationInput(
       event.payload["severity"] === "critical"
         ? event.payload["severity"]
         : "high",
-    ...(typeof event.payload["summary"] === "string"
-      ? { summary: event.payload["summary"] }
-      : {}),
+    ...(typeof event.payload["summary"] === "string" ? { summary: event.payload["summary"] } : {}),
     ...(input.appBaseUrl === undefined || input.appBaseUrl === null
       ? {}
       : { incidentUrl: `${input.appBaseUrl}/incidents/${incidentId}` }),
@@ -155,9 +165,11 @@ export function createAlertTransport(input: CreateAlertTransportInput): AlertDel
         method: "POST",
         headers: {
           "content-type": "application/json",
-          ...(signingSecret === undefined || signingSecret === null ? {} : {
-            "x-debugbundle-signature": `sha256=${createHmac("sha256", signingSecret).update(serializedPayload).digest("hex")}`
-          })
+          ...(signingSecret === undefined || signingSecret === null
+            ? {}
+            : {
+                "x-debugbundle-signature": `sha256=${createHmac("sha256", signingSecret).update(serializedPayload).digest("hex")}`
+              })
         },
         body: serializedPayload,
         signal: controller.signal
@@ -203,13 +215,29 @@ export function createAlertTransport(input: CreateAlertTransportInput): AlertDel
         if (recipient.length === 0) {
           throw new AlertDeliveryError("alert_email_recipients_missing");
         }
-        const rendered = renderAlertEmail(
-          buildAlertNotificationInput(input, {
-            ...event,
-            payload: safePayload,
-            project_name: projectName ?? null
-          })
-        );
+        const alertInput = buildAlertNotificationInput(input, {
+          ...event,
+          payload: safePayload,
+          project_name: projectName ?? null
+        });
+        const showNoiseHint = shouldShowIncidentEmailNoiseHint({
+          mode: "immediate",
+          incident_count: 1,
+          severities: [alertInput.severity],
+          titles: [alertInput.summary ?? ""],
+          is_security_or_availability: alertInput.conditionType === "security_finding"
+        });
+        const rendered = renderAlertEmail({
+          ...alertInput,
+          ...(showNoiseHint && input.appBaseUrl && event.project_id
+            ? {
+                noiseManagementHint: {
+                  dailyDigestUrl: `${input.appBaseUrl}/projects/${encodeURIComponent(event.project_id)}/settings#notifications`,
+                  mode: "immediate" as const
+                }
+              }
+            : {})
+        });
 
         try {
           await input.emailTransport.send({
@@ -278,15 +306,17 @@ export function createAlertTransport(input: CreateAlertTransportInput): AlertDel
         }
 
         const summary =
-          typeof safePayload["summary"] === "string"
-            ? safePayload["summary"]
-            : "Alert triggered";
+          typeof safePayload["summary"] === "string" ? safePayload["summary"] : "Alert triggered";
         const eventType =
           typeof safePayload["event_type"] === "string" ? safePayload["event_type"] : "alert";
-        const groupUrl = buildAlertNotificationInput(input, { ...event, payload: safePayload }).groupUrl;
-        const content = projectName === undefined || projectName === null
-          ? `**[DebugBundle]** ${eventType}: ${summary}`
-          : `**[DebugBundle]** ${eventType}: ${summary}\nProject: ${projectName}`;
+        const groupUrl = buildAlertNotificationInput(input, {
+          ...event,
+          payload: safePayload
+        }).groupUrl;
+        const content =
+          projectName === undefined || projectName === null
+            ? `**[DebugBundle]** ${eventType}: ${summary}`
+            : `**[DebugBundle]** ${eventType}: ${summary}\nProject: ${projectName}`;
         const discordPayload = {
           content: `${content}${groupUrl === undefined ? "" : `\nGroup: ${groupUrl}`}`,
           embeds: [
@@ -323,21 +353,26 @@ export function createAlertTransport(input: CreateAlertTransportInput): AlertDel
         }
         const groupUrl = directGroupUrl(input.apiBaseUrl, event);
 
-        await deliverViaWebhook(targetUrlValue, {
-          ...safePayload,
-          ...(typeof safePayload["project_name"] === "string" ||
-          projectName === undefined ||
-          projectName === null
-            ? {}
-            : { project_name: projectName }),
-          ...(event.webhook_payload_version !== 1 ||
-            event.delivery_id === undefined || event.project_id === undefined
-            ? {}
-            : {
-                alert_group_id: event.delivery_id,
-                ...(groupUrl === undefined ? {} : { alert_group_url: groupUrl })
-              })
-        }, event.signing_secret);
+        await deliverViaWebhook(
+          targetUrlValue,
+          {
+            ...safePayload,
+            ...(typeof safePayload["project_name"] === "string" ||
+            projectName === undefined ||
+            projectName === null
+              ? {}
+              : { project_name: projectName }),
+            ...(event.webhook_payload_version !== 1 ||
+            event.delivery_id === undefined ||
+            event.project_id === undefined
+              ? {}
+              : {
+                  alert_group_id: event.delivery_id,
+                  ...(groupUrl === undefined ? {} : { alert_group_url: groupUrl })
+                })
+          },
+          event.signing_secret
+        );
         return;
       }
 
@@ -360,19 +395,43 @@ export function createAlertEmailDigestTransport(
 
       const projectName = safeAlertText(await input.resolveProjectName?.(event.project_id));
 
+      const alerts = event.items.slice(0, 25).map((item) =>
+        buildAlertDigestEntryInput(input, {
+          ...item,
+          payload: safeAlertPayload(item.payload),
+          project_name: projectName ?? null
+        })
+      );
+      const totalIncidentCount = event.total_incident_count ?? alerts.length;
+      const showNoiseHint = shouldShowIncidentEmailNoiseHint({
+        mode: totalIncidentCount > 1 ? "short_batch" : "immediate",
+        recent_delivered_email_count_24h: event.recent_delivered_email_count_24h ?? 0,
+        incident_count: totalIncidentCount,
+        severities: alerts.map((alert) => alert.severity),
+        titles: alerts.map((alert) => alert.summary ?? ""),
+        is_security_or_availability:
+          alerts.length > 0 && alerts.every((alert) => alert.conditionType === "security_finding")
+      });
+
       const rendered = renderAlertDigestEmail({
         brandMarkUrl: buildEmailBrandMarkUrl(input.emailAssetBaseUrl ?? input.appBaseUrl),
-        ...(event.total_incident_count === undefined ? {} : { totalIncidentCount: event.total_incident_count }),
-        ...(input.appBaseUrl === undefined || input.appBaseUrl === null ? {} : {
-          allIncidentsUrl: `${input.appBaseUrl}/projects/${event.project_id}/incidents`
-        }),
-        alerts: event.items.slice(0, 25).map((item) =>
-          buildAlertDigestEntryInput(input, {
-            ...item,
-            payload: safeAlertPayload(item.payload),
-            project_name: projectName ?? null
-          })
-        )
+        ...(event.total_incident_count === undefined
+          ? {}
+          : { totalIncidentCount: event.total_incident_count }),
+        ...(input.appBaseUrl === undefined || input.appBaseUrl === null
+          ? {}
+          : {
+              allIncidentsUrl: `${input.appBaseUrl}/projects/${event.project_id}/incidents`
+            }),
+        ...(showNoiseHint && input.appBaseUrl
+          ? {
+              noiseManagementHint: {
+                dailyDigestUrl: `${input.appBaseUrl}/projects/${encodeURIComponent(event.project_id)}/settings#notifications`,
+                mode: "immediate" as const
+              }
+            }
+          : {}),
+        alerts
       });
 
       try {

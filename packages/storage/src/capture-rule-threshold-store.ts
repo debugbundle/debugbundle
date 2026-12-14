@@ -1,5 +1,12 @@
 import { normalizeResourceRoute } from "../../shared-types/src/browser-resource-routes.js";
-import type { CaptureRuleThresholdGroupBy } from "../../shared-types/src/index.js";
+import type {
+  CaptureRuleThresholdCountMode,
+  CaptureRuleThresholdGroupBy
+} from "../../shared-types/src/index.js";
+import {
+  selectThresholdWindowRows,
+  type ThresholdWindowCandidateRow
+} from "./noise-shield-store.js";
 import type { Queryable } from "./types.js";
 
 export interface CaptureRuleThresholdWindowEvent {
@@ -17,10 +24,12 @@ export interface EvaluateCaptureRuleThresholdInput {
   occurred_at: string;
   received_at: string;
   resource_route?: string | null;
+  session_key?: string | null;
   rule_id: string;
   threshold_count: number;
   threshold_window_seconds: number;
   threshold_group_by: CaptureRuleThresholdGroupBy;
+  threshold_count_mode?: CaptureRuleThresholdCountMode | null;
   bucket_key: string;
   rule_updated_at: string;
   acquire_locks?: boolean;
@@ -80,10 +89,11 @@ export function createPostgresCaptureRuleThresholdStore(db: Queryable): CaptureR
         expires_at: string | Date | null;
         threshold_count: number | string | null;
         threshold_window_seconds: number | string | null;
+        threshold_count_mode: CaptureRuleThresholdCountMode | null;
         updated_at: string | Date;
       }>(
         `
-          SELECT enabled, action, expires_at, threshold_count, threshold_window_seconds, updated_at
+          SELECT enabled, action, expires_at, threshold_count, threshold_window_seconds, threshold_count_mode, updated_at
           FROM capture_rules
           WHERE id = $1
           LIMIT 1
@@ -179,12 +189,13 @@ export function createPostgresCaptureRuleThresholdStore(db: Queryable): CaptureR
             service_name,
             environment,
             bucket_key,
+            session_key,
             resource_route,
             occurred_at,
             received_at,
             expires_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz, $9::timestamptz, $10::timestamptz)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10::timestamptz, $11::timestamptz)
           ON CONFLICT (event_id) DO NOTHING
         `,
         [
@@ -194,6 +205,7 @@ export function createPostgresCaptureRuleThresholdStore(db: Queryable): CaptureR
           input.service_name,
           input.environment,
           input.bucket_key,
+          input.session_key ?? null,
           normalizedRoute,
           input.occurred_at,
           input.received_at,
@@ -201,39 +213,24 @@ export function createPostgresCaptureRuleThresholdStore(db: Queryable): CaptureR
         ]
       );
 
-      // Jobs may finish in reverse receipt order. Find the first qualifying window
-      // that contains this receipt, then backfill only events from that window.
-      const windowResult = await db.query<{
-        event_id: string;
-        resource_route: string | null;
-        occurred_at: string | Date;
-      }>(
+      const effectiveCountMode: CaptureRuleThresholdCountMode =
+        liveRule.threshold_count_mode ?? input.threshold_count_mode ?? "events";
+
+      // Jobs may finish in reverse receipt order. Select nearby rows and evaluate
+      // the first qualifying rolling window containing this receipt.
+      const nearbyResult = await db.query<ThresholdWindowCandidateRow>(
         `
-          WITH nearby AS (
-            SELECT event_id, resource_route, occurred_at, received_at
-            FROM capture_rule_threshold_events
-            WHERE project_id = $1
-              AND rule_id = $2
-              AND service_name = $3
-              AND environment = $4
-              AND bucket_key = $5
-              AND received_at >= $6::timestamptz
-              AND received_at <= $7::timestamptz + make_interval(secs => $8)
-          ), measured AS (
-            SELECT received_at, count(*) OVER (
-              ORDER BY received_at RANGE BETWEEN make_interval(secs => $8) PRECEDING AND CURRENT ROW
-            ) AS event_count
-            FROM nearby
-          ), selected AS (
-            SELECT COALESCE(min(received_at), $7::timestamptz) AS window_end
-            FROM measured
-            WHERE received_at >= $7::timestamptz AND event_count >= $9
-          )
-          SELECT event_id::text AS event_id, resource_route, occurred_at
-          FROM nearby CROSS JOIN selected
-          WHERE received_at >= window_end - make_interval(secs => $8)
-            AND received_at <= window_end
-          ORDER BY occurred_at ASC, event_id ASC
+          SELECT event_id::text AS event_id, session_key, resource_route, occurred_at, received_at
+          FROM capture_rule_threshold_events
+          WHERE project_id = $1
+            AND rule_id = $2
+            AND service_name = $3
+            AND environment = $4
+            AND bucket_key = $5
+            AND received_at >= $6::timestamptz
+            AND received_at <= $7::timestamptz + make_interval(secs => $8)
+          ORDER BY received_at ASC, event_id ASC
+          LIMIT 2000
         `,
         [
           input.project_id,
@@ -243,32 +240,27 @@ export function createPostgresCaptureRuleThresholdStore(db: Queryable): CaptureR
           input.bucket_key,
           windowStartIso,
           input.received_at,
-          effectiveWindowSeconds,
-          effectiveCount
+          effectiveWindowSeconds
         ]
       );
 
-      if (windowResult.rows.length < effectiveCount) {
-        return { status: "pending", count: windowResult.rows.length };
-      }
+      const evaluated = selectThresholdWindowRows({
+        rows: nearbyResult.rows,
+        current_event_id: input.event_id,
+        current_received_ms: receivedMs,
+        threshold_count: effectiveCount,
+        window_seconds: effectiveWindowSeconds,
+        count_mode: effectiveCountMode
+      });
 
-      const priorEvents: CaptureRuleThresholdWindowEvent[] = [];
-      const consumedEventIds: string[] = [];
-      for (const row of windowResult.rows) {
-        consumedEventIds.push(row.event_id);
-        if (row.event_id !== input.event_id) {
-          priorEvents.push({
-            event_id: row.event_id,
-            occurred_at: toIsoString(row.occurred_at),
-            resource_route: row.resource_route
-          });
-        }
+      if (!evaluated.crossed) {
+        return { status: "pending", count: evaluated.count };
       }
 
       return {
         status: "crossed",
-        prior_events: priorEvents,
-        consumed_event_ids: consumedEventIds
+        prior_events: evaluated.prior_events,
+        consumed_event_ids: evaluated.consumed_event_ids
       };
     },
 

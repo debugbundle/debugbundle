@@ -157,4 +157,59 @@ describe("cli main capture-policy routing", () => {
     expect(result.exitCode).toBe(4);
     expect(result.output).toContain("Unknown option --unknown.");
   });
+
+  it("parses --noise-shield and --noise-shield-json options on capture-policy set", async () => {
+    const setCapturePolicyCommand = vi.fn().mockResolvedValue({
+      exitCode: 0,
+      output: "ok"
+    });
+
+    const toggleResult = await runCli(
+      [
+        "capture-policy",
+        "set",
+        "--project",
+        "proj_123",
+        "--noise-shield",
+        "demote_rate_limit_429=false",
+        "--noise-shield",
+        "filter_bots_and_crawlers=null"
+      ],
+      { setCapturePolicyCommand }
+    );
+    expect(toggleResult.exitCode).toBe(0);
+    expect(setCapturePolicyCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: "proj_123",
+        update: {
+          noise_shield: {
+            demote_rate_limit_429: false,
+            filter_bots_and_crawlers: null
+          }
+        }
+      })
+    );
+
+    const resetResult = await runCli(
+      ["capture-policy", "set", "--project", "proj_123", "--noise-shield-json", "null"],
+      { setCapturePolicyCommand }
+    );
+    expect(resetResult.exitCode).toBe(0);
+    expect(setCapturePolicyCommand).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        update: { noise_shield: null }
+      })
+    );
+
+    const invalidKey = await runCli([
+      "capture-policy",
+      "set",
+      "--project",
+      "proj_123",
+      "--noise-shield",
+      "unknown_shield=false"
+    ]);
+    expect(invalidKey.exitCode).toBe(4);
+    expect(invalidKey.output).toContain("Unknown Noise Shield key");
+  });
 });

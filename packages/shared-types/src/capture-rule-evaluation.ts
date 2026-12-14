@@ -9,6 +9,7 @@ import type {
   CaptureRuleBrowserTargetAttributes,
   CaptureRuleExactUrlMatcher,
   CaptureRuleSampleEventClass,
+  CaptureRuleThresholdCountMode,
   CaptureRuleThresholdGroupBy,
   CaptureRuleUrlMatcher
 } from "./capture-rule-schemas.js";
@@ -31,6 +32,7 @@ export interface CaptureRuleEvaluationResult {
   threshold_count?: number | null;
   threshold_window_seconds?: number | null;
   threshold_group_by?: CaptureRuleThresholdGroupBy | null;
+  threshold_count_mode?: CaptureRuleThresholdCountMode | null;
   rule_updated_at?: string;
 }
 
@@ -100,9 +102,7 @@ function matchesExactUrlMatchers(
   if (value === undefined || value.host === undefined) {
     return false;
   }
-  return matchers.some(
-    (entry) => value.host === entry.host && value.path === entry.path_equals
-  );
+  return matchers.some((entry) => value.host === entry.host && value.path === entry.path_equals);
 }
 
 function matchesStatusRange(
@@ -496,6 +496,9 @@ export function evaluateCaptureRules(
         threshold_count: rule.threshold_count ?? null,
         threshold_window_seconds: rule.threshold_window_seconds ?? null,
         threshold_group_by: rule.threshold_group_by ?? null,
+        ...(rule.threshold_count_mode === undefined
+          ? {}
+          : { threshold_count_mode: rule.threshold_count_mode }),
         rule_updated_at: rule.updated_at
       };
     }

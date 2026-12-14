@@ -1,7 +1,8 @@
 import { getDefaultPreset } from "../../shared-types/src/index.js";
 import type {
   CapturePolicyRecord,
-  ImmediateClientErrorPathRule
+  ImmediateClientErrorPathRule,
+  NoiseShieldOverrides
 } from "../../shared-types/src/index.js";
 import type { Queryable } from "./types.js";
 
@@ -17,6 +18,7 @@ export interface CapturePolicyStore {
     capture_diagnostic_context?: boolean | null;
     immediate_client_error_statuses?: number[] | null;
     immediate_client_error_path_rules?: ImmediateClientErrorPathRule[] | null;
+    noise_shield?: NoiseShieldOverrides | null;
   }): Promise<CapturePolicyRecord>;
   createDefaultCapturePolicy(projectId: string, plan: string): Promise<CapturePolicyRecord>;
 }
@@ -28,7 +30,7 @@ export function createPostgresCapturePolicyStore(db: Queryable): CapturePolicySt
         `
           SELECT project_id, preset, capture_logs, capture_request_events,
                  capture_breadcrumbs, capture_probe_events, immediate_client_error_statuses,
-                 immediate_client_error_path_rules, capture_diagnostic_context, updated_at
+                 immediate_client_error_path_rules, capture_diagnostic_context, noise_shield, updated_at
           FROM capture_policies
           WHERE project_id = debugbundle_canonical_project($1::uuid)
           LIMIT 1
@@ -45,9 +47,9 @@ export function createPostgresCapturePolicyStore(db: Queryable): CapturePolicySt
           INSERT INTO capture_policies (
             project_id, preset, capture_logs, capture_request_events,
             capture_breadcrumbs, capture_probe_events, immediate_client_error_statuses,
-            immediate_client_error_path_rules, capture_diagnostic_context, updated_at
+            immediate_client_error_path_rules, capture_diagnostic_context, noise_shield, updated_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, NOW())
+          VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10::jsonb, NOW())
           ON CONFLICT (project_id)
           DO UPDATE SET
             preset = EXCLUDED.preset,
@@ -58,10 +60,11 @@ export function createPostgresCapturePolicyStore(db: Queryable): CapturePolicySt
             capture_diagnostic_context = EXCLUDED.capture_diagnostic_context,
             immediate_client_error_statuses = EXCLUDED.immediate_client_error_statuses,
             immediate_client_error_path_rules = EXCLUDED.immediate_client_error_path_rules,
+            noise_shield = EXCLUDED.noise_shield,
             updated_at = NOW()
           RETURNING project_id, preset, capture_logs, capture_request_events,
                     capture_breadcrumbs, capture_probe_events, immediate_client_error_statuses,
-                    immediate_client_error_path_rules, capture_diagnostic_context, updated_at
+                    immediate_client_error_path_rules, capture_diagnostic_context, noise_shield, updated_at
         `,
         [
           input.project_id,
@@ -78,7 +81,10 @@ export function createPostgresCapturePolicyStore(db: Queryable): CapturePolicySt
           input.immediate_client_error_path_rules === null
             ? null
             : JSON.stringify(input.immediate_client_error_path_rules),
-          input.capture_diagnostic_context ?? null
+          input.capture_diagnostic_context ?? null,
+          input.noise_shield === undefined || input.noise_shield === null
+            ? null
+            : JSON.stringify(input.noise_shield)
         ]
       );
 
@@ -92,13 +98,13 @@ export function createPostgresCapturePolicyStore(db: Queryable): CapturePolicySt
           INSERT INTO capture_policies (
             project_id, preset, capture_logs, capture_request_events,
             capture_breadcrumbs, capture_probe_events, immediate_client_error_statuses,
-            immediate_client_error_path_rules, capture_diagnostic_context, updated_at
+            immediate_client_error_path_rules, capture_diagnostic_context, noise_shield, updated_at
           )
-          VALUES ($1, $2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NOW())
+          VALUES ($1, $2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NOW())
           ON CONFLICT (project_id) DO NOTHING
           RETURNING project_id, preset, capture_logs, capture_request_events,
                     capture_breadcrumbs, capture_probe_events, immediate_client_error_statuses,
-                    immediate_client_error_path_rules, capture_diagnostic_context, updated_at
+                    immediate_client_error_path_rules, capture_diagnostic_context, noise_shield, updated_at
         `,
         [projectId, preset]
       );
