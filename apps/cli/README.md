@@ -1,5 +1,9 @@
 # @debugbundle/cli
 
+## Unified 14-day trial switching
+
+Use `debugbundle billing trial switch --plan <solo|team|business> [--auth-file <path>] [--json]` to switch an active 14-day no-card trial between Solo, Team, and Business without resetting `trial_ends_at`. Use `debugbundle billing get --json` to inspect current allowances, trial state, and USD catalog pricing. Switching requires explicit owner/billing confirmation.
+
 ## Application security
 
 Check `debugbundle --help` for `security` and open **Project → Security**. See [Application Security](https://debugbundle.com/docs/application-security/) for detection thresholds, lifecycle, unified alerting, and server SDK integration.
@@ -119,7 +123,6 @@ large/deep workspaces. Name backend services such as `checkout-api` separately
 from a browser's `checkout-web`; Rust relay defaults preserve the browser service.
 
 ## Agent-aware setup
-
 
 ```sh
 debugbundle setup --agent codex --agent claude-code --agent gemini-cli --agent muse-code --non-interactive

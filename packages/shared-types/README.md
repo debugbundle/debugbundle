@@ -2,6 +2,8 @@
 
 Shared DebugBundle schemas, types, and constants.
 
+Version 3.12 updates the USD billing catalog amounts (`getBillingCatalogPrice`) and removes the temporary post-trial purchase delay in `getFirstPurchaseEligibility`. Existing event, bundle, and security contracts remain unchanged.
+
 Version 3.11 exports `SecurityEventSchema`, `SecurityBatchSchema`,
 `SecurityFindingSchema`, `SecurityFirstMatchSchema`, `SecurityInvestigationSchema`,
 `RequestSecurityCoverageSchema`, `SecurityOperationSchema` and `SecurityResultSchema`
