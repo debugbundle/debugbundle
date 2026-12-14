@@ -11,7 +11,7 @@
     "**/public/**": true,
     "**/.pnpm-store/**": true,
     "**/.venv/**": true,
-    "**/venv/**": true,
+    "**/venv/**": true
   },
   "files.watcherExclude": {
     "**/sdks/**": true,
@@ -31,8 +31,8 @@
     "**/.venv/**",
     "**/venv/**",
     "**/sdks/**",
-    "**/.local-repos/**", 
-    "**/__pycache__", 
+    "**/.local-repos/**",
+    "**/__pycache__",
     "**/.*"
   ],
   "eslint.workingDirectories": [
@@ -42,5 +42,14 @@
   ],
   "eslint.validate": [
     "typescript"
+  ],
+  "java.compile.nullAnalysis.mode": "disabled",
+  "java.import.maven.enabled": false,
+  "java.import.gradle.enabled": false,
+  "java.import.exclusions": [
+    "**/node_modules/**",
+    "**/sdks/**",
+    "**/.local-repos/**",
+    "**/.tmp/**"
   ]
 }
