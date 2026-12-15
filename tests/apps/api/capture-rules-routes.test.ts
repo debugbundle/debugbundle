@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ApiDependencies } from "../../../apps/api/src/api-types.js";
 import { createApiServer } from "../../../apps/api/src/server.js";
-import { CaptureRuleSuggestionsResponseSchema } from "../../../packages/shared-types/src/index.js";
+import {
+  type CaptureRuleCreate,
+  CaptureRuleSuggestionsResponseSchema
+} from "../../../packages/shared-types/src/index.js";
 import { CaptureRuleValidationError } from "../../../packages/storage/src/index.js";
 import { createBundleWithRequestContext } from "../../helpers/repro-engine.js";
 
@@ -458,9 +461,75 @@ describe("capture rule routes", () => {
     }
   });
 
+  it("previews and creates a request rule when its generated name exceeds 120 characters", async () => {
+    const bundle = createBundleWithRequestContext();
+    const path = "/reports/".padEnd(99, "a");
+    bundle.context.request!.path = path;
+    const create = vi
+      .fn()
+      .mockImplementation(async ({ create }: { create: CaptureRuleCreate }) => ({
+        ...rule,
+        ...create
+      }));
+    const app = createDependencies({
+      incidentRetrieval: {
+        listIncidentsForOrganization: vi.fn(),
+        listIncidentLogsForOrganization: vi.fn(),
+        getIncidentForOrganization: vi.fn().mockResolvedValue({
+          ...createIncidentFixture(),
+          fingerprint: bundle.signal.fingerprint,
+          title: bundle.summary.title,
+          matched_fields: ["request_path"]
+        })
+      },
+      objectStoreReader: {
+        getObject: vi.fn().mockResolvedValue(gzipSync(Buffer.from(JSON.stringify(bundle))))
+      },
+      captureRuleManagement: {
+        listCaptureRulesForProject: vi.fn().mockResolvedValue([]),
+        listActiveCaptureRulesForProject: vi.fn(),
+        createCaptureRuleForProject: create,
+        updateCaptureRuleForProject: vi.fn(),
+        deleteCaptureRuleForProject: vi.fn()
+      }
+    });
+    const base = "/v1/incidents/550e8400-e29b-41d4-a716-446655440123";
+    const headers = { authorization: "Bearer dbundle_mem_test_token" };
+    try {
+      const preview = await app.inject({
+        method: "POST",
+        url: `${base}/capture-rule-suggestion?rule_schema=2`,
+        headers
+      });
+      expect(preview.statusCode).toBe(200);
+      const [suggestion] = CaptureRuleSuggestionsResponseSchema.parse(preview.json()).suggestions;
+      expect(suggestion?.suggestion_id).toBe("primary_request_status_sample");
+      expect(suggestion?.label).toBe(`Sample 500 request events for ${path}`);
+      expect(suggestion?.rule.name.length).toBeLessThanOrEqual(120);
+      expect(suggestion?.rule.matcher.request_url).toEqual({ path_equals: path });
+      expect(create).not.toHaveBeenCalled();
+      const created = await app.inject({
+        method: "POST",
+        url: `${base}/capture-rules?rule_schema=2`,
+        headers,
+        payload: { suggestion_id: suggestion?.suggestion_id }
+      });
+      expect(created.statusCode).toBe(201);
+      expect(create).toHaveBeenCalledOnce();
+      expect(created.json().rule).toMatchObject({
+        name: suggestion?.rule.name,
+        action: "sample",
+        matcher: { request_url: { path_equals: path }, status_codes: [500] }
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
   it.each([
     "https://www.googletagmanager.com/gtm.js",
     "https://www.googletagmanager.com/gtag/js",
+    "https://app.example.com/assets/" + "generated/".repeat(24) + "app.js",
     "https://cdn.example.com/optional.js",
     null
   ])(

@@ -6,6 +6,12 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.36.1] - 2026-12-15
+
+### Fixed
+
+- Prevent long request paths, hostnames and asset directories from causing HTTP 500 errors when previewing or creating capture rules. Generated names and labels can now use an ellipsis. Suggestions preserve the complete matching conditions and omit any rule whose conditions exceed the supported limits.
+
 ## [1.36.0] - 2026-12-14
 
 ### Added

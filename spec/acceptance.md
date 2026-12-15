@@ -2463,6 +2463,8 @@ Mapped requirements: FR-PJS-01/04. Explicit roots, secret-free manifest/diff, re
 - **Given** an incident with a ready bundle
 - **When** capture-rule suggestions are requested via API, CLI, MCP, or web
 - **Then** each interface exposes deterministic suggestions derived from the incident and bundle
+- **And** long display text fits the rule name and label limits while preview and creation preserve the full matcher
+- **And** an overlong matcher value excludes that candidate without broadening it or preventing independent suggestions
 - **And** owner/admin users can create a selected rule from the suggestion
 - **And** suggestions indicate when a matching rule already exists and expose the existing rule id
 - **And** creating the same suggestion again returns the existing rule instead of creating a duplicate

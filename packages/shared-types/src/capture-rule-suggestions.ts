@@ -303,7 +303,17 @@ function confidenceRank(value: CaptureRuleSuggestionConfidence): number {
   }
 }
 
-function createSuggestion(input: {
+// Keep the action and the end of the path visible without splitting a surrogate pair.
+function displayText(value: string, limit: number): string {
+  if (value.length <= limit) return value;
+  const head = Math.floor(limit / 2);
+  const tail = limit - head - 1;
+  const start = value.slice(0, head).replace(/[\uD800-\uDBFF]$/u, "");
+  const end = value.slice(-tail).replace(/^[\uDC00-\uDFFF]/u, "");
+  return `${start}…${end}`;
+}
+
+function validateSuggestion(input: {
   suggestion_id: string;
   label: string;
   recommended_action: CaptureRuleAction;
@@ -311,11 +321,29 @@ function createSuggestion(input: {
   reason: string;
   requires_confirmation?: boolean;
   rule: CaptureRuleCreate;
-}): CaptureRuleSuggestion {
-  return CaptureRuleSuggestionSchema.parse({
+}): CaptureRuleSuggestion[] {
+  const result = CaptureRuleSuggestionSchema.safeParse({
     ...input,
+    label: displayText(input.label, 200),
+    rule: { ...input.rule, name: displayText(input.rule.name, 120) },
     requires_confirmation: input.requires_confirmation ?? false
   });
+  if (result.success) return [result.data];
+
+  // Never shorten or discard individual predicates. Omit only the unrepresentable
+  // candidate so independent suggestions and their confirmation rules still apply.
+  if (
+    result.error.issues.every(
+      (issue) =>
+        issue.code === "too_big" &&
+        issue.origin === "string" &&
+        issue.path[0] === "rule" &&
+        issue.path[1] === "matcher"
+    )
+  ) {
+    return [];
+  }
+  throw result.error;
 }
 
 export function buildCaptureRuleSuggestions(input: {
@@ -335,7 +363,7 @@ export function buildCaptureRuleSuggestions(input: {
       service: evidence.serviceName,
       environment: evidence.environment,
       incident: input.incident
-    }).map((suggestion) => CaptureRuleSuggestionSchema.parse(suggestion));
+    }).flatMap(validateSuggestion);
   }
 
   if (
@@ -344,7 +372,7 @@ export function buildCaptureRuleSuggestions(input: {
     evidence.resourceHost !== undefined
   ) {
     suggestions.push(
-      createSuggestion({
+      ...validateSuggestion({
         suggestion_id: "primary_window_host_demote",
         label: `Demote window errors from ${evidence.resourceHost}`,
         recommended_action: "demote",
@@ -379,7 +407,7 @@ export function buildCaptureRuleSuggestions(input: {
     evidence.message === "Window error"
   ) {
     suggestions.push(
-      createSuggestion({
+      ...validateSuggestion({
         suggestion_id: "opaque_window_generic_demote",
         label: "Demote opaque browser Window errors",
         recommended_action: "demote",
@@ -420,7 +448,7 @@ export function buildCaptureRuleSuggestions(input: {
     evidence.message === "Unhandled promise rejection"
   ) {
     suggestions.push(
-      createSuggestion({
+      ...validateSuggestion({
         suggestion_id: "bot_unhandled_rejection_demote",
         label: `Demote ${evidence.botFamily} unhandled promise rejections`,
         recommended_action: "demote",
@@ -461,7 +489,7 @@ export function buildCaptureRuleSuggestions(input: {
     evidence.responseStatusCode <= 599
   ) {
     suggestions.push(
-      createSuggestion({
+      ...validateSuggestion({
         suggestion_id: "primary_request_status_sample",
         label: `Sample ${evidence.responseStatusCode} request events for ${evidence.requestPath}`,
         recommended_action: "sample",
@@ -491,7 +519,7 @@ export function buildCaptureRuleSuggestions(input: {
   }
 
   suggestions.push(
-    createSuggestion({
+    ...validateSuggestion({
       suggestion_id: "exact_fingerprint_demote",
       label: "Demote this exact fingerprint",
       recommended_action: "demote",

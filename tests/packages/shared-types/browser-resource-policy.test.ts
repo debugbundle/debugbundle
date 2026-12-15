@@ -47,6 +47,19 @@ function suggestions(url: string, page?: string | null, relatedUrl?: string) {
 }
 
 describe("resource noise policy", () => {
+  it("keeps full directory scope for assets whose directory exceeds the display limits", () => {
+    const directory = "/assets/" + "generated/".repeat(24);
+    const path = directory + "app.js";
+    const result = suggestions("https://app.example.com" + path, "https://app.example.com/");
+    expect(result.map((s) => s.rule.matcher.resource_url)).toEqual([
+      { host: "app.example.com", path_equals: path },
+      { host: "app.example.com", path_equals: path },
+      { host: "app.example.com", path_prefix: directory }
+    ]);
+    expect(result[2]?.rule.name.length).toBeLessThanOrEqual(120);
+    expect(result[2]?.label.length).toBeLessThanOrEqual(200);
+  });
+
   it("does not recommend tracker suppression for an application exception with related resource context", () => {
     const event = browserResourceEvent();
     expect(
@@ -406,8 +419,16 @@ describe("resource noise policy", () => {
   });
 
   it.each([
-    ["https://accounts.google.com/gsi/client", "https://accounts.google.com/login", ["resource_context", "resource_drop"]],
-    ["https://app.example.com/api/session", "https://app.example.com/gallery", ["resource_context", "resource_drop", "resource_threshold"]]
+    [
+      "https://accounts.google.com/gsi/client",
+      "https://accounts.google.com/login",
+      ["resource_context", "resource_drop"]
+    ],
+    [
+      "https://app.example.com/api/session",
+      "https://app.example.com/gallery",
+      ["resource_context", "resource_drop", "resource_threshold"]
+    ]
   ])(
     "does not infer a safe asset suppression rule for a hidden non-asset preload: %s",
     (url, page, expectedIds) => {
