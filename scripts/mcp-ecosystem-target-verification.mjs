@@ -3,11 +3,8 @@ import {
   fetchOptionalJson,
   fetchText,
   findOfficialRegistryEntry,
-  findSmitheryQualifiedEntry,
-  findSmitheryQualifiedSkill,
   matchesGlamaServer,
   verifyClawHubDiscovery,
-  smitheryStdioDirectoryUrl,
   verifyClawHubPlugin,
   verifyClawHubSkillRecord,
   verificationTargetEntries
@@ -40,63 +37,6 @@ export async function verifyTargets(context, report, { runCommand, parseJsonFrom
                 status: "found",
                 version: (entry.server ?? entry).version
               };
-        continue;
-      }
-
-      if (targetKey === "smithery") {
-        const qualifiedName = `${target.namespace}/${target.slug}`;
-        const exactServer = await fetchOptionalJson(
-          `https://api.smithery.ai/servers/${encodeURIComponent(target.namespace)}/${encodeURIComponent(target.slug)}`
-        );
-        const namespacePayload = await fetchJson(smitheryStdioDirectoryUrl(target.namespace));
-        const namespaceEntry = findSmitheryQualifiedEntry(namespacePayload, qualifiedName);
-        const latestConnection = Array.isArray(exactServer?.connections)
-          ? exactServer.connections.at(0)
-          : undefined;
-        const registryIndexed = namespaceEntry !== undefined;
-        report.verify.smithery =
-          exactServer === undefined
-            ? {
-                status: "missing",
-                qualifiedName,
-                registryIndexed: false
-              }
-            : {
-                status: registryIndexed ? "found" : "partial",
-                qualifiedName,
-                latestVersion: context.version,
-                displayName: exactServer.displayName ?? null,
-                description: exactServer.description ?? null,
-                deploymentUrl: exactServer.deploymentUrl ?? null,
-                bundleUrl: latestConnection?.bundleUrl ?? null,
-                registryIndexed,
-                releasePageUrl: `https://smithery.ai/servers/${qualifiedName}/releases`,
-                publicPageUrl: `https://smithery.ai/servers/${qualifiedName}`
-              };
-        continue;
-      }
-
-      if (targetKey === "smitherySkill") {
-        const qualifiedName = `${target.namespace}/${target.slug}`;
-        const skill = await fetchOptionalJson(
-          `https://api.smithery.ai/skills/${encodeURIComponent(target.namespace)}/${encodeURIComponent(target.slug)}`
-        );
-        const namespacePayload = await fetchJson(
-          `https://api.smithery.ai/skills?namespace=${encodeURIComponent(target.namespace)}`
-        );
-        const namespaceEntry = findSmitheryQualifiedSkill(namespacePayload, qualifiedName);
-        const registryIndexed = namespaceEntry !== undefined;
-        report.verify.smitherySkill = {
-          status: skill === undefined ? "missing" : registryIndexed ? "found" : "partial",
-          qualifiedName,
-          gitUrl: skill?.gitUrl ?? null,
-          updatedAt: skill?.updatedAt ?? null,
-          listed: skill?.listed ?? null,
-          categories: Array.isArray(skill?.categories) ? skill.categories : [],
-          expectedCatalog: target.catalog ?? null,
-          registryIndexed,
-          publicPageUrl: `https://smithery.ai/skills/${qualifiedName}`
-        };
         continue;
       }
 

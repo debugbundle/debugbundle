@@ -254,4 +254,4 @@ When the product is in production and a task touches Postgres tables, columns, i
 <!-- debugbundle:end -->
 
 ## DebugBundle (Internal)
-- For every new `@debugbundle/mcp` release or new public MCP/OpenClaw marketplace target, run the local MCP ecosystem release pipeline after npm publish so the official registry, Smithery MCP + skill entries, ClawHub skill + OpenClaw plugin, and discovery checks stay synchronized.
+- For every new `@debugbundle/mcp` release or new public MCP/OpenClaw marketplace target, run the local MCP ecosystem release pipeline after npm publish so the official registry, ClawHub skill + OpenClaw plugin, and discovery checks stay synchronized.

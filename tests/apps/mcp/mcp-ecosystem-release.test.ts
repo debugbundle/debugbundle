@@ -72,20 +72,6 @@ describe("mcp ecosystem release pipeline", () => {
     });
     expect(manifest.publishTargets).toMatchObject({
       officialRegistry: { type: "push" },
-      smithery: { type: "push" },
-      smitherySkill: {
-        type: "push",
-        catalog: {
-          categories: ["Operations", "Development", "Agents"],
-          topics: [
-            "debugging",
-            "incident-response",
-            "observability",
-            "developer-tools",
-            "health-checks"
-          ]
-        }
-      },
       clawhub: {
         type: "push",
         catalog: {
@@ -100,11 +86,13 @@ describe("mcp ecosystem release pipeline", () => {
         }
       },
       clawhubPlugin: { type: "push" },
+      smithery: { type: "discovery" },
       glama: { type: "discovery" },
       pulseMcp: { type: "discovery" },
       mcpSo: { type: "discovery" },
       lobehub: { type: "discovery" }
     });
+    expect(manifest.publishTargets?.["smitherySkill"]).toBeUndefined();
     expect(manifest.publishTargets?.["clawhub"]?.discoveryQueries).toEqual([
       { query: "error reporting incident monitoring live apps", maxRank: 10 },
       { query: "runtime error reporting", maxRank: 10 },
@@ -124,19 +112,13 @@ describe("mcp ecosystem release pipeline", () => {
     expect(script).toContain("process.env.MCP_PUBLISHER_BIN ?? target.publisherBinary");
     expect(releaseSources).toContain("metadata?.isLatest === true");
     expect(releaseSources).toContain("server?.version === version");
-    expect(script).toContain('"mcp", "publish", context.bundlePath, "-n", qualifiedName');
     expect(script).toContain('"--version",\n      context.clawhubVersion');
-    expect(releaseSources).toContain("https://api.smithery.ai/servers?namespace=");
-    expect(releaseSources).toContain("https://api.smithery.ai/skills/");
-    expect(releaseSources).toContain("https://api.smithery.ai/skills?namespace=");
+    expect(releaseSources).not.toContain("https://api.smithery.ai/");
     expect(releaseSources).toContain("https://glama.ai/api/mcp/v1/servers?query=");
     expect(releaseSources).toContain("matchesGlamaServer");
     expect(releaseSources).toContain("pulseMcp");
     expect(releaseSources).toContain("mcpSo");
     expect(releaseSources).toContain("fetchText");
-    expect(releaseSources).toContain('resources: "skills"');
-    expect(releaseSources).toContain("registryIndexed");
-    expect(releaseSources).toContain("expectedCatalog");
     expect(releaseSources).toContain('"inspect"');
     expect(releaseSources).toContain("verifyClawHubDiscovery");
     expect(releaseSources).toContain("https://clawhub.ai/api/v1/search?q=");
@@ -169,21 +151,17 @@ describe("mcp ecosystem release pipeline", () => {
     }
   });
 
-  it("checks the stdio directory and rejects stale OpenClaw releases", async () => {
+  it("rejects stale OpenClaw releases", async () => {
     const helperUrl = pathToFileURL(
       join(repoRoot, "scripts", "mcp-ecosystem-verification.mjs")
     ).href;
-    const { smitheryStdioDirectoryUrl, verifyClawHubPluginRecord } = (await import(helperUrl)) as {
-      smitheryStdioDirectoryUrl: (namespace: string) => string;
+    const { verifyClawHubPluginRecord } = (await import(helperUrl)) as {
       verifyClawHubPluginRecord: (
         payload: unknown,
         target: { packageName: string; pluginId: string },
         expectedVersion: string
       ) => { status: string };
     };
-    const url = new URL(smitheryStdioDirectoryUrl("debugbundle"));
-    expect(url.searchParams.get("namespace")).toBe("debugbundle");
-    expect(url.searchParams.get("remote")).toBe("false");
     const target = { packageName: "@debugbundle/openclaw-plugin", pluginId: "debugbundle" };
     const payload = {
       package: { name: target.packageName, scanStatus: "clean" },
@@ -247,7 +225,7 @@ describe("mcp ecosystem release pipeline", () => {
     }
   });
 
-  it("requires the requested Registry version and accepted Smithery writes before release verification passes", async () => {
+  it("requires the requested Registry version before release verification passes", async () => {
     const helperUrl = pathToFileURL(
       join(repoRoot, "scripts", "mcp-ecosystem-verification.mjs")
     ).href;
@@ -256,32 +234,20 @@ describe("mcp ecosystem release pipeline", () => {
     };
     const context = {
       version: "1.11.0",
-      targetEntries: [
-        ["officialRegistry", { type: "push" }],
-        ["smithery", { type: "push" }],
-        ["smitherySkill", { type: "push" }]
-      ]
+      targetEntries: [["officialRegistry", { type: "push" }]]
     };
     const report = {
       verify: {
-        officialRegistry: { status: "found", version: "1.10.0" },
-        smithery: { status: "found", registryIndexed: true },
-        smitherySkill: { status: "found", registryIndexed: true }
+        officialRegistry: { status: "found", version: "1.10.0" }
       },
       publish: {}
     };
 
     expect(collectVerificationFailures(context, report)).toEqual([
-      "officialRegistry:version_mismatch",
-      "smithery:unpublished",
-      "smitherySkill:unpublished"
+      "officialRegistry:version_mismatch"
     ]);
 
     report.verify.officialRegistry.version = "1.11.0";
-    Object.assign(report.publish, {
-      smithery: { status: "published" },
-      smitherySkill: { status: "published" }
-    });
     expect(collectVerificationFailures(context, report)).toEqual([]);
   });
 
@@ -472,21 +438,6 @@ describe("mcp ecosystem release pipeline", () => {
     );
     expect(plan.publishTargets).toEqual([
       expect.objectContaining({ key: "officialRegistry", type: "push" }),
-      expect.objectContaining({ key: "smithery", type: "push" }),
-      expect.objectContaining({
-        key: "smitherySkill",
-        type: "push",
-        catalog: {
-          categories: ["Operations", "Development", "Agents"],
-          topics: [
-            "debugging",
-            "incident-response",
-            "observability",
-            "developer-tools",
-            "health-checks"
-          ]
-        }
-      }),
       expect.objectContaining({
         key: "clawhub",
         type: "push",
@@ -504,6 +455,7 @@ describe("mcp ecosystem release pipeline", () => {
       expect.objectContaining({ key: "clawhubPlugin", type: "push" })
     ]);
     expect(plan.discoveryTargets).toEqual([
+      expect.objectContaining({ key: "smithery", type: "discovery" }),
       expect.objectContaining({ key: "glama", type: "discovery" }),
       expect.objectContaining({ key: "pulseMcp", type: "discovery" }),
       expect.objectContaining({ key: "mcpSo", type: "discovery" }),
@@ -550,7 +502,7 @@ describe("mcp ecosystem release pipeline", () => {
           "scripts/release-mcp-ecosystem.mjs",
           "plan",
           "--targets",
-          "clawhub,smithery",
+          "clawhub,officialRegistry",
           "--clawhub-version",
           skillVersion
         ],

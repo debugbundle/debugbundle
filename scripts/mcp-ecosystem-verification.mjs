@@ -55,18 +55,6 @@ export function findOfficialRegistryEntry(payload, serverName, version) {
   );
 }
 
-export function findSmitheryQualifiedEntry(payload, qualifiedName) {
-  const candidates = Array.isArray(payload?.servers) ? payload.servers : [];
-  return candidates.find((candidate) => candidate?.qualifiedName === qualifiedName);
-}
-
-export function findSmitheryQualifiedSkill(payload, qualifiedName) {
-  const candidates = Array.isArray(payload?.skills) ? payload.skills : [];
-  return candidates.find(
-    (candidate) => `${candidate?.namespace}/${candidate?.slug}` === qualifiedName
-  );
-}
-
 function normalizeUrl(value) {
   if (typeof value !== "string" || value.length === 0) {
     return null;
@@ -216,23 +204,9 @@ export function collectVerificationFailures(context, report) {
     ) {
       failures.push(`${targetKey}:version_mismatch`);
     }
-
-    // Smithery's public directory proves indexing but does not expose a release version.
-    // Require this run's accepted write before treating an existing listing as an update.
-    if (
-      (targetKey === "smithery" || targetKey === "smitherySkill") &&
-      report.publish?.[targetKey]?.status !== "published"
-    ) {
-      failures.push(`${targetKey}:unpublished`);
-    }
   }
 
   return failures;
-}
-
-export function smitheryStdioDirectoryUrl(namespace) {
-  // This release publishes MCPB/stdio; the directory otherwise defaults to remote servers.
-  return `https://api.smithery.ai/servers?namespace=${encodeURIComponent(namespace)}&remote=false`;
 }
 
 // ClawHub retired VirusTotal from its API and scan pipeline. Keep that retirement

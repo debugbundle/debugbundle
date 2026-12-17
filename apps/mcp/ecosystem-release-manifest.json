@@ -15,32 +15,6 @@
       "type": "push",
       "publisherBinary": "mcp-publisher"
     },
-    "smithery": {
-      "type": "push",
-      "namespace": "debugbundle",
-      "slug": "debugbundle",
-      "cliPackage": "smithery",
-      "cliVersion": "1.2.0"
-    },
-    "smitherySkill": {
-      "type": "push",
-      "namespace": "debugbundle",
-      "slug": "debugbundle",
-      "gitBranch": "main",
-      "catalog": {
-        "categories": ["Operations", "Development", "Agents"],
-        "topics": [
-          "debugging",
-          "incident-response",
-          "observability",
-          "developer-tools",
-          "health-checks"
-        ]
-      },
-      "skillPath": "apps/mcp/clawhub/debugbundle",
-      "cliPackage": "smithery",
-      "cliVersion": "1.2.0"
-    },
     "clawhub": {
       "type": "push",
       "owner": "debugbundle",
@@ -82,6 +56,11 @@
       "pluginId": "debugbundle",
       "cliPackage": "clawhub",
       "cliVersion": "0.25.0"
+    },
+    "smithery": {
+      "type": "discovery",
+      "listingUrl": "https://smithery.ai/servers/debugbundle/debugbundle",
+      "searchTerms": ["debugbundle", "@debugbundle/mcp", "com.debugbundle/mcp"]
     },
     "glama": {
       "type": "discovery",

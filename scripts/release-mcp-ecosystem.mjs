@@ -345,10 +345,6 @@ function resolveGitHubSourceRepo() {
   throw new Error(`unsupported_git_remote:${remoteUrl}`);
 }
 
-function buildGitHubTreeUrl(ref, path) {
-  return `https://github.com/${resolveGitHubSourceRepo()}/tree/${ref}/${path}`;
-}
-
 function assertCleanGitPath(path) {
   const result = runCommand("git", ["status", "--porcelain", "--", path], { cwd: repoRoot });
   const dirtyEntries = result.stdout
@@ -364,28 +360,6 @@ function assertCleanGitPath(path) {
 function buildOpenClawPlugin() {
   runCommand("make", ["openclaw-plugin-prepare"], { cwd: repoRoot });
   runCommand("make", ["openclaw-plugin-check"], { cwd: repoRoot });
-}
-
-function mintSmitheryApiToken(policy) {
-  if (typeof process.env.SMITHERY_API_KEY === "string" && process.env.SMITHERY_API_KEY.length > 0) {
-    return process.env.SMITHERY_API_KEY;
-  }
-
-  const result = runCommand("npx", [
-    "-y",
-    "smithery@1.2.0",
-    "auth",
-    "token",
-    "--policy",
-    JSON.stringify(policy)
-  ]);
-  const payload = JSON.parse(result.stdout);
-
-  if (typeof payload?.token !== "string" || payload.token.length === 0) {
-    throw new Error("missing_smithery_api_token");
-  }
-
-  return payload.token;
 }
 
 function prepare(context, options) {
@@ -508,70 +482,6 @@ async function publishTarget(context, targetKey, target, dryRun) {
     };
   }
 
-  if (targetKey === "smithery") {
-    const qualifiedName = `${target.namespace}/${target.slug}`;
-    const command = [
-      "npx",
-      ["-y", `${target.cliPackage}@${target.cliVersion}`, "mcp", "publish", context.bundlePath, "-n", qualifiedName]
-    ];
-
-    if (dryRun) {
-      return {
-        command: `${command[0]} ${command[1].join(" ")}`,
-        status: "dry_run"
-      };
-    }
-
-    const result = runCommand(command[0], command[1], { cwd: repoRoot });
-    return {
-      command: `${command[0]} ${command[1].join(" ")}`,
-      status: "published",
-      stdout: result.stdout.trim(),
-      stderr: result.stderr.trim()
-    };
-  }
-
-  if (targetKey === "smitherySkill") {
-    const gitUrl = buildGitHubTreeUrl(target.gitBranch, target.skillPath);
-    const endpoint = `https://api.smithery.ai/skills/${encodeURIComponent(target.namespace)}/${encodeURIComponent(target.slug)}`;
-
-    if (dryRun) {
-      return {
-        command: `PUT ${endpoint}`,
-        status: "dry_run",
-        gitUrl
-      };
-    }
-
-    const token = mintSmitheryApiToken({
-      resources: "skills",
-      operations: "write",
-      namespaces: target.namespace,
-      ttl: "30m"
-    });
-    const response = await fetch(endpoint, {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ gitUrl })
-    });
-    const responseText = await response.text();
-    const responseJson = responseText.length > 0 ? JSON.parse(responseText) : null;
-
-    if (!response.ok) {
-      throw new Error(`http_${response.status}:${endpoint}:${responseText}`);
-    }
-
-    return {
-      command: `PUT ${endpoint}`,
-      status: "published",
-      gitUrl,
-      response: responseJson
-    };
-  }
-
   if (targetKey === "clawhub") {
     if (!dryRun) {
       assertCleanGitPath(target.skillPath);
@@ -661,13 +571,6 @@ async function publishTarget(context, targetKey, target, dryRun) {
 
 async function publish(context, options) {
   const report = loadReport(context);
-  const requiresBundle = context.targetEntries.some(([targetKey, target]) => {
-    return target.type === "push" && targetKey === "smithery";
-  });
-
-  if (!options.dryRun && requiresBundle && !existsSync(context.bundlePath)) {
-    throw new Error(`missing_bundle:${context.bundlePath}`);
-  }
 
   report.publish = report.publish ?? {};
   report.publishedAt = options.dryRun ? null : new Date().toISOString();
