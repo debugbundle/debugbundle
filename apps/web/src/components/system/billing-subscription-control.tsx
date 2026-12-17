@@ -663,7 +663,7 @@ export function BillingSubscriptionControl(props: Props): JSX.Element {
                     <ToggleGroupItem value="year">Yearly</ToggleGroupItem>
                   </ToggleGroup>
                   <FieldDescription>
-                    Save with yearly billing. Prices exclude applicable tax.
+                    Save 20% with yearly billing. Prices exclude applicable tax.
                   </FieldDescription>
                 </Field>
               </FieldGroup>

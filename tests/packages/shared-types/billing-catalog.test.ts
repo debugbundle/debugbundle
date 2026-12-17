@@ -36,9 +36,9 @@ describe("paid catalogue and pooled allowances", () => {
   });
   it("uses the approved explicit monthly and annual catalogue without changing allowance units", () => {
     const amounts = {
-      solo: { plan: [1900, 19200], extra_capacity: [500, 4800] },
+      solo: { plan: [1900, 18000], extra_capacity: [500, 4800] },
       team: { plan: [4900, 46800], extra_capacity: [500, 4800] },
-      business: { plan: [14900, 148800], extra_capacity: [500, 4800] }
+      business: { plan: [9900, 94800], extra_capacity: [500, 4800] }
     } as const;
     for (const tier of ["solo", "team", "business"] as const) {
       for (const kind of ["plan", "extra_capacity"] as const) {
@@ -60,17 +60,22 @@ describe("paid catalogue and pooled allowances", () => {
     expect(normalizeTierName(undefined)).toBe("free");
   });
 
-  it("keeps Free/Solo limits and gives Business twice Team's pooled capacity", () => {
-    expect(getTierCapabilities("solo").monthly_analytics_events).toBe(50_000);
-    expect(getTierCapabilities("free").monthly_analytics_events).toBe(5_000);
+  it("standardizes paid per-unit capacity across Solo, Team, and Business alongside Free analytics", () => {
+    const free = getTierCapabilities("free");
+    const solo = getTierCapabilities("solo");
     const team = getTierCapabilities("team");
     const business = getTierCapabilities("business");
+    expect(free.monthly_analytics_events).toBe(10_000);
+    expect(free.monthly_analytics_sessions).toBe(2_000);
+    expect(solo.monthly_analytics_events).toBe(25_000);
+    expect(solo.included_capacity_units * solo.monthly_analytics_events).toBe(75_000);
+    expect(solo.included_capacity_units * solo.monthly_bundle_requests).toBe(3_000);
     expect(team.included_capacity_units * team.monthly_analytics_events).toBe(375_000);
     expect(business.included_capacity_units * business.monthly_analytics_events).toBe(750_000);
     expect(business.included_capacity_units * business.monthly_raw_ingested_events).toBe(300_000);
     expect(business.included_capacity_units * business.retained_bundle_cap).toBe(12_000);
-    expect(team.availability_active_checks_per_organization).toBe(30);
-    expect(business.availability_active_checks_per_organization).toBe(50);
+    expect(team.availability_active_checks_per_organization).toBe(20);
+    expect(business.availability_active_checks_per_organization).toBe(30);
     expect(business.max_members).toBe(1_000);
   });
 });

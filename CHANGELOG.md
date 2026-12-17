@@ -6,6 +6,19 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.38.0] - 2026-12-17
+
+### Changed
+
+- Update the USD billing catalog to Solo $19/mo ($180/yr), Team $49/mo ($468/yr), and Business $99/mo ($948/yr), with extra capacity units at $5/mo ($48/yr) across all paid tiers (`Save 20% with yearly billing`).
+- Standardize paid capacity unit allowances across Solo (3 units), Team (15 units), and Business (30 units) via shared `CAPACITY_UNIT_ALLOWANCES` (`+10,000` ingested events, `+1,000` bundle requests, `+400` retained bundles, `+50` remote activations, `+25,000` analytics events, `+5,000` analytics sessions, `+1,000` journey samples, `+100` analytics bundles, `+300` alert deliveries, `+1,000` webhooks per unit).
+- Raise Free tier allowances to `4,000` monthly ingested error events and `10,000` analytics events / `2,000` sessions / `200` journey samples / `10` analytics bundles per month.
+- Align hosted endpoint health check caps to `3 / 10 / 20 / 30` active checks and `3 / 10 / 20 / 30` monitored projects across Free, Solo, Team, and Business while preserving existing checks safely without deletion.
+
+### Removed
+
+- Remove unused `BillingPurchaseNotice` trial-wait banner component superseded by immediate verified-owner checkout.
+
 ## [1.37.0] - 2026-12-17
 
 ### Added

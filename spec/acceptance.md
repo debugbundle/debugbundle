@@ -1494,14 +1494,13 @@ If CLI says something is healthy and MCP says something different, that is a pro
 - **And** a crash between a raw object write and queue submission is reconciled from the protected object and durable receipt, while verified absent writes release their hold
 - **And** analytics event and session usage commits with the durable aggregation job, and expired unfinished holds release capacity
 
-### AC-BILL-04: Solo Price Is Canonical
+### AC-BILL-04: Canonical Paid Pricing Catalog
 
 - **Given** the approved current Stripe catalog and DebugBundle pricing surfaces
-- **When** a new customer starts paid Solo checkout
-- **Then** the checkout uses the single active `$5/month` Solo plan Price configured by `STRIPE_SOLO_PRICE_ID`
-- **And** the annual offer uses `$48/year`, and no superseded price is advertised for new purchases
-- **And** Solo extra capacity is `$1/unit/month` or `$10/unit/year`
-- **And** Team remains `$19/month`
+- **When** a new customer starts paid Checkout
+- **Then** Solo uses `$19/month` or `$180/year` (`$15/month` equivalent), Team uses `$49/month` or `$468/year` (`$39/month` equivalent), and Business uses `$99/month` or `$948/year` (`$79/month` equivalent)
+- **And** no superseded price is advertised for new purchases
+- **And** extra capacity across Solo, Team, and Business is `$5/unit/month` or `$48/unit/year` (`$4/unit/month` equivalent)
 - **And** all advertised paid prices state that they exclude VAT or other applicable taxes, which are calculated and applied at checkout
 - **And** every paid catalog Price uses `tax_behavior: exclusive`
 
@@ -2355,7 +2354,7 @@ Mapped requirements: FR-PJS-01/04. Explicit roots, secret-free manifest/diff, re
 ### AC-EVT-03: Free Tier Billing Excludes Non-Incident Events
 
 - **Given** a Free-tier project with 100 `incident_signal` events and 500 `context_signal` events and 200 `operational_signal` events in a billing period
-- **When** the billing query counts usage against the 750/month quota
+- **When** the billing query counts usage against the 4,000/month quota
 - **Then** only the 100 `incident_signal` events are counted
 - **And** the project is not over quota
 

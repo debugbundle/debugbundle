@@ -208,15 +208,21 @@ describeSiteDocs("public site AnalyticsBundle documentation", () => {
     };
     const count = (value: number): string => new Intl.NumberFormat("en-US").format(value);
     for (const [label, key] of [
+      ["Ingested events /month", "monthly_raw_ingested_events"],
+      ["Bundle requests /month", "monthly_bundle_requests"],
+      ["Retained bundles", "retained_bundle_cap"],
+      ["Remote activations /month", "monthly_remote_activations"],
       ["Analytics events /month", "monthly_analytics_events"],
       ["Analytics sessions /month", "monthly_analytics_sessions"],
       ["Journey samples /month", "monthly_analytics_journey_samples"],
-      ["Analytics bundles /month", "monthly_analytics_bundle_generations"]
-    ] as const)
-      expect(cells(extras, label)).toEqual([
-        count(TIER_CAPABILITIES.solo[key]),
-        count(TIER_CAPABILITIES.team[key])
-      ]);
+      ["Analytics bundles /month", "monthly_analytics_bundle_generations"],
+      ["Alert deliveries /month", "monthly_alert_deliveries"],
+      ["Lifecycle webhook deliveries /month", "monthly_webhook_deliveries"]
+    ] as const) {
+      expect(TIER_CAPABILITIES.solo[key]).toBe(TIER_CAPABILITIES.team[key]);
+      expect(TIER_CAPABILITIES.business[key]).toBe(TIER_CAPABILITIES.team[key]);
+      expect(cells(extras, label)).toEqual([count(TIER_CAPABILITIES.solo[key])]);
+    }
     expect(pricingDoc).toMatch(
       /Saved funnels, custom dimensions, people, health checks, report generations,\s+weekly smart review project and AI allowances, and retention remain fixed by tier/u
     );

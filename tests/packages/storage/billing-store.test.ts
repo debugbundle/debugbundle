@@ -91,12 +91,12 @@ describe("billing store – event_class filter", () => {
         total: 6
       },
       allowances: {
-        monthly_bundle_requests: { used: 0, limit: 1500 },
-        monthly_raw_ingested_events: { used: 0, limit: 21000 },
-        retained_bundle_cap: { used: 0, limit: 900 },
-        monthly_remote_activations: { used: 0, limit: 150 },
-        monthly_alert_deliveries: { used: 0, limit: 450 },
-        monthly_webhook_deliveries: { used: 0, limit: 1500 }
+        monthly_bundle_requests: { used: 0, limit: 6000 },
+        monthly_raw_ingested_events: { used: 0, limit: 60000 },
+        retained_bundle_cap: { used: 0, limit: 2400 },
+        monthly_remote_activations: { used: 0, limit: 300 },
+        monthly_alert_deliveries: { used: 0, limit: 1800 },
+        monthly_webhook_deliveries: { used: 0, limit: 6000 }
       }
     });
   });

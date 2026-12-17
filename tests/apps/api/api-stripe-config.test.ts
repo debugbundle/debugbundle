@@ -112,7 +112,7 @@ describe("createStripeConfig", () => {
       type: "plan",
       interval: "year",
       currency: "usd",
-      amount_minor: 148800
+      amount_minor: 94800
     });
     expect(
       createStripeConfig({ ...env, STRIPE_BUSINESS_ANNUAL_PRICE_ID: "price_solo" })

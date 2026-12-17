@@ -81,7 +81,7 @@ const rollupFixture = {
 const soloLimits = {
   max_checks_per_project: 3,
   max_monitored_projects_per_organization: 10,
-  max_active_checks_per_organization: 30,
+  max_active_checks_per_organization: 10,
   min_interval_seconds: 60,
   recommended_failure_threshold: 3
 };

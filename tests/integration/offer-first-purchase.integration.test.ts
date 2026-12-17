@@ -135,7 +135,7 @@ runIntegration("confirmed first-purchase offer without a saved claim", () => {
     const sale = await promotion(),
       service = offers();
     const quote = await service.quote(actor(), { ...selection, target_plan: "business" });
-    expect(quote.initial_total_minor).toBe(10430);
+    expect(quote.initial_total_minor).toBe(6930);
     expect(await store.claims.read(actor())).toBeNull();
     await service.prepareCheckout(actor(), service.verifyQuote(quote.confirmation_token, actor())!);
     expect(await store.claims.read(actor())).toMatchObject({

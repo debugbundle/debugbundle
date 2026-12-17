@@ -124,7 +124,7 @@ const responses = {
       interval: "year",
       currency: "usd",
       additional_capacity_units: 0,
-      base_amount_minor: 148800,
+      base_amount_minor: 94800,
       capacity_unit_amount_minor: 4800,
       term_starts_at: "2026-11-01T00:00:00.000Z",
       term_ends_at: "2027-11-01T00:00:00.000Z"

@@ -63,11 +63,12 @@ describe("availability check store helpers", () => {
     expect(getPlanCheckLimit("business")).toBe(10);
     expect(getPlanMonitoredProjectLimit("free")).toBe(3);
     expect(getPlanMonitoredProjectLimit("solo")).toBe(10);
-    expect(getPlanMonitoredProjectLimit("team")).toBe(10);
+    expect(getPlanMonitoredProjectLimit("team")).toBe(20);
+    expect(getPlanMonitoredProjectLimit("business")).toBe(30);
     expect(getPlanActiveCheckLimit("free")).toBe(3);
-    expect(getPlanActiveCheckLimit("solo")).toBe(30);
-    expect(getPlanActiveCheckLimit("team")).toBe(30);
-    expect(getPlanActiveCheckLimit("business")).toBe(50);
+    expect(getPlanActiveCheckLimit("solo")).toBe(10);
+    expect(getPlanActiveCheckLimit("team")).toBe(20);
+    expect(getPlanActiveCheckLimit("business")).toBe(30);
     expect(getPlanMinIntervalSeconds("free")).toBe(300);
     expect(getPlanMinIntervalSeconds("solo")).toBe(60);
     expect(getPlanMinIntervalSeconds("team")).toBe(60);
@@ -81,13 +82,13 @@ describe("availability check store helpers", () => {
   it("builds plan eligibility SQL for check counts and intervals", () => {
     expect(buildPlanEligibilityCaseSql("limit")).toContain("WHEN 'team' THEN 5");
     expect(buildPlanEligibilityCaseSql("limit")).toContain("WHEN 'business' THEN 10");
-    expect(buildPlanEligibilityCaseSql("active_checks")).toContain("WHEN 'team' THEN 30");
-    expect(buildPlanEligibilityCaseSql("active_checks")).toContain("WHEN 'business' THEN 50");
-    expect(buildPlanEligibilityCaseSql("monitored_projects")).toContain("WHEN 'business' THEN 10");
+    expect(buildPlanEligibilityCaseSql("active_checks")).toContain("WHEN 'team' THEN 20");
+    expect(buildPlanEligibilityCaseSql("active_checks")).toContain("WHEN 'business' THEN 30");
+    expect(buildPlanEligibilityCaseSql("monitored_projects")).toContain("WHEN 'business' THEN 30");
     expect(buildPlanEligibilityCaseSql("interval")).toContain("WHEN 'business' THEN 60");
     expect(buildPlanEligibilityCaseSql("limit")).toContain("ELSE 1");
-    expect(buildPlanEligibilityCaseSql("monitored_projects")).toContain("WHEN 'team' THEN 10");
-    expect(buildPlanEligibilityCaseSql("active_checks")).toContain("WHEN 'solo' THEN 30");
+    expect(buildPlanEligibilityCaseSql("monitored_projects")).toContain("WHEN 'team' THEN 20");
+    expect(buildPlanEligibilityCaseSql("active_checks")).toContain("WHEN 'solo' THEN 10");
     expect(buildPlanEligibilityCaseSql("interval")).toContain("WHEN 'solo' THEN 60");
     expect(buildPlanEligibilityCaseSql("interval")).toContain("ELSE 300");
   });

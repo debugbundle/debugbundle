@@ -17,9 +17,9 @@ itSitePricing(
     const catalog = JSON.parse(readFileSync(join(siteRoot, "public/pricing-catalog.json"), "utf8"));
     expect(catalog).toEqual(buildPublicPricingCatalog());
     expect(catalog.capabilities).toEqual(TIER_CAPABILITIES);
-    expect(catalog.pricing.plans.solo).toEqual({ monthlyUsd: "19", yearlyUsd: "192" });
+    expect(catalog.pricing.plans.solo).toEqual({ monthlyUsd: "19", yearlyUsd: "180" });
     expect(catalog.pricing.plans.team).toEqual({ monthlyUsd: "49", yearlyUsd: "468" });
-    expect(catalog.pricing.plans.business).toEqual({ monthlyUsd: "149", yearlyUsd: "1488" });
+    expect(catalog.pricing.plans.business).toEqual({ monthlyUsd: "99", yearlyUsd: "948" });
     expect(catalog.pricing.extraCapacity.solo).toEqual({ monthlyUsd: "5", yearlyUsd: "48" });
     expect(catalog.pricing.extraCapacity.team).toEqual({ monthlyUsd: "5", yearlyUsd: "48" });
     expect(catalog.pricing.extraCapacity.business).toEqual({

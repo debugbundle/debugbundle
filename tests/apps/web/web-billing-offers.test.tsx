@@ -195,7 +195,7 @@ describe("billing plan and interval control", () => {
     await user.click(screen.getByRole("button", { name: /choose a paid plan/i }));
     await user.click(screen.getByRole("radio", { name: "Business" }));
     await user.click(screen.getByRole("radio", { name: "Yearly" }));
-    expect(screen.getByText(/\$1,488\.00\/year/)).toBeInTheDocument();
+    expect(screen.getByText(/\$948\.00\/year/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /continue to stripe/i }));
     await waitFor(() =>
       expect(input.onNavigate).toHaveBeenCalledWith("https://checkout.stripe.com/business")

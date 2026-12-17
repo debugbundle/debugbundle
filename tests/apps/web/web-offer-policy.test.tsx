@@ -25,10 +25,10 @@ it("shows actual initial and renewal totals and collected-cash commission for al
   for (const [label, total, commission] of [
     ["Solo monthly", "$15.20", "$7.60"],
     ["Team monthly", "$39.20", "$19.60"],
-    ["Business monthly", "$119.20", "$59.60"],
-    ["Solo yearly", "$153.60", "$76.80"],
+    ["Business monthly", "$79.20", "$39.60"],
+    ["Solo yearly", "$144.00", "$72.00"],
     ["Team yearly", "$374.40", "$187.20"],
-    ["Business yearly", "$1,190.40", "$595.20"]
+    ["Business yearly", "$758.40", "$379.20"]
   ]) {
     const row = rows.find((item) => item.textContent?.includes(label!));
     expect(row).toBeDefined();
@@ -53,7 +53,7 @@ it("does not quote a full annual commission for a shorter programme window", () 
   const annual = screen
     .getAllByRole("row")
     .find((row) => row.textContent?.includes("Business yearly"))!;
-  expect(annual).not.toHaveTextContent("595.20");
+  expect(annual).not.toHaveTextContent("379.20");
 });
 it("shows the selected rate instead of an annual maximum when only one month can earn", () => {
   render(
@@ -74,12 +74,12 @@ it("shows the selected rate instead of an annual maximum when only one month can
   expect(screen.getByText(/up to 1 month of paid service/)).toBeVisible();
   expect(screen.getByText(/Yearly billing/)).toBeVisible();
   expect(screen.queryByText("Earn up to")).toBeNull();
-  expect(screen.queryByText(/595\.20/)).toBeNull();
+  expect(screen.queryByText(/379\.20/)).toBeNull();
 });
 
 it("uses the same referral accent for the programme icon and earnings amount", () => {
   render(<ReferralProgrammeCard programme={{ ...offerDefinition, policy }} />);
   const card = screen.getByRole("article");
   expect(card.querySelector(".lucide-users")?.parentElement).toHaveClass("text-referral-accent");
-  expect(within(card).getByText("$595.20").parentElement).toHaveClass("text-referral-accent");
+  expect(within(card).getByText("$379.20").parentElement).toHaveClass("text-referral-accent");
 });

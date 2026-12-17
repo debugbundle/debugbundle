@@ -1514,27 +1514,27 @@ Checkout safety candidate (local, not released): successful `200 {url}` is uncha
     "allowances": {
       "monthly_bundle_requests": {
         "used": 180,
-        "limit": 750
+        "limit": 3000
       },
       "monthly_raw_ingested_events": {
         "used": 800,
-        "limit": 10500
+        "limit": 30000
       },
       "retained_bundle_cap": {
         "used": 40,
-        "limit": 450
+        "limit": 1200
       },
       "monthly_remote_activations": {
         "used": 3,
-        "limit": 75
+        "limit": 150
       },
       "monthly_alert_deliveries": {
         "used": 10,
-        "limit": 225
+        "limit": 900
       },
       "monthly_webhook_deliveries": {
         "used": 20,
-        "limit": 750
+        "limit": 3000
       }
     },
     "trial": {
@@ -2542,17 +2542,17 @@ Historical confirmed outage days remain red after recovery. To represent retaine
 
 Guardrails:
 
-| Constraint                              | Free                      | Solo                      | Team                      |
-| --------------------------------------- | ------------------------- | ------------------------- | ------------------------- |
-| Max saved checks per project            | 1                         | 3                         | 10                        |
-| Max monitored projects per organization | 3                         | 10                        | 10                        |
-| Max active checks per organization      | 3                         | 30                        | 50                        |
-| Minimum interval                        | 300s (5m)                 | 60s                       | 60s                       |
-| Recommended failure threshold           | 3                         | 3                         | 2                         |
-| Supported failure threshold             | 1-10                      | 1-10                      | 1-10                      |
-| History retention                       | 30 days                   | 30 days                   | 30 days                   |
-| Read access                             | Authorized project member | Authorized project member | Authorized project member |
-| Create/update/delete/test               | Owner/admin               | Owner/admin               | Owner/admin               |
+| Constraint                              | Free                      | Solo                      | Team                      | Business                  |
+| --------------------------------------- | ------------------------- | ------------------------- | ------------------------- | ------------------------- |
+| Max saved checks per project            | 1                         | 3                         | 5                         | 10                        |
+| Max monitored projects per organization | 3                         | 10                        | 20                        | 30                        |
+| Max active checks per organization      | 3                         | 10                        | 20                        | 30                        |
+| Minimum interval                        | 300s (5m)                 | 60s                       | 60s                       | 60s                       |
+| Recommended failure threshold           | 3                         | 3                         | 2                         | 2                         |
+| Supported failure threshold             | 1-10                      | 1-10                      | 1-10                      | 1-10                      |
+| History retention                       | 30 days                   | 30 days                   | 30 days                   | 30 days                   |
+| Read access                             | Authorized project member | Authorized project member | Authorized project member | Authorized project member |
+| Create/update/delete/test               | Owner/admin               | Owner/admin               | Owner/admin               | Owner/admin               |
 
 Total projects remain unlimited, but only projects with an enabled availability check count toward the monitored-project cap. A 30-second hosted interval is reserved for a future premium capacity option. Existing Team checks stored at 30 seconds continue without a migration and execute at the effective 60-second floor; new requests below the current floor return `availability_check_interval_too_low`.
 

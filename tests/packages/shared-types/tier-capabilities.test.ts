@@ -1,6 +1,7 @@
 import { describe, expect, it, afterEach } from "vitest";
 
 import {
+  CAPACITY_UNIT_ALLOWANCES,
   TIER_CAPABILITIES,
   getTierCapabilities,
   isSelfHostMode,
@@ -75,12 +76,15 @@ describe("tier capabilities", () => {
     expect(getTierCapabilities("free").availability_check_recommended_failure_threshold).toBe(3);
     expect(getTierCapabilities("solo").availability_checks_per_project).toBe(3);
     expect(getTierCapabilities("solo").availability_monitored_projects_per_organization).toBe(10);
-    expect(getTierCapabilities("solo").availability_active_checks_per_organization).toBe(30);
+    expect(getTierCapabilities("solo").availability_active_checks_per_organization).toBe(10);
     expect(getTierCapabilities("solo").availability_check_min_interval_seconds).toBe(60);
     expect(getTierCapabilities("solo").availability_check_recommended_failure_threshold).toBe(3);
     expect(getTierCapabilities("team").availability_checks_per_project).toBe(5);
-    expect(getTierCapabilities("team").availability_monitored_projects_per_organization).toBe(10);
-    expect(getTierCapabilities("team").availability_active_checks_per_organization).toBe(30);
+    expect(getTierCapabilities("team").availability_monitored_projects_per_organization).toBe(20);
+    expect(getTierCapabilities("team").availability_active_checks_per_organization).toBe(20);
+    expect(getTierCapabilities("business").availability_checks_per_project).toBe(10);
+    expect(getTierCapabilities("business").availability_monitored_projects_per_organization).toBe(30);
+    expect(getTierCapabilities("business").availability_active_checks_per_organization).toBe(30);
     expect(getTierCapabilities("team").availability_check_min_interval_seconds).toBe(60);
     expect(getTierCapabilities("team").availability_check_recommended_failure_threshold).toBe(2);
   });
@@ -161,41 +165,39 @@ describe("tier capabilities", () => {
   it("should match finalized tiers.md allowance values", (): void => {
     // Free
     expect(TIER_CAPABILITIES.free.monthly_bundle_requests).toBe(100);
-    expect(TIER_CAPABILITIES.free.monthly_raw_ingested_events).toBe(750);
+    expect(TIER_CAPABILITIES.free.monthly_raw_ingested_events).toBe(4_000);
     expect(TIER_CAPABILITIES.free.retained_bundle_cap).toBe(50);
     expect(TIER_CAPABILITIES.free.monthly_remote_activations).toBe(0);
     expect(TIER_CAPABILITIES.free.monthly_alert_deliveries).toBe(25);
     expect(TIER_CAPABILITIES.free.monthly_webhook_deliveries).toBe(100);
-    expect(TIER_CAPABILITIES.free.monthly_analytics_events).toBe(5_000);
-    expect(TIER_CAPABILITIES.free.monthly_analytics_sessions).toBe(1_000);
-    expect(TIER_CAPABILITIES.free.monthly_analytics_journey_samples).toBe(100);
-    expect(TIER_CAPABILITIES.free.monthly_analytics_bundle_generations).toBe(3);
+    expect(TIER_CAPABILITIES.free.monthly_analytics_events).toBe(10_000);
+    expect(TIER_CAPABILITIES.free.monthly_analytics_sessions).toBe(2_000);
+    expect(TIER_CAPABILITIES.free.monthly_analytics_journey_samples).toBe(200);
+    expect(TIER_CAPABILITIES.free.monthly_analytics_bundle_generations).toBe(10);
     expect(TIER_CAPABILITIES.free.max_analytics_saved_funnels).toBe(1);
     expect(TIER_CAPABILITIES.free.max_analytics_custom_dimensions).toBe(1);
-    // Solo per-slot
-    expect(TIER_CAPABILITIES.solo.monthly_bundle_requests).toBe(250);
-    expect(TIER_CAPABILITIES.solo.monthly_raw_ingested_events).toBe(3_500);
-    expect(TIER_CAPABILITIES.solo.retained_bundle_cap).toBe(150);
-    expect(TIER_CAPABILITIES.solo.monthly_remote_activations).toBe(25);
-    expect(TIER_CAPABILITIES.solo.monthly_alert_deliveries).toBe(75);
-    expect(TIER_CAPABILITIES.solo.monthly_webhook_deliveries).toBe(250);
-    expect(TIER_CAPABILITIES.solo.monthly_analytics_events).toBe(50_000);
-    expect(TIER_CAPABILITIES.solo.monthly_analytics_sessions).toBe(10_000);
-    expect(TIER_CAPABILITIES.solo.monthly_analytics_journey_samples).toBe(1_000);
-    expect(TIER_CAPABILITIES.solo.monthly_analytics_bundle_generations).toBe(25);
+
+    // Shared per-capacity-unit allowances across Solo (3u), Team (15u), and Business (30u)
+    expect(CAPACITY_UNIT_ALLOWANCES).toEqual({
+      monthly_raw_ingested_events: 10_000,
+      monthly_bundle_requests: 1_000,
+      retained_bundle_cap: 400,
+      monthly_remote_activations: 50,
+      monthly_analytics_events: 25_000,
+      monthly_analytics_sessions: 5_000,
+      monthly_analytics_journey_samples: 1_000,
+      monthly_analytics_bundle_generations: 100,
+      monthly_alert_deliveries: 300,
+      monthly_webhook_deliveries: 1_000
+    });
+    for (const tier of ["solo", "team", "business"] as const) {
+      expect(TIER_CAPABILITIES[tier]).toMatchObject(CAPACITY_UNIT_ALLOWANCES);
+    }
+    expect(TIER_CAPABILITIES.solo.included_capacity_units).toBe(3);
+    expect(TIER_CAPABILITIES.team.included_capacity_units).toBe(15);
+    expect(TIER_CAPABILITIES.business.included_capacity_units).toBe(30);
     expect(TIER_CAPABILITIES.solo.max_analytics_saved_funnels).toBe(10);
     expect(TIER_CAPABILITIES.solo.max_analytics_custom_dimensions).toBe(3);
-    // Team per-slot
-    expect(TIER_CAPABILITIES.team.monthly_bundle_requests).toBe(1_000);
-    expect(TIER_CAPABILITIES.team.monthly_raw_ingested_events).toBe(10_000);
-    expect(TIER_CAPABILITIES.team.retained_bundle_cap).toBe(400);
-    expect(TIER_CAPABILITIES.team.monthly_remote_activations).toBe(50);
-    expect(TIER_CAPABILITIES.team.monthly_alert_deliveries).toBe(300);
-    expect(TIER_CAPABILITIES.team.monthly_webhook_deliveries).toBe(1_000);
-    expect(TIER_CAPABILITIES.team.monthly_analytics_events).toBe(25_000);
-    expect(TIER_CAPABILITIES.team.monthly_analytics_sessions).toBe(5_000);
-    expect(TIER_CAPABILITIES.team.monthly_analytics_journey_samples).toBe(1_000);
-    expect(TIER_CAPABILITIES.team.monthly_analytics_bundle_generations).toBe(100);
     expect(TIER_CAPABILITIES.team.max_analytics_saved_funnels).toBe(50);
     expect(TIER_CAPABILITIES.team.max_analytics_custom_dimensions).toBe(8);
   });

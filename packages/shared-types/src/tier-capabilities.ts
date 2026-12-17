@@ -18,6 +18,27 @@ import {
 
 export const MAX_BILLING_ADDITIONAL_CAPACITY_UNITS = 99;
 
+/**
+ * Standard per-capacity-unit metered allowances shared across all paid tiers
+ * (Solo: 3 included units, Team: 15 included units, Business: 30 included units,
+ * plus 0–99 purchased extra capacity units).
+ *
+ * Multiplying these per-unit values by total capacity units produces the
+ * organization's pooled allowance limits.
+ */
+export const CAPACITY_UNIT_ALLOWANCES = {
+  monthly_raw_ingested_events: 10_000,
+  monthly_bundle_requests: 1_000,
+  retained_bundle_cap: 400,
+  monthly_remote_activations: 50,
+  monthly_analytics_events: 25_000,
+  monthly_analytics_sessions: 5_000,
+  monthly_analytics_journey_samples: 1_000,
+  monthly_analytics_bundle_generations: 100,
+  monthly_alert_deliveries: 300,
+  monthly_webhook_deliveries: 1_000
+} as const;
+
 const NO_SMART_REPORT_CAPABILITIES = {
   smart_reports: false,
   monthly_smart_report_generations: 0,
@@ -47,22 +68,13 @@ const TEAM_CAPABILITIES = {
   bundle_retention_days: 90,
   raw_event_retention_days: 30,
   // Per-unit allowance (multiply by included and purchased capacity units)
-  monthly_bundle_requests: 1_000,
-  monthly_raw_ingested_events: 10_000,
-  retained_bundle_cap: 400,
-  monthly_remote_activations: 50,
-  monthly_alert_deliveries: 300,
-  monthly_webhook_deliveries: 1_000,
-  monthly_analytics_events: 25_000,
-  monthly_analytics_sessions: 5_000,
-  monthly_analytics_journey_samples: 1_000,
-  monthly_analytics_bundle_generations: 100,
+  ...CAPACITY_UNIT_ALLOWANCES,
   max_analytics_saved_funnels: 50,
   max_analytics_custom_dimensions: 8,
   analytics_hourly_retention_days: 90,
   availability_checks_per_project: 5,
-  availability_monitored_projects_per_organization: 10,
-  availability_active_checks_per_organization: 30,
+  availability_monitored_projects_per_organization: 20,
+  availability_active_checks_per_organization: 20,
   availability_check_min_interval_seconds: 60,
   availability_check_recommended_failure_threshold: 2
 } as const;
@@ -85,15 +97,15 @@ export const TIER_CAPABILITIES = {
     raw_event_retention_days: 7,
     // Allowance buckets (account-level pool, not per capacity unit)
     monthly_bundle_requests: 100,
-    monthly_raw_ingested_events: 750,
+    monthly_raw_ingested_events: 4_000,
     retained_bundle_cap: 50,
     monthly_remote_activations: 0,
     monthly_alert_deliveries: 25,
     monthly_webhook_deliveries: 100,
-    monthly_analytics_events: 5_000,
-    monthly_analytics_sessions: 1_000,
-    monthly_analytics_journey_samples: 100,
-    monthly_analytics_bundle_generations: 3,
+    monthly_analytics_events: 10_000,
+    monthly_analytics_sessions: 2_000,
+    monthly_analytics_journey_samples: 200,
+    monthly_analytics_bundle_generations: 10,
     max_analytics_saved_funnels: 1,
     max_analytics_custom_dimensions: 1,
     analytics_hourly_retention_days: 7,
@@ -124,22 +136,13 @@ export const TIER_CAPABILITIES = {
     bundle_retention_days: 30,
     raw_event_retention_days: 14,
     // Per-unit allowance (multiply by included and purchased capacity units)
-    monthly_bundle_requests: 250,
-    monthly_raw_ingested_events: 3_500,
-    retained_bundle_cap: 150,
-    monthly_remote_activations: 25,
-    monthly_alert_deliveries: 75,
-    monthly_webhook_deliveries: 250,
-    monthly_analytics_events: 50_000,
-    monthly_analytics_sessions: 10_000,
-    monthly_analytics_journey_samples: 1_000,
-    monthly_analytics_bundle_generations: 25,
+    ...CAPACITY_UNIT_ALLOWANCES,
     max_analytics_saved_funnels: 10,
     max_analytics_custom_dimensions: 3,
     analytics_hourly_retention_days: 30,
     availability_checks_per_project: 3,
     availability_monitored_projects_per_organization: 10,
-    availability_active_checks_per_organization: 30,
+    availability_active_checks_per_organization: 10,
     availability_check_min_interval_seconds: 60,
     availability_check_recommended_failure_threshold: 3
   },
@@ -153,7 +156,8 @@ export const TIER_CAPABILITIES = {
     max_smart_report_recipients: MAX_SMART_REPORT_RECIPIENTS,
     included_capacity_units: 30,
     availability_checks_per_project: 10,
-    availability_active_checks_per_organization: 50
+    availability_monitored_projects_per_organization: 30,
+    availability_active_checks_per_organization: 30
   }
 } as const;
 

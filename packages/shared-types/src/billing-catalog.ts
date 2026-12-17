@@ -20,15 +20,15 @@ export function classifyBillingOfferChange(
 const AMOUNTS: Record<PaidTierName, Record<BillingInterval, Record<BillingPriceKind, number>>> = {
   solo: {
     month: { plan: 1900, extra_capacity: 500 },
-    year: { plan: 19200, extra_capacity: 4800 }
+    year: { plan: 18000, extra_capacity: 4800 }
   },
   team: {
     month: { plan: 4900, extra_capacity: 500 },
     year: { plan: 46800, extra_capacity: 4800 }
   },
   business: {
-    month: { plan: 14900, extra_capacity: 500 },
-    year: { plan: 148800, extra_capacity: 4800 }
+    month: { plan: 9900, extra_capacity: 500 },
+    year: { plan: 94800, extra_capacity: 4800 }
   }
 };
 

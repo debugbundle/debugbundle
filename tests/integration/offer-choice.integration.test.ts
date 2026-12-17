@@ -214,7 +214,7 @@ runIntegration("best eligible introductory offer and creator attribution", () =>
     });
     expect(
       await offers.quote(actor(), { target_plan: "business", interval: "year" })
-    ).toMatchObject({ version_id: sale.version_id, initial_total_minor: 119025 });
+    ).toMatchObject({ version_id: sale.version_id, initial_total_minor: 75831 });
   });
   it("keeps the creator when a promotion link was visited first and never replaces a first creator passively", async () => {
     const { profile } = await enrol();
@@ -253,7 +253,7 @@ runIntegration("best eligible introductory offer and creator attribution", () =>
     ).toEqual([{ referral_version_id: null }]);
     expect(
       await offers.quote(actor(), { target_plan: "business", interval: "month" })
-    ).toMatchObject({ version_id: sale.version_id, initial_total_minor: 10430 });
+    ).toMatchObject({ version_id: sale.version_id, initial_total_minor: 6930 });
   });
   it("rejects self-referral and invalid codes even when the promotion is cheaper", async () => {
     const { profile } = await enrol();

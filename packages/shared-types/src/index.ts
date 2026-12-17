@@ -407,6 +407,7 @@ export const BundleV1Schema = z.object({
 export type BundleV1 = z.infer<typeof BundleV1Schema>;
 
 export {
+  CAPACITY_UNIT_ALLOWANCES,
   MAX_BILLING_ADDITIONAL_CAPACITY_UNITS,
   TIER_CAPABILITIES,
   getTierCapabilities,

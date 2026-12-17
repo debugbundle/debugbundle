@@ -284,10 +284,10 @@ describe("analytics journey sample capture", () => {
       analytics_bundle_generations: 0,
       claims: [{ claim_key: `journey:${sampleId}`, metric: "analytics_journey_samples" }],
       limits: {
-        monthly_analytics_events: 150_000,
-        monthly_analytics_sessions: 30_000,
+        monthly_analytics_events: 75_000,
+        monthly_analytics_sessions: 15_000,
         monthly_analytics_journey_samples: 3_000,
-        monthly_analytics_bundle_generations: 75
+        monthly_analytics_bundle_generations: 300
       }
     });
     expect(recordAnalyticsJourneySample).toHaveBeenCalledWith(
