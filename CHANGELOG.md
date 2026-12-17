@@ -6,9 +6,24 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.37.0] - 2026-12-17
+
+### Added
+
+- Surface verified, sanitized occurrence context (`Observed on` route template, verified OS, browser, and device type — omitting `"unknown"` and never parsing raw user agents) on immediate email, Slack, Discord, and v1 custom alert-webhook notifications without bundle fetches, while omitting conflicting occurrence context in grouped digests and preserving legacy v0 webhook payloads.
+
+### Changed
+
+- Improve unclear incident titles (`Ma`, `Script error.`, `[object Object]`, `Unknown error`) across hosted, direct-storage, and local CLI (`@debugbundle/cli` `1.35.0`) processing while preserving raw redacted event/bundle evidence, `normalized_message`, fingerprints, and existing stored titles across repeats, spikes, and regressions.
+- Format failed `request_event` incident titles with verified method, safe route template, and HTTP status (e.g. `POST /orders/{id} failed (HTTP 500)`) without altering `v2` fingerprints.
+- Render bounded, HTML-escaped incident summaries in immediate alert emails and formatted `condition_type` labels with `allowed_mentions: { parse: [] }` in Discord alerts.
+
 ### Fixed
 
+- Preserve numeric/bracketed log prefixes (such as `[404] Product not found`), HTTP status codes (`403`, `502 Bad Gateway`), fault codes (`EIO`), and non-Latin short text in incident titles while stripping unsafe control, ANSI escape, and Unicode BiDi characters.
+- Harden Noise Shield `filter_opaque_script_errors` (`@debugbundle/shared-types` `3.14.0`) to ignore browser SDK fallback `onerror` wrapper frames while keeping any real non-SDK frame eligible for triage.
 - The generated `llms.txt` now links to [DebugBundle for ChatGPT](https://debugbundle.com/docs/mcp/openai-plugin/) under its published name. Refreshing the site’s documentation index preserves the new label.
+- Update `vite` override to `>=8.1.7` (`8.1.7` / `8.4.4`) to resolve `GHSA-p4f5-76q4-ffq7`.
 
 ## [1.36.1] - 2026-12-15
 
