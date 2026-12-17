@@ -39,7 +39,7 @@
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^6.0.1",
     "tailwindcss": "^4.2.2",
-    "vite": "^8.0.4"
+    "vite": "8.4.4"
   },
   "license": "Apache-2.0"
 }
