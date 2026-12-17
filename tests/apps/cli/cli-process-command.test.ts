@@ -340,7 +340,7 @@ describe("cli process command", () => {
 
     expect(Object.values(state.incidents)).toEqual([
       expect.objectContaining({
-        title: "request GET /checkout",
+        title: "GET /checkout failed (HTTP 429)",
         severity: "high",
         source_event_types: ["request_event"]
       })

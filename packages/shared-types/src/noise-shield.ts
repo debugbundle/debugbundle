@@ -254,12 +254,22 @@ function hasAppBundleStackFrame(stack: string | undefined, pageUrl: string | und
   return false;
 }
 
+function isBrowserSdkFallbackFrame(line: string): boolean {
+  const lower = line.toLowerCase();
+  return (
+    lower.includes("onerror") &&
+    (lower.includes("debugbundle-browser-sdk") ||
+      lower.includes("debugbundle-browser.js") ||
+      lower.includes("wp-content/plugins/debugbundle/"))
+  );
+}
+
 function hasUsefulStackFrames(stack: string | undefined): boolean {
   if (stack === undefined) return false;
   const lines = stack
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+    .filter((line) => line.length > 0 && !isBrowserSdkFallbackFrame(line));
   return lines.some((line) => /(?:\bhttps?:\/\/|^\s*at\s+\S+|@[^\s]+:\d+)/i.test(line));
 }
 

@@ -584,6 +584,7 @@ export interface RegressionDeployCorrelation {
 
 export interface UpsertIncidentResult {
   incident_id: string;
+  title?: string;
   matched_fields: string[];
   status: "open" | "resolved" | "regressed";
   created_now?: boolean;

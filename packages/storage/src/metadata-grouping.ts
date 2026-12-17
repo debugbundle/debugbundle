@@ -161,6 +161,7 @@ export function createMetadataGrouping(
       const result = await db.query<{
         availability_episode_severity: UpsertIncidentInput["severity"];
         incident_id: string;
+        title?: string;
         matched_fields: string[] | null;
         status: "open" | "resolved" | "regressed";
         occurrence_count: number;
@@ -235,6 +236,7 @@ export function createMetadataGrouping(
             updated_at = now()
           RETURNING
             id AS incident_id,
+            title,
             severity AS availability_episode_severity,
             matched_fields,
             status,
@@ -279,7 +281,11 @@ export function createMetadataGrouping(
         const valueClauses: string[] = [];
         for (const prior of priorEvents) {
           const offset = params.length;
-          params.push(prior.event_id, prior.occurred_at, normalizeResourceRoute(prior.resource_route));
+          params.push(
+            prior.event_id,
+            prior.occurred_at,
+            normalizeResourceRoute(prior.resource_route)
+          );
           valueClauses.push(
             `($1, $${offset + 1}::uuid, $2, $3, $${offset + 2}::timestamptz, false, NULL, $${offset + 3})`
           );
@@ -334,12 +340,15 @@ export function createMetadataGrouping(
 
       return {
         incident_id: row.incident_id,
+        ...(typeof row.title === "string" ? { title: row.title } : {}),
         matched_fields: row.matched_fields ?? [],
         status: row.status,
         created_now: createdNow,
         regressed_now: regressedNow,
         occurrence_count: occurrenceCount,
-        ...(availabilityEpisode ? { availability_episode_severity: row.availability_episode_severity } : {}),
+        ...(availabilityEpisode
+          ? { availability_episode_severity: row.availability_episode_severity }
+          : {}),
         duplicate_event: duplicateEvent,
         ...(severityEscalated ? { severity_escalated: true } : {}),
         ...(newContextTypeAdded ? { new_context_type_added: true } : {}),

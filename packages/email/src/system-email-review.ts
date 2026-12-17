@@ -479,6 +479,7 @@ export const SYSTEM_EMAIL_REVIEW_ENTRIES: readonly SystemEmailReviewEntry[] = [
       return renderAlertEmail({
         conditionType: "new_incident",
         incidentId: "inc_123",
+        summary: "POST /orders/{id} failed (HTTP 500)",
         occurredAt: "2026-05-18T09:12:00.000Z",
         serviceName: "checkout-api",
         environment: "production",
@@ -504,6 +505,7 @@ export const SYSTEM_EMAIL_REVIEW_ENTRIES: readonly SystemEmailReviewEntry[] = [
       return renderAlertEmail({
         conditionType: "new_incident",
         incidentId: "inc_noisy_456",
+        summary: "Browser script error",
         projectName: "Storefront Web",
         occurredAt: "2026-05-18T09:12:00.000Z",
         serviceName: "storefront-web",

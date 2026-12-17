@@ -11,7 +11,10 @@ import {
   processNextEvaluateAlertsJob,
   processNextGroupIncidentJob
 } from "../../../apps/worker/src/processor.js";
-import { createAlertEmailDigestTransport, createAlertTransport } from "../../../apps/worker/src/runtime.js";
+import {
+  createAlertEmailDigestTransport,
+  createAlertTransport
+} from "../../../apps/worker/src/runtime.js";
 
 const SlackAlertBodySchema = z
   .object({
@@ -209,20 +212,30 @@ describe("worker alert evaluation", () => {
         notification_key: "fp_456"
       })
     );
-    expect(alertEnqueue).toHaveBeenCalledWith("evaluate-alerts", expect.objectContaining({
-      incident_id: "inc_456",
-      condition_type: "regression_after_deploy",
-      dedupe_key: "regression_after_deploy:evt_456",
-      notification_key: "fp_456"
-    }));
-    expect(alertEnqueue).toHaveBeenCalledWith("evaluate-alerts", expect.objectContaining({
-      incident_id: "inc_456",
-      condition_type: "error_spike",
-      dedupe_key: "error_spike",
-      notification_key: "fp_456"
-    }));
-    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ event_type: "bundle.reopened" }));
-    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ event_type: "incident.spike_detected" }));
+    expect(alertEnqueue).toHaveBeenCalledWith(
+      "evaluate-alerts",
+      expect.objectContaining({
+        incident_id: "inc_456",
+        condition_type: "regression_after_deploy",
+        dedupe_key: "regression_after_deploy:evt_456",
+        notification_key: "fp_456"
+      })
+    );
+    expect(alertEnqueue).toHaveBeenCalledWith(
+      "evaluate-alerts",
+      expect.objectContaining({
+        incident_id: "inc_456",
+        condition_type: "error_spike",
+        dedupe_key: "error_spike",
+        notification_key: "fp_456"
+      })
+    );
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({ event_type: "bundle.reopened" })
+    );
+    expect(publish).toHaveBeenCalledWith(
+      expect.objectContaining({ event_type: "incident.spike_detected" })
+    );
   });
 
   it("creates one delivery intent per matching alert and skips already-created duplicates", async (): Promise<void> => {
@@ -301,12 +314,14 @@ describe("worker alert evaluation", () => {
       severity: "high"
     });
     expect(deliver).toHaveBeenCalledTimes(1);
-    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({
-      delivery_id: "ad_1",
-      alert_id: "alt_1",
-      incident_id: "inc_123",
-      channel: "webhook"
-    }));
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        delivery_id: "ad_1",
+        alert_id: "alt_1",
+        incident_id: "inc_123",
+        channel: "webhook"
+      })
+    );
     expect(markAlertDeliveryResult).toHaveBeenCalledWith({
       delivery_id: "ad_1",
       delivered: true,
@@ -464,7 +479,9 @@ describe("worker alert evaluation", () => {
   });
 
   it("skips new alert deliveries when the monthly delivery quota is exhausted", async (): Promise<void> => {
-    const createAlertDeliveryIntent = vi.fn().mockResolvedValue({ delivery_id: null, created: false });
+    const createAlertDeliveryIntent = vi
+      .fn()
+      .mockResolvedValue({ delivery_id: null, created: false });
     const deliver = vi.fn();
 
     const result = await processNextEvaluateAlertsJob({
@@ -535,7 +552,9 @@ describe("worker alert evaluation", () => {
     });
 
     expect(result).toEqual({ processed: true });
-    expect(createAlertDeliveryIntent).toHaveBeenCalledWith(expect.objectContaining({ allow_new_delivery: false }));
+    expect(createAlertDeliveryIntent).toHaveBeenCalledWith(
+      expect.objectContaining({ allow_new_delivery: false })
+    );
     expect(deliver).not.toHaveBeenCalled();
   });
 
@@ -596,35 +615,52 @@ describe("worker alert evaluation", () => {
       alertStore: {
         getAlertEmailDigest: vi.fn().mockResolvedValue({
           digest: {
-            digest_id: "dig_1", project_id: "proj_123", recipient: "alerts@example.com",
-            status: "pending", created_at: "2026-05-17T10:00:00.000Z"
+            digest_id: "dig_1",
+            project_id: "proj_123",
+            recipient: "alerts@example.com",
+            status: "pending",
+            created_at: "2026-05-17T10:00:00.000Z"
           },
           total_incident_count: 101,
-          items: [{ incident_id: "critical_1", condition_type: "new_incident",
-            condition_types: ["new_incident", "error_spike"],
-            payload: { severity: "critical" } }]
+          items: [
+            {
+              incident_id: "critical_1",
+              condition_type: "new_incident",
+              condition_types: ["new_incident", "error_spike"],
+              payload: { severity: "critical" }
+            }
+          ]
         }),
         markAlertEmailDigestResult
       },
       alertEmailDigestTransport: { deliver }
     } as never);
-    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({
-      total_incident_count: 101,
-      items: [{ incident_id: "critical_1", condition_type: "new_incident",
-        condition_types: ["new_incident", "error_spike"],
-        payload: { severity: "critical" } }]
-    }));
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        total_incident_count: 101,
+        items: [
+          {
+            incident_id: "critical_1",
+            condition_type: "new_incident",
+            condition_types: ["new_incident", "error_spike"],
+            payload: { severity: "critical" }
+          }
+        ]
+      })
+    );
     expect(markAlertEmailDigestResult).toHaveBeenCalledWith({
-      digest_id: "dig_1", delivered: true, error_message: null
+      digest_id: "dig_1",
+      delivered: true,
+      error_message: null
     });
   });
 });
 
 describe("alert delivery transport – multi-channel", () => {
   it("should deliver email alerts via email transport", async (): Promise<void> => {
-    const sendMock = vi.fn<(input: { to: string[]; subject: string; text: string; html: string }) => Promise<void>>().mockResolvedValue(
-      undefined
-    );
+    const sendMock = vi
+      .fn<(input: { to: string[]; subject: string; text: string; html: string }) => Promise<void>>()
+      .mockResolvedValue(undefined);
     await createAlertTransport({
       timeoutMs: 5000,
       emailTransport: { send: sendMock },
@@ -653,7 +689,9 @@ describe("alert delivery transport – multi-channel", () => {
     expect(emailDelivery?.subject).toBe("[DebugBundle Alert] A new incident was detected");
     expect(emailDelivery?.text).toContain("Project: Checkout API");
     expect(emailDelivery?.text).toContain("Service: checkout-api");
-    expect(emailDelivery?.text).toContain("Open incident: https://app.debugbundle.com/incidents/inc_1");
+    expect(emailDelivery?.text).toContain(
+      "Open incident: https://app.debugbundle.com/incidents/inc_1"
+    );
     expect(emailDelivery?.html).toContain("View bundle JSON");
   });
 
@@ -692,7 +730,9 @@ describe("alert delivery transport – multi-channel", () => {
   });
 
   it("should deliver slack alerts via webhook URL with Block Kit format", async (): Promise<void> => {
-    const fetchSpy = vi.fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true });
+    const fetchSpy = vi
+      .fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean }>>()
+      .mockResolvedValue({ ok: true });
     vi.stubGlobal("fetch", fetchSpy as unknown);
 
     await createAlertTransport({
@@ -779,7 +819,9 @@ describe("alert delivery transport – multi-channel", () => {
   });
 
   it("should resolve connected slack destinations before delivery", async (): Promise<void> => {
-    const fetchSpy = vi.fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true });
+    const fetchSpy = vi
+      .fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean }>>()
+      .mockResolvedValue({ ok: true });
     vi.stubGlobal("fetch", fetchSpy as unknown);
 
     await createAlertTransport({
@@ -818,7 +860,9 @@ describe("alert delivery transport – multi-channel", () => {
   });
 
   it("should deliver discord alerts via webhook URL with embed format", async (): Promise<void> => {
-    const fetchSpy = vi.fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true });
+    const fetchSpy = vi
+      .fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean }>>()
+      .mockResolvedValue({ ok: true });
     vi.stubGlobal("fetch", fetchSpy as unknown);
 
     await createAlertTransport({
@@ -854,10 +898,123 @@ describe("alert delivery transport – multi-channel", () => {
     expect(body.embeds[0]?.["fields"]).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: "Project", value: "Checkout API" })])
     );
+    expect(body["allowed_mentions"]).toEqual({ parse: [] });
+  });
+
+  it("formats Discord condition labels from condition_type and disables mentions on hostile titles", async (): Promise<void> => {
+    const fetchSpy = vi
+      .fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean }>>()
+      .mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchSpy as unknown);
+
+    await createAlertTransport({
+      timeoutMs: 5000,
+      emailTransport: null,
+      resolveProjectName: vi.fn().mockResolvedValue("Storefront Web")
+    }).deliver({
+      delivery_id: "adel_discord_cond",
+      alert_id: "alert_discord_cond",
+      project_id: "proj_1",
+      incident_id: "inc_ma",
+      channel: "discord",
+      config: {
+        webhook_url: "https://discord.com/api/webhooks/123/abc"
+      },
+      payload: {
+        condition_type: "new_incident",
+        summary: "Browser error (Ma) @everyone"
+      }
+    });
+
+    const body = DiscordAlertBodySchema.parse(getJsonRequestBody(fetchSpy));
+    expect(body.content).toContain("**[DebugBundle]** New incident: Browser error (Ma) @everyone");
+    expect(body.embeds[0]?.title).toBe("New incident");
+    expect(body["allowed_mentions"]).toEqual({ parse: [] });
+  });
+
+  it("includes verified occurrence_context on Discord and v1 webhooks while keeping legacy webhook payloads unchanged", async (): Promise<void> => {
+    const fetchSpy = vi
+      .fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean }>>()
+      .mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchSpy as unknown);
+
+    const transport = createAlertTransport({
+      timeoutMs: 5000,
+      emailTransport: null
+    });
+
+    await transport.deliver({
+      delivery_id: "adel_discord_ctx",
+      alert_id: "alert_1",
+      project_id: "proj_1",
+      incident_id: "inc_ma",
+      channel: "discord",
+      config: { webhook_url: "https://discord.com/api/webhooks/123/abc" },
+      payload: {
+        condition_type: "new_incident",
+        summary: "Browser error (Ma)",
+        occurrence_context: { route: "/checkout/{param}", os: "iOS", device_type: "mobile" }
+      }
+    });
+    const readBodyJson = (callIndex: number): unknown => {
+      const rawBody = fetchSpy.mock.calls[callIndex]?.[1]?.body;
+      if (typeof rawBody !== "string") {
+        throw new Error(`Expected JSON string body for call ${callIndex}`);
+      }
+      return JSON.parse(rawBody) as unknown;
+    };
+
+    const discordBody = DiscordAlertBodySchema.parse(readBodyJson(0));
+    expect(discordBody.content).toContain("Observed on: /checkout/{param} · iOS");
+    expect(discordBody.embeds[0]?.["fields"]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "Observed on", value: "/checkout/{param} · iOS" })
+      ])
+    );
+
+    await transport.deliver({
+      delivery_id: "adel_wh_legacy",
+      alert_id: "alert_2",
+      project_id: "proj_1",
+      incident_id: "inc_ma",
+      channel: "webhook",
+      signing_secret: "secret",
+      webhook_payload_version: 0,
+      config: { target_url: "https://hooks.example.test/legacy" },
+      payload: {
+        condition_type: "new_incident",
+        incident_id: "inc_ma",
+        summary: "Browser error (Ma)",
+        occurrence_context: { route: "/checkout/{param}", os: "iOS" }
+      }
+    });
+    const legacyBody = readBodyJson(1) as Record<string, unknown>;
+    expect(legacyBody["occurrence_context"]).toBeUndefined();
+
+    await transport.deliver({
+      delivery_id: "adel_wh_v1",
+      alert_id: "alert_3",
+      project_id: "proj_1",
+      incident_id: "inc_ma",
+      channel: "webhook",
+      signing_secret: "secret",
+      webhook_payload_version: 1,
+      config: { target_url: "https://hooks.example.test/v1" },
+      payload: {
+        condition_type: "new_incident",
+        incident_id: "inc_ma",
+        summary: "Browser error (Ma)",
+        occurrence_context: { route: "/checkout/{param}", os: "iOS" }
+      }
+    });
+    const v1Body = readBodyJson(2) as Record<string, unknown>;
+    expect(v1Body["occurrence_context"]).toEqual({ route: "/checkout/{param}", os: "iOS" });
   });
 
   it("should deliver webhook alerts via POST to target_url with raw payload", async (): Promise<void> => {
-    const fetchSpy = vi.fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true });
+    const fetchSpy = vi
+      .fn<(input: string, init?: RequestInit) => Promise<{ ok: boolean }>>()
+      .mockResolvedValue({ ok: true });
     vi.stubGlobal("fetch", fetchSpy as unknown);
 
     await createAlertTransport({
@@ -869,7 +1026,8 @@ describe("alert delivery transport – multi-channel", () => {
       alert_id: "alert_6",
       project_id: "proj_1",
       incident_id: "inc_1",
-      channel: "webhook", signing_secret: "test-signing-key",
+      channel: "webhook",
+      signing_secret: "test-signing-key",
       config: { target_url: "https://custom.hooks.test/alerts" },
       payload: { event_type: "new_incident", incident_id: "inc_1" }
     });
@@ -890,33 +1048,56 @@ describe("alert delivery transport – multi-channel", () => {
   it("rejects a private alert webhook target before any network request", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
-    await expect(createAlertTransport({ timeoutMs: 5000, emailTransport: null }).deliver({
-      delivery_id: "adel_private", alert_id: "alert_private", project_id: "proj_1",
-      incident_id: "inc_1", channel: "webhook", signing_secret: "test-signing-key",
-      config: { target_url: "http://169.254.169.254/latest/meta-data/" }, payload: { incident_id: "inc_1" }
-    })).rejects.toThrow("alert_target_blocked");
+    await expect(
+      createAlertTransport({ timeoutMs: 5000, emailTransport: null }).deliver({
+        delivery_id: "adel_private",
+        alert_id: "alert_private",
+        project_id: "proj_1",
+        incident_id: "inc_1",
+        channel: "webhook",
+        signing_secret: "test-signing-key",
+        config: { target_url: "http://169.254.169.254/latest/meta-data/" },
+        payload: { incident_id: "inc_1" }
+      })
+    ).rejects.toThrow("alert_target_blocked");
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it.each(["slack", "discord"] as const)("rejects a private %s URL before sending", async (channel) => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
-    await expect(createAlertTransport({ timeoutMs: 5000, emailTransport: null }).deliver({
-      delivery_id: "adel_private", alert_id: "alert_private", project_id: "proj_1",
-      incident_id: "inc_1", channel,
-      config: { webhook_url: "http://127.0.0.1/alerts" }, payload: { incident_id: "inc_1" }
-    })).rejects.toThrow("alert_target_blocked");
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
+  it.each(["slack", "discord"] as const)(
+    "rejects a private %s URL before sending",
+    async (channel) => {
+      const fetchSpy = vi.fn();
+      vi.stubGlobal("fetch", fetchSpy);
+      await expect(
+        createAlertTransport({ timeoutMs: 5000, emailTransport: null }).deliver({
+          delivery_id: "adel_private",
+          alert_id: "alert_private",
+          project_id: "proj_1",
+          incident_id: "inc_1",
+          channel,
+          config: { webhook_url: "http://127.0.0.1/alerts" },
+          payload: { incident_id: "inc_1" }
+        })
+      ).rejects.toThrow("alert_target_blocked");
+      expect(fetchSpy).not.toHaveBeenCalled();
+    }
+  );
 
   it("does not follow a redirect from an alert destination", async () => {
     const fetchSpy = vi.fn().mockResolvedValue({ ok: false, status: 302 });
     vi.stubGlobal("fetch", fetchSpy);
-    await expect(createAlertTransport({ timeoutMs: 5000, emailTransport: null }).deliver({
-      delivery_id: "adel_redirect", alert_id: "alert_redirect", project_id: "proj_1",
-      incident_id: "inc_1", channel: "webhook", signing_secret: "test-signing-key",
-      config: { target_url: "https://example.com/alerts" }, payload: { incident_id: "inc_1" }
-    })).rejects.toThrow("alert_redirect_blocked");
+    await expect(
+      createAlertTransport({ timeoutMs: 5000, emailTransport: null }).deliver({
+        delivery_id: "adel_redirect",
+        alert_id: "alert_redirect",
+        project_id: "proj_1",
+        incident_id: "inc_1",
+        channel: "webhook",
+        signing_secret: "test-signing-key",
+        config: { target_url: "https://example.com/alerts" },
+        payload: { incident_id: "inc_1" }
+      })
+    ).rejects.toThrow("alert_redirect_blocked");
     expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({ redirect: "manual" });
   });
 

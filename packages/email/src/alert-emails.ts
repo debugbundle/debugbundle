@@ -23,6 +23,7 @@ export interface AlertEmailInput {
   conditionType: string;
   incidentId: string;
   summary?: string | null;
+  observedOn?: string | null;
   projectName?: string | null;
   occurredAt: string;
   serviceName: string;
@@ -40,7 +41,22 @@ export interface AlertDigestEmailEntryInput extends AlertEmailInput {
   conditionTypes?: string[];
 }
 
-const MAX_SLACK_INCIDENT_TITLE_LENGTH = 180;
+const MAX_ALERT_INCIDENT_TITLE_LENGTH = 180;
+
+function boundAlertIncidentTitle(summary: string | null | undefined): string {
+  const titleCharacters = Array.from(summary?.replace(/\s+/g, " ").trim() ?? "");
+  return titleCharacters.length > MAX_ALERT_INCIDENT_TITLE_LENGTH
+    ? `${titleCharacters
+        .slice(0, MAX_ALERT_INCIDENT_TITLE_LENGTH - 1)
+        .join("")
+        .trimEnd()}…`
+    : titleCharacters.join("");
+}
+
+function cleanObservedOn(value: string | null | undefined): string | null {
+  const cleaned = boundAlertIncidentTitle(value);
+  return cleaned.length > 0 ? cleaned : null;
+}
 
 function escapeSlackMrkdwn(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -80,7 +96,7 @@ function renderNoiseManagementFooterText(
   ];
 }
 
-function formatAlertConditionLabel(conditionType: string): string {
+export function formatAlertConditionLabel(conditionType: string): string {
   switch (conditionType) {
     case "new_incident":
       return "New incident";
@@ -149,14 +165,8 @@ export function renderAlertSlackMessage(input: AlertEmailInput): {
   const intro = formatAlertIntro(input.conditionType);
   const conditionLabel = formatAlertConditionLabel(input.conditionType);
   const severityLabel = titleCase(input.severity);
-  const titleCharacters = Array.from(input.summary?.replace(/\s+/g, " ").trim() ?? "");
-  const incidentTitle =
-    titleCharacters.length > MAX_SLACK_INCIDENT_TITLE_LENGTH
-      ? `${titleCharacters
-          .slice(0, MAX_SLACK_INCIDENT_TITLE_LENGTH - 1)
-          .join("")
-          .trimEnd()}…`
-      : titleCharacters.join("");
+  const incidentTitle = boundAlertIncidentTitle(input.summary);
+  const observedOn = cleanObservedOn(input.observedOn);
   const escapedIncidentTitle = escapeSlackMrkdwn(incidentTitle);
   const titleLine = incidentTitle.length === 0 ? "" : `*Incident:* ${escapedIncidentTitle}\n`;
   const linkParts = [
@@ -177,6 +187,7 @@ export function renderAlertSlackMessage(input: AlertEmailInput): {
     `Service: ${input.serviceName}`,
     `Environment: ${input.environment}`,
     `Severity: ${severityLabel}`,
+    ...(observedOn === null ? [] : [`Observed on: ${escapeSlackMrkdwn(observedOn)}`]),
     `Incident ID: ${input.incidentId}`,
     `Detected at: ${input.occurredAt}`,
     ...(input.incidentUrl === undefined || input.incidentUrl === null
@@ -212,6 +223,14 @@ export function renderAlertSlackMessage(input: AlertEmailInput): {
       type: "mrkdwn",
       text: `*Environment*\n${escapeSlackMrkdwn(input.environment)}`
     },
+    ...(observedOn === null
+      ? []
+      : [
+          {
+            type: "mrkdwn",
+            text: `*Observed on*\n${escapeSlackMrkdwn(observedOn)}`
+          }
+        ]),
     {
       type: "mrkdwn",
       text: `*Incident ID*\n${escapeSlackMrkdwn(input.incidentId)}`
@@ -264,17 +283,21 @@ export function renderAlertEmail(input: AlertEmailInput): {
   const conditionLabel = formatAlertConditionLabel(input.conditionType);
   const severityLabel = titleCase(input.severity);
   const detectedAt = formatEmailDate(input.occurredAt);
+  const incidentTitle = boundAlertIncidentTitle(input.summary);
+  const observedOn = cleanObservedOn(input.observedOn);
   const footerHtml = renderNoiseManagementFooterHtml(input.noiseManagementHint);
   const text = [
     formatAlertIntro(input.conditionType),
     "",
     `Alert: ${conditionLabel}`,
+    ...(incidentTitle.length === 0 ? [] : [`Incident: ${incidentTitle}`]),
     ...(input.projectName === undefined || input.projectName === null
       ? []
       : [`Project: ${input.projectName}`]),
     `Service: ${input.serviceName}`,
     `Environment: ${input.environment}`,
     `Severity: ${severityLabel}`,
+    ...(observedOn === null ? [] : [`Observed on: ${observedOn}`]),
     `Incident ID: ${input.incidentId}`,
     `Detected at: ${detectedAt}`,
     ...(input.incidentUrl === undefined || input.incidentUrl === null
@@ -297,10 +320,16 @@ export function renderAlertEmail(input: AlertEmailInput): {
       occurredAt: input.occurredAt,
       projectName: input.projectName,
       serviceName: input.serviceName,
-      severity: input.severity
+      severity: input.severity,
+      ...(incidentTitle.length === 0 ? {} : { summary: incidentTitle })
     }),
     ...(footerHtml === undefined ? {} : { footerHtml }),
     bodyHtml: [
+      ...(incidentTitle.length === 0
+        ? []
+        : [
+            `<p class="db-email-alert-summary" style="margin:0 0 14px;color:#1c1917;font-size:16px;line-height:24px;font-weight:600;word-wrap:break-word;word-break:break-word;overflow-wrap:anywhere;">${escapeHtml(incidentTitle)}</p>`
+          ]),
       renderEmailKeyValueList(
         [
           { label: "Alert", valueHtml: escapeHtml(conditionLabel) },
@@ -310,6 +339,9 @@ export function renderAlertEmail(input: AlertEmailInput): {
           { label: "Service", valueHtml: escapeHtml(input.serviceName) },
           { label: "Environment", valueHtml: escapeHtml(input.environment) },
           { label: "Severity", valueHtml: escapeHtml(severityLabel) },
+          ...(observedOn === null
+            ? []
+            : [{ label: "Observed on", valueHtml: escapeHtml(observedOn) }]),
           { label: "Incident ID", valueHtml: escapeHtml(input.incidentId) },
           { label: "Detected at", valueHtml: escapeHtml(detectedAt) }
         ],
@@ -355,13 +387,20 @@ export function renderAlertDigestEmail(input: {
     const conditionLabels = [
       ...new Set((alert.conditionTypes ?? [alert.conditionType]).map(formatAlertConditionLabel))
     ];
+    const entryObservedOn = cleanObservedOn(alert.observedOn);
 
     if (existing === undefined) {
       groupedAlerts.set(alert.incidentId, {
         ...alert,
+        observedOn: entryObservedOn,
         conditionLabels
       });
       continue;
+    }
+
+    // Omit occurrence-specific context if merged digest items disagree across occurrences.
+    if (existing.observedOn !== entryObservedOn) {
+      existing.observedOn = null;
     }
 
     for (const conditionLabel of conditionLabels) {
@@ -404,6 +443,9 @@ export function renderAlertDigestEmail(input: {
       `   Service: ${alert.serviceName}`,
       `   Environment: ${alert.environment}`,
       `   Severity: ${titleCase(alert.severity)}`,
+      ...(alert.observedOn === undefined || alert.observedOn === null
+        ? []
+        : [`   Observed on: ${alert.observedOn}`]),
       `   Detected at: ${formatEmailDate(alert.occurredAt)}`,
       ...(alert.incidentUrl === undefined || alert.incidentUrl === null
         ? []
@@ -453,6 +495,9 @@ export function renderAlertDigestEmail(input: {
                 { label: "Service", valueHtml: escapeHtml(alert.serviceName) },
                 { label: "Environment", valueHtml: escapeHtml(alert.environment) },
                 { label: "Severity", valueHtml: escapeHtml(titleCase(alert.severity)) },
+                ...(alert.observedOn === undefined || alert.observedOn === null
+                  ? []
+                  : [{ label: "Observed on", valueHtml: escapeHtml(alert.observedOn) }]),
                 { label: "Detected at", valueHtml: escapeHtml(formatEmailDate(alert.occurredAt)) }
               ],
               { fixedLayout: true }

@@ -585,4 +585,44 @@ describe("postgres metadata incident-writing", () => {
 
     expect(result.matched_fields).toEqual(["stack_trace"]);
   });
+
+  it("should return the canonical stored title from incident upsert without overwriting it on conflict", async (): Promise<void> => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ id: "svc_123" }] })
+      .mockResolvedValueOnce({ rows: [{ id: "inc_123", status: "open", severity: "high" }] })
+      .mockResolvedValueOnce({ rows: [{ duplicate: false }] })
+      .mockResolvedValueOnce({ rows: [{ has_event_type: true, has_request_event: false }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            incident_id: "inc_123",
+            title: "Ma",
+            matched_fields: ["environment", "normalized_message"],
+            status: "open",
+            occurrence_count: 2,
+            created_now: false
+          }
+        ]
+      });
+    const store = createPostgresMetadataStore({ query });
+
+    const result = await store.upsertIncident({
+      event_id: "550e8400-e29b-41d4-a716-446655440001",
+      project_id: "proj_123",
+      service_name: "storefront-web",
+      environment: "production",
+      fingerprint: "fp_ma",
+      fingerprint_version: "v4",
+      title: "Browser error (Ma)",
+      severity: "high",
+      occurred_at: "2026-12-17T10:00:00.000Z"
+    });
+
+    const upsertSql = String(query.mock.calls[4]?.[0] ?? "");
+    expect(upsertSql).toContain("RETURNING");
+    expect(upsertSql).toContain("title,");
+    expect(upsertSql).not.toMatch(/DO UPDATE SET[\s\S]*\btitle\s*=/);
+    expect(result.title).toBe("Ma");
+  });
 });

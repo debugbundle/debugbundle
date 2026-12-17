@@ -207,6 +207,135 @@ describe("email package", () => {
     expect(rendered.html).toContain('src="https://app.debugbundle.com/email/debugbundle-mark.png"');
   });
 
+  it("renders incident summary in immediate alert email text, HTML, and preheader with escaping and bounding", () => {
+    const rendered = renderAlertEmail({
+      conditionType: "new_incident",
+      incidentId: "inc_ma_1",
+      summary: "Browser error (Ma) <script>alert(1)</script>",
+      projectName: "Storefront Web",
+      occurredAt: "2026-05-13T08:33:56.774Z",
+      serviceName: "storefront-web",
+      environment: "production",
+      severity: "high"
+    });
+
+    expect(rendered.text).toContain("Incident: Browser error (Ma) <script>alert(1)</script>");
+    expect(rendered.html).toContain("Browser error (Ma) &lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(rendered.html).not.toContain("<script>alert(1)</script>");
+    expect(rendered.html).toContain(
+      "Storefront Web: High new incident: Browser error (Ma) &lt;script&gt;alert(1)&lt;/script&gt;"
+    );
+
+    const bounded = renderAlertEmail({
+      conditionType: "new_incident",
+      incidentId: "inc_long",
+      summary: "x".repeat(220),
+      occurredAt: "2026-05-13T08:33:56.774Z",
+      serviceName: "api",
+      environment: "production",
+      severity: "high"
+    });
+    expect(bounded.text).toContain(`Incident: ${"x".repeat(179)}…`);
+  });
+
+  it("renders verified observedOn context on immediate alerts and omits conflicting occurrence context in grouped digests", () => {
+    const email = renderAlertEmail({
+      conditionType: "new_incident",
+      incidentId: "inc_ma_ctx",
+      summary: "Browser error (Ma)",
+      observedOn: "/checkout/{param} · iOS",
+      occurredAt: "2026-05-13T08:33:56.774Z",
+      serviceName: "storefront-web",
+      environment: "production",
+      severity: "high"
+    });
+    expect(email.text).toContain("Observed on: /checkout/{param} · iOS");
+    expect(email.html).toContain(">Observed on<");
+    expect(email.html).toContain("/checkout/{param} · iOS");
+
+    const slack = renderAlertSlackMessage({
+      conditionType: "new_incident",
+      incidentId: "inc_ma_ctx",
+      summary: "Browser error (Ma)",
+      observedOn: "/checkout/{param} · iOS",
+      occurredAt: "2026-05-13T08:33:56.774Z",
+      serviceName: "storefront-web",
+      environment: "production",
+      severity: "high"
+    });
+    expect(slack.text).toContain("Observed on: /checkout/{param} · iOS");
+    expect(JSON.stringify(slack.blocks)).toContain("*Observed on*\\n/checkout/{param} · iOS");
+
+    const agreeingDigest = renderAlertDigestEmail({
+      alerts: [
+        {
+          conditionType: "new_incident",
+          incidentId: "inc_1",
+          summary: "Browser error (Ma)",
+          observedOn: "/checkout · iOS",
+          occurredAt: "2026-05-13T08:33:56.774Z",
+          serviceName: "storefront-web",
+          environment: "production",
+          severity: "high"
+        }
+      ]
+    });
+    expect(agreeingDigest.text).toContain("Observed on: /checkout · iOS");
+
+    const disagreeingDigest = renderAlertDigestEmail({
+      alerts: [
+        {
+          conditionType: "new_incident",
+          incidentId: "inc_1",
+          summary: "Browser error (Ma)",
+          observedOn: "/checkout · iOS",
+          occurredAt: "2026-05-13T08:33:56.774Z",
+          serviceName: "storefront-web",
+          environment: "production",
+          severity: "high"
+        },
+        {
+          conditionType: "severity_threshold",
+          incidentId: "inc_1",
+          summary: "Browser error (Ma)",
+          observedOn: "/account · macOS",
+          occurredAt: "2026-05-13T08:34:00.000Z",
+          serviceName: "storefront-web",
+          environment: "production",
+          severity: "high"
+        }
+      ]
+    });
+    expect(disagreeingDigest.text).not.toContain("Observed on:");
+    expect(disagreeingDigest.html).not.toContain(">Observed on<");
+
+    const escapedSlack = renderAlertSlackMessage({
+      conditionType: "new_incident",
+      incidentId: "inc_esc",
+      summary: "Browser error (Ma)",
+      observedOn: "/a&b · <tag>",
+      occurredAt: "2026-05-13T08:33:56.774Z",
+      serviceName: "web",
+      environment: "production",
+      severity: "high"
+    });
+    expect(escapedSlack.text).toContain("Observed on: /a&amp;b · &lt;tag&gt;");
+    expect(JSON.stringify(escapedSlack.blocks)).toContain("*Observed on*\\n/a&amp;b · &lt;tag&gt;");
+
+    const escapedEmail = renderAlertEmail({
+      conditionType: "new_incident",
+      incidentId: "inc_esc",
+      summary: "Browser error (Ma)",
+      observedOn: "/a&b · <tag>",
+      occurredAt: "2026-05-13T08:33:56.774Z",
+      serviceName: "web",
+      environment: "production",
+      severity: "high"
+    });
+    expect(escapedEmail.text).toContain("Observed on: /a&b · <tag>");
+    expect(escapedEmail.html).toContain("/a&amp;b · &lt;tag&gt;");
+  });
+
   it("keeps Slack incident and bundle links without the alert-group inspection link", () => {
     const input = {
       conditionType: "new_incident",

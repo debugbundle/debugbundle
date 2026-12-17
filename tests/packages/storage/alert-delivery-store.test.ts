@@ -140,28 +140,73 @@ describe("alert delivery store", () => {
   });
 
   it("upgrades a legacy rule with its persisted concurrent winner key without changing its payload version", async () => {
-    const query = vi.fn().mockResolvedValueOnce({ rows: [{
-      alert_id: "legacy", project_id: "project", channel: "webhook", condition_type: "new_incident",
-      severity_min: null, cooldown_seconds: 0, config: {}, signing_secret: null, webhook_payload_version: 0
-    }] }).mockResolvedValueOnce({ rows: [{ signing_secret: "concurrent-winner" }] });
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            alert_id: "legacy",
+            project_id: "project",
+            channel: "webhook",
+            condition_type: "new_incident",
+            severity_min: null,
+            cooldown_seconds: 0,
+            config: {},
+            signing_secret: null,
+            webhook_payload_version: 0
+          }
+        ]
+      })
+      .mockResolvedValueOnce({ rows: [{ signing_secret: "concurrent-winner" }] });
     const alerts = await createPostgresAlertDeliveryStore({ query }).listMatchingAlerts({
-      project_id: "project", condition_type: "new_incident", service_name: "api", environment: "prod",
-      severity: "high", lifecycle_event: "new_incident"
+      project_id: "project",
+      condition_type: "new_incident",
+      service_name: "api",
+      environment: "prod",
+      severity: "high",
+      lifecycle_event: "new_incident"
     });
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toMatchObject({ signing_secret: "concurrent-winner", webhook_payload_version: 0 });
-    expect(query.mock.calls[1]?.[1]).toEqual(["legacy", "project", expect.stringMatching(/^dbundle_asec_[A-Za-z0-9_-]{43}$/)]);
+    expect(alerts[0]).toMatchObject({
+      signing_secret: "concurrent-winner",
+      webhook_payload_version: 0
+    });
+    expect(query.mock.calls[1]?.[1]).toEqual([
+      "legacy",
+      "project",
+      expect.stringMatching(/^dbundle_asec_[A-Za-z0-9_-]{43}$/)
+    ]);
   });
 
   it("does not deliver a legacy rule removed while provisioning its key", async () => {
-    const query = vi.fn().mockResolvedValueOnce({ rows: [{
-      alert_id: "removed", project_id: "project", channel: "webhook", condition_type: "new_incident",
-      severity_min: null, cooldown_seconds: 0, config: {}, signing_secret: null, webhook_payload_version: 0
-    }] }).mockResolvedValueOnce({ rows: [] });
-    expect(await createPostgresAlertDeliveryStore({ query }).listMatchingAlerts({
-      project_id: "project", condition_type: "new_incident", service_name: "api", environment: "prod",
-      severity: "high", lifecycle_event: "new_incident"
-    })).toEqual([]);
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            alert_id: "removed",
+            project_id: "project",
+            channel: "webhook",
+            condition_type: "new_incident",
+            severity_min: null,
+            cooldown_seconds: 0,
+            config: {},
+            signing_secret: null,
+            webhook_payload_version: 0
+          }
+        ]
+      })
+      .mockResolvedValueOnce({ rows: [] });
+    expect(
+      await createPostgresAlertDeliveryStore({ query }).listMatchingAlerts({
+        project_id: "project",
+        condition_type: "new_incident",
+        service_name: "api",
+        environment: "prod",
+        severity: "high",
+        lifecycle_event: "new_incident"
+      })
+    ).toEqual([]);
   });
 
   it("filters severity-threshold alerts by configured lifecycle scope", async (): Promise<void> => {
@@ -444,6 +489,8 @@ describe("alert delivery store", () => {
     expect(String(query.mock.calls[2]?.[0])).toContain("LIMIT 25");
     expect(String(query.mock.calls[2]?.[0])).toContain("DISTINCT ON (items.incident_id)");
     expect(String(query.mock.calls[2]?.[0])).toContain("GROUP BY incident_id");
+    expect(String(query.mock.calls[2]?.[0])).toContain("occurrence_context_variants");
+    expect(String(query.mock.calls[2]?.[0])).toContain("items.payload - 'occurrence_context'");
   });
 
   it("marks alert deliveries and email digests delivered or failed", async (): Promise<void> => {

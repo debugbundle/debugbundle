@@ -3,6 +3,7 @@ import {
   FINGERPRINT_VERSION,
   fingerprintVersion,
   classifyEvent,
+  extractVerifiedOccurrenceContext,
   fingerprint,
   inferMatchedFields,
   normalizeEvent,
@@ -293,6 +294,11 @@ export async function processNextNormalizeEventsJob(
     effectiveNormalized.route_independent_frontend !== true
       ? null
       : normalizeResourceRoute(effectiveNormalized.route_template);
+  const occurrenceContext = extractVerifiedOccurrenceContext({
+    event,
+    route_template: effectiveNormalized.route_template,
+    http_method: effectiveNormalized.http_method
+  });
   const alertNotification = buildAlertNotificationContext({
     projectId: job.project_id,
     event,
@@ -322,6 +328,7 @@ export async function processNextNormalizeEventsJob(
     ...(effectiveNormalized.incident_title === undefined
       ? {}
       : { incident_title: effectiveNormalized.incident_title }),
+    ...(occurrenceContext === undefined ? {} : { occurrence_context: occurrenceContext }),
     ...(resourceRoute === null ? {} : { resource_route: resourceRoute }),
     matched_fields: matchedFields,
     occurred_at: event.occurred_at,

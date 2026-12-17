@@ -8,6 +8,7 @@ export {
   humanizeEventType,
   isMachineGeneratedIncidentTitle
 } from "../../../packages/event-normalizer/src/incident-title.js";
+import type { AlertOccurrenceContext } from "../../../packages/shared-types/src/index.js";
 import type {
   AlertConditionType,
   BuildBundleJob,
@@ -42,6 +43,7 @@ export async function enqueueAlertEvaluation(
     lifecycle_event?: "new_incident" | "incident_regressed";
     occurred_at: string;
     summary?: string;
+    occurrence_context?: AlertOccurrenceContext;
     service_name: string;
     environment: string;
     severity: "low" | "medium" | "high" | "critical";
@@ -73,7 +75,7 @@ export async function processNextGroupIncidentJob(
     return { processed: true, reason: "non_incident_signal" };
   }
 
-  const incidentTitle = deriveIncidentTitle(job);
+  const derivedIncidentTitle = deriveIncidentTitle(job);
   const alertCoalescing =
     job.alert_coalescing_window_seconds === undefined
       ? {}
@@ -83,6 +85,8 @@ export async function processNextGroupIncidentJob(
             ? {}
             : { coalescing_key: job.alert_coalescing_key })
         };
+  const alertOccurrenceContext =
+    job.occurrence_context === undefined ? {} : { occurrence_context: job.occurrence_context };
 
   let priorThresholdEvents: CaptureRuleThresholdWindowEvent[] | undefined;
   let consumedThresholdEventIds: string[] = [];
@@ -161,7 +165,7 @@ export async function processNextGroupIncidentJob(
     fingerprint: job.fingerprint,
     fingerprint_version: job.fingerprint_version ?? FINGERPRINT_VERSION,
     ...(job.matched_fields !== undefined ? { matched_fields: job.matched_fields } : {}),
-    title: incidentTitle,
+    title: derivedIncidentTitle,
     severity: job.severity,
     occurred_at: job.occurred_at,
     ...(priorThresholdEvents !== undefined && priorThresholdEvents.length > 0
@@ -170,6 +174,11 @@ export async function processNextGroupIncidentJob(
     ...(job.deploy_metadata !== undefined ? { deploy_metadata: job.deploy_metadata } : {})
   });
   const createdNow = incident.created_now ?? incident.occurrence_count === 1;
+  // Existing incidents preserve their stored title on conflict; reuse it for repeats, spikes, and regressions.
+  const incidentTitle =
+    typeof incident.title === "string" && incident.title.trim().length > 0
+      ? incident.title
+      : derivedIncidentTitle;
 
   if (consumedThresholdEventIds.length > 0) {
     await dependencies.captureRuleThresholdStore?.consumeThresholdEvents({
@@ -391,6 +400,7 @@ export async function processNextGroupIncidentJob(
         ...alertCoalescing,
         occurred_at: job.occurred_at,
         summary: incidentTitle,
+        ...alertOccurrenceContext,
         service_name: job.service_name,
         environment: job.environment,
         severity: job.severity
@@ -411,6 +421,7 @@ export async function processNextGroupIncidentJob(
       lifecycle_event: severityLifecycleEvent,
       occurred_at: job.occurred_at,
       summary: incidentTitle,
+      ...alertOccurrenceContext,
       service_name: job.service_name,
       environment: job.environment,
       severity: job.severity
@@ -429,6 +440,7 @@ export async function processNextGroupIncidentJob(
         ...alertCoalescing,
         occurred_at: job.occurred_at,
         summary: incidentTitle,
+        ...alertOccurrenceContext,
         service_name: job.service_name,
         environment: job.environment,
         severity: job.severity,
@@ -448,6 +460,7 @@ export async function processNextGroupIncidentJob(
           ...alertCoalescing,
           occurred_at: job.occurred_at,
           summary: incidentTitle,
+          ...alertOccurrenceContext,
           service_name: job.service_name,
           environment: job.environment,
           severity: job.severity,
@@ -511,6 +524,7 @@ export async function processNextGroupIncidentJob(
           ...alertCoalescing,
           occurred_at: job.occurred_at,
           summary: incidentTitle,
+          ...alertOccurrenceContext,
           service_name: job.service_name,
           environment: job.environment,
           severity: job.severity

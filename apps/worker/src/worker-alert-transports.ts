@@ -2,13 +2,17 @@ import { createHmac } from "node:crypto";
 
 import {
   buildEmailBrandMarkUrl,
+  formatAlertConditionLabel,
   renderAlertDigestEmail,
   renderAlertEmail,
   renderAlertSlackMessage,
   type AlertEmailInput,
   type EmailTransport
 } from "../../../packages/email/src/index.js";
-import { shouldShowIncidentEmailNoiseHint } from "../../../packages/shared-types/src/index.js";
+import {
+  formatAlertOccurrenceContext,
+  shouldShowIncidentEmailNoiseHint
+} from "../../../packages/shared-types/src/index.js";
 import {
   decryptIntegrationSecret,
   type SlackDestinationStore
@@ -88,6 +92,7 @@ function buildAlertNotificationInput(
         : "unknown";
   const brandMarkUrl = buildEmailBrandMarkUrl(input.emailAssetBaseUrl ?? input.appBaseUrl);
   const groupUrl = directGroupUrl(input.apiBaseUrl, event);
+  const observedOn = formatAlertOccurrenceContext(event.payload["occurrence_context"]);
 
   return {
     conditionType:
@@ -114,6 +119,7 @@ function buildAlertNotificationInput(
         ? event.payload["severity"]
         : "high",
     ...(typeof event.payload["summary"] === "string" ? { summary: event.payload["summary"] } : {}),
+    ...(observedOn === null ? {} : { observedOn }),
     ...(input.appBaseUrl === undefined || input.appBaseUrl === null
       ? {}
       : { incidentUrl: `${input.appBaseUrl}/incidents/${incidentId}` }),
@@ -308,32 +314,50 @@ export function createAlertTransport(input: CreateAlertTransportInput): AlertDel
         const summary =
           typeof safePayload["summary"] === "string" ? safePayload["summary"] : "Alert triggered";
         const eventType =
-          typeof safePayload["event_type"] === "string" ? safePayload["event_type"] : "alert";
+          typeof safePayload["event_type"] === "string"
+            ? safePayload["event_type"]
+            : typeof safePayload["condition_type"] === "string"
+              ? formatAlertConditionLabel(safePayload["condition_type"])
+              : "Alert triggered";
         const groupUrl = buildAlertNotificationInput(input, {
           ...event,
           payload: safePayload
         }).groupUrl;
-        const content =
-          projectName === undefined || projectName === null
-            ? `**[DebugBundle]** ${eventType}: ${summary}`
-            : `**[DebugBundle]** ${eventType}: ${summary}\nProject: ${projectName}`;
+        const observedOn = formatAlertOccurrenceContext(safePayload["occurrence_context"]);
+        const contentLines = [
+          `**[DebugBundle]** ${eventType}: ${summary}`,
+          ...(projectName === undefined || projectName === null ? [] : [`Project: ${projectName}`]),
+          ...(observedOn === null ? [] : [`Observed on: ${observedOn}`]),
+          ...(groupUrl === undefined ? [] : [`Group: ${groupUrl}`])
+        ];
+        const embedFields = [
+          ...(projectName === undefined || projectName === null
+            ? []
+            : [
+                {
+                  name: "Project",
+                  value: projectName,
+                  inline: true
+                }
+              ]),
+          ...(observedOn === null
+            ? []
+            : [
+                {
+                  name: "Observed on",
+                  value: observedOn,
+                  inline: true
+                }
+              ])
+        ];
         const discordPayload = {
-          content: `${content}${groupUrl === undefined ? "" : `\nGroup: ${groupUrl}`}`,
+          content: contentLines.join("\n"),
+          allowed_mentions: { parse: [] },
           embeds: [
             {
               title: eventType,
               description: summary,
-              ...(projectName === undefined || projectName === null
-                ? {}
-                : {
-                    fields: [
-                      {
-                        name: "Project",
-                        value: projectName,
-                        inline: true
-                      }
-                    ]
-                  }),
+              ...(embedFields.length === 0 ? {} : { fields: embedFields }),
               color: 0xff4444
             }
           ]
@@ -352,11 +376,15 @@ export function createAlertTransport(input: CreateAlertTransportInput): AlertDel
           throw new AlertDeliveryError("alert_signing_secret_missing");
         }
         const groupUrl = directGroupUrl(input.apiBaseUrl, event);
+        const webhookPayload: Record<string, unknown> = { ...safePayload };
+        if (event.webhook_payload_version !== 1) {
+          delete webhookPayload["occurrence_context"];
+        }
 
         await deliverViaWebhook(
           targetUrlValue,
           {
-            ...safePayload,
+            ...webhookPayload,
             ...(typeof safePayload["project_name"] === "string" ||
             projectName === undefined ||
             projectName === null

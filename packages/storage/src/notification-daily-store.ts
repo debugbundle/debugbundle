@@ -117,10 +117,13 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
         AND d.digest_id = $1 AND ($2::uuid IS NULL OR d.incident_id > $2) AND a.is_enabled
         AND a.channel = 'email' AND lower(a.config->>'to') = lower(b.recipient)
       ), groups AS (
-        SELECT incident_id, array_agg(DISTINCT alert_id) AS alert_ids, array_agg(DISTINCT condition_type) AS condition_types
+        SELECT incident_id, array_agg(DISTINCT alert_id) AS alert_ids, array_agg(DISTINCT condition_type) AS condition_types,
+          count(DISTINCT COALESCE(payload->'occurrence_context', 'null'::jsonb)) AS occurrence_context_variants
         FROM scoped GROUP BY incident_id ORDER BY incident_id LIMIT 250
       ) SELECT DISTINCT ON(d.incident_id) d.id AS item_id, d.digest_id, d.alert_id, d.project_id, d.incident_id,
-        d.condition_type, d.dedupe_key, d.notification_key, d.payload, d.created_at::text, g.alert_ids, g.condition_types
+        d.condition_type, d.dedupe_key, d.notification_key,
+        CASE WHEN g.occurrence_context_variants > 1 THEN d.payload - 'occurrence_context' ELSE d.payload END AS payload,
+        d.created_at::text, g.alert_ids, g.condition_types
         FROM scoped d JOIN groups g ON g.incident_id = d.incident_id ORDER BY d.incident_id, d.created_at, d.id`,
         [digestId, after]
       );
@@ -130,9 +133,10 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
       const now = input.now ?? new Date();
       const due = nextDailyNotificationAt(input.schedule, now);
       return runInTransaction(db, async (tx) => {
-        const admission = input.enforce_monthly_allowance && input.billable !== false
-          ? await lockAlertAdmissionForProject(tx, input.project_id)
-          : undefined;
+        const admission =
+          input.enforce_monthly_allowance && input.billable !== false
+            ? await lockAlertAdmissionForProject(tx, input.project_id)
+            : undefined;
         const allowance = admission === undefined ? {} : { monthly_allowance: admission.allowance };
         const notificationKey = input.notification_key ?? input.incident_id;
         await tx.query("SELECT pg_advisory_xact_lock(hashtext(($1::uuid)::text), hashtext($2))", [
@@ -156,10 +160,12 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
           [batchId, input.project_id]
         );
         const hasDelivery = existing.rows[0]?.present === true;
-        if (!hasDelivery && (
-          input.allow_new_delivery === false ||
-          (admission !== undefined && admission.allowance.used >= admission.allowance.limit)
-        )) return { created_delivery: false, allowance_exhausted: true, ...allowance };
+        if (
+          !hasDelivery &&
+          (input.allow_new_delivery === false ||
+            (admission !== undefined && admission.allowance.used >= admission.allowance.limit))
+        )
+          return { created_delivery: false, allowance_exhausted: true, ...allowance };
         // Appending to a converted short digest preserves its already-accounted status.
         // Evidence/accounting stay in the origin; recipient membership is canonical.
         const inserted = await tx.query<{ id: string }>(
@@ -201,12 +207,16 @@ export function createNotificationDailyStore(db: Queryable): NotificationDailySt
             [batchId, input.project_id, input.billable !== false]
           );
           if (admission !== undefined) {
-            const charged = await recordAlertAdmissionTime(tx, {
-              kind: "daily",
-              projectId: input.project_id,
-              deliveryId: batchId,
-              admissionId: batchId
-            }, admission);
+            const charged = await recordAlertAdmissionTime(
+              tx,
+              {
+                kind: "daily",
+                projectId: input.project_id,
+                deliveryId: batchId,
+                admissionId: batchId
+              },
+              admission
+            );
             if (!charged) throw new Error("daily_alert_admission_charge_missing");
           }
           // Validate the first contribution from each project before waiting for its

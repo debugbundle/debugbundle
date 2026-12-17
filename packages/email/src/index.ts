@@ -19,6 +19,7 @@ import {
 } from "./email-preheaders.js";
 export {
   DEFAULT_MANAGE_NOISE_DOCS_URL,
+  formatAlertConditionLabel,
   renderAlertDigestEmail,
   renderAlertEmail,
   renderAlertSlackMessage,

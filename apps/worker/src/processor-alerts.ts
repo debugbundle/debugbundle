@@ -189,6 +189,9 @@ export async function processNextEvaluateAlertsJob(
       project_id: job.project_id,
       occurred_at: job.occurred_at,
       summary: job.summary ?? null,
+      ...(job.occurrence_context === undefined
+        ? {}
+        : { occurrence_context: job.occurrence_context }),
       service_name: job.service_name,
       environment: job.environment,
       severity: job.severity,

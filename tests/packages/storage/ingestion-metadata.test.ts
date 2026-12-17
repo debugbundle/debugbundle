@@ -190,9 +190,13 @@ describe("ingestion metadata service", () => {
   });
 
   it("should map error_suppressed events to medium severity", async (): Promise<void> => {
-    const upsertIncident = vi
-      .fn()
-      .mockResolvedValue({ incident_id: "inc_123", matched_fields: [], status: "open", regressed_now: false, occurrence_count: 1 });
+    const upsertIncident = vi.fn().mockResolvedValue({
+      incident_id: "inc_123",
+      matched_fields: [],
+      status: "open",
+      regressed_now: false,
+      occurrence_count: 1
+    });
     const store = createMetadataStore({
       resolveProjectByTokenHash: vi.fn().mockResolvedValue({ project_id: "proj_123" }),
       upsertIncident,
@@ -445,7 +449,11 @@ describe("ingestion metadata service", () => {
   });
 
   it("should resolve project by pre-hashed token", async (): Promise<void> => {
-    const resolveProjectByTokenHash = vi.fn().mockResolvedValue({ project_id: "proj_123", organization_id: "org_123", organization_plan: "free" });
+    const resolveProjectByTokenHash = vi.fn().mockResolvedValue({
+      project_id: "proj_123",
+      organization_id: "org_123",
+      organization_plan: "free"
+    });
     const store = createMetadataStore({
       resolveProjectByTokenHash,
       upsertIncident: vi.fn(),
@@ -456,7 +464,11 @@ describe("ingestion metadata service", () => {
     const service = createIngestionMetadataService(store);
     const resolved = await service.resolveProjectByTokenHash("hash_abc");
 
-    expect(resolved).toEqual({ project_id: "proj_123", organization_id: "org_123", organization_plan: "free" });
+    expect(resolved).toEqual({
+      project_id: "proj_123",
+      organization_id: "org_123",
+      organization_plan: "free"
+    });
     expect(resolveProjectByTokenHash).toHaveBeenCalledWith("hash_abc");
   });
 
@@ -529,5 +541,53 @@ describe("ingestion metadata service", () => {
     });
 
     expect(markIncidentSpiking).not.toHaveBeenCalled();
+  });
+
+  it("derives the same readable incident title through direct storage ingestion as worker and CLI", async () => {
+    const upsertIncident = vi.fn().mockResolvedValue({
+      incident_id: "inc_ma_direct",
+      title: "Browser error (Ma)",
+      matched_fields: ["environment", "normalized_message", "error_type"],
+      status: "open",
+      created_now: true,
+      regressed_now: false,
+      occurrence_count: 1
+    });
+    const store = createMetadataStore({
+      resolveProjectByTokenHash: vi.fn().mockResolvedValue({ project_id: "proj_123" }),
+      upsertIncident,
+      insertIncidentEvent: vi.fn().mockResolvedValue(undefined),
+      markIncidentSpiking: vi.fn().mockResolvedValue(false)
+    });
+    const service = createIngestionMetadataService(store);
+
+    const event = createEventEnvelope({
+      event_type: "frontend_exception",
+      sdk_name: "@debugbundle/sdk-browser",
+      service: {
+        name: "storefront-web",
+        environment: "production",
+        runtime: "browser",
+        framework: null
+      },
+      payload: {
+        name: "Error",
+        message: "Ma",
+        stack: "Error: Ma",
+        browser: { name: "unknown", version: "unknown" }
+      }
+    });
+
+    const normalizedEvent = normalizeEvent(event);
+    await service.persistEventMetadata({
+      projectId: "proj_123",
+      event,
+      normalizedEvent,
+      fingerprint: "fp_ma_direct"
+    });
+
+    expect(upsertIncident).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Browser error (Ma)" })
+    );
   });
 });

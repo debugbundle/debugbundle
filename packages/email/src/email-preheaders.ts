@@ -18,6 +18,7 @@ export interface AlertPreheaderInput {
   projectName?: string | null | undefined;
   serviceName: string;
   severity: string;
+  summary?: string | null | undefined;
 }
 
 export interface AlertDigestPreheaderEntry {
@@ -87,6 +88,10 @@ export function formatWeeklyReportPreheader(
 export function formatAlertPreheader(input: AlertPreheaderInput): string {
   const projectPrefix =
     input.projectName === undefined || input.projectName === null ? "" : `${input.projectName}: `;
+  const summary = input.summary?.replace(/\s+/g, " ").trim() ?? "";
+  if (summary.length > 0) {
+    return `${projectPrefix}${titleCase(input.severity)} ${input.conditionLabel.toLowerCase()}: ${summary} — ${input.serviceName} in ${input.environment} at ${formatEmailDate(input.occurredAt)}.`;
+  }
   return `${projectPrefix}${titleCase(input.severity)} ${input.conditionLabel.toLowerCase()} for ${input.serviceName} in ${input.environment} at ${formatEmailDate(input.occurredAt)}.`;
 }
 

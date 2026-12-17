@@ -768,7 +768,10 @@ export function createPostgresAlertDeliveryStore(
             WHERE items.digest_id = $1::uuid
               AND ${alertMatchesEnvironmentSql("scoped_rule", "COALESCE(items.payload->>'environment', incident.environment)")}
           ), incident_matches AS (
-            SELECT incident_id, array_agg(DISTINCT condition_type ORDER BY condition_type) AS condition_types
+            SELECT
+              incident_id,
+              array_agg(DISTINCT condition_type ORDER BY condition_type) AS condition_types,
+              count(DISTINCT COALESCE(payload->'occurrence_context', 'null'::jsonb)) AS occurrence_context_variants
             FROM scoped_items
             GROUP BY incident_id
           ), representatives AS (
@@ -790,7 +793,11 @@ export function createPostgresAlertDeliveryStore(
             items.condition_type,
             items.dedupe_key,
             items.notification_key,
-            items.payload,
+            CASE
+              WHEN incident_matches.occurrence_context_variants > 1
+                THEN items.payload - 'occurrence_context'
+              ELSE items.payload
+            END AS payload,
             items.created_at::text AS created_at,
             incident_matches.condition_types,
             (SELECT count(*)::int FROM incident_matches) AS total_incident_count

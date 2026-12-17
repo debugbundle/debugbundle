@@ -1,4 +1,5 @@
 import type {
+  AlertOccurrenceContext,
   CapturePreset,
   CaptureRuleEvaluationResult,
   CaptureRuleThresholdCountMode,
@@ -156,6 +157,7 @@ export interface GroupIncidentJob {
   fingerprint_version?: string;
   normalized_message: string;
   incident_title?: string;
+  occurrence_context?: AlertOccurrenceContext;
   resource_route?: string;
   matched_fields?: string[];
   occurred_at: string;
@@ -208,6 +210,7 @@ export interface EvaluateAlertsJob {
   lifecycle_event?: AlertSeverityLifecycleEvent;
   occurred_at: string;
   summary?: string;
+  occurrence_context?: AlertOccurrenceContext;
   service_name: string;
   environment: string;
   severity: "low" | "medium" | "high" | "critical";

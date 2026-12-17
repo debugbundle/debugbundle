@@ -17,7 +17,14 @@ export type { FingerprintVersion } from "./fingerprints.js";
 export { sanitizeEvent } from "./event-privacy.js";
 export { protectAnalyticsEvent } from "./analytics-privacy.js";
 export { parseStoredEvent } from "./stored-event.js";
-export { deriveIncidentTitle } from "./incident-title.js";
+import { deriveNormalizedIncidentTitle } from "./incident-title.js";
+export {
+  deriveIncidentTitle,
+  deriveNormalizedIncidentTitle,
+  humanizeEventType,
+  isMachineGeneratedIncidentTitle
+} from "./incident-title.js";
+export { extractVerifiedOccurrenceContext } from "./occurrence-context.js";
 export { buildTraceCorrelationKey, sourceEventsMatchScope } from "./local-correlation-scope.js";
 
 import { redact, type JsonValue } from "../../redaction/src/index.js";
@@ -615,29 +622,51 @@ export function normalizeEvent(
   const redactedPayload = redact(event.payload as JsonValue).redacted;
 
   if (event.event_type === "backend_exception") {
+    const normalizedMessage = normalizeMessage(event.payload.message, version);
+    const routeTemplate = normalizeRoute(event.payload.request.path);
+    const incidentTitle = deriveNormalizedIncidentTitle({
+      event,
+      normalized_message: normalizedMessage,
+      error_type: event.payload.name,
+      route_template: routeTemplate,
+      http_method: event.payload.request.method,
+      http_status: event.payload.response.status_code,
+      redacted_payload: redactedPayload
+    });
     return {
       event_type: event.event_type,
       environment: event.service.environment,
       error_type: event.payload.name,
-      normalized_message: normalizeMessage(event.payload.message, version),
-      route_template: normalizeRoute(event.payload.request.path),
+      normalized_message: normalizedMessage,
+      route_template: routeTemplate,
       http_method: event.payload.request.method,
       http_status: event.payload.response.status_code,
       top_frames: selectTopFrames(event.payload.stack),
       browser_event_kind: null,
       resource_host: null,
       resource_path: null,
+      ...(incidentTitle === undefined ? {} : { incident_title: incidentTitle }),
       payload: redactedPayload
     };
   }
 
   if (event.event_type === "request_event") {
     const routeTemplate = normalizeRoute(event.payload.route_template ?? event.payload.path);
+    const normalizedMessage = `request ${event.payload.method} ${routeTemplate ?? "/"}`;
+    const incidentTitle = deriveNormalizedIncidentTitle({
+      event,
+      normalized_message: normalizedMessage,
+      error_type: null,
+      route_template: routeTemplate,
+      http_method: event.payload.method,
+      http_status: event.payload.response_status,
+      redacted_payload: redactedPayload
+    });
     return {
       event_type: event.event_type,
       environment: event.service.environment,
       error_type: null,
-      normalized_message: `request ${event.payload.method} ${routeTemplate ?? "/"}`,
+      normalized_message: normalizedMessage,
       route_template: routeTemplate,
       http_method: event.payload.method,
       http_status: event.payload.response_status,
@@ -645,16 +674,27 @@ export function normalizeEvent(
       browser_event_kind: null,
       resource_host: null,
       resource_path: null,
+      ...(incidentTitle === undefined ? {} : { incident_title: incidentTitle }),
       payload: redactedPayload
     };
   }
 
   if (event.event_type === "log_event") {
+    const normalizedMessage = normalizeMessage(event.payload.message, version);
+    const incidentTitle = deriveNormalizedIncidentTitle({
+      event,
+      normalized_message: normalizedMessage,
+      error_type: null,
+      route_template: null,
+      http_method: null,
+      http_status: null,
+      redacted_payload: redactedPayload
+    });
     return {
       event_type: event.event_type,
       environment: event.service.environment,
       error_type: null,
-      normalized_message: normalizeMessage(event.payload.message, version),
+      normalized_message: normalizedMessage,
       route_template: null,
       http_method: null,
       http_status: null,
@@ -662,6 +702,7 @@ export function normalizeEvent(
       browser_event_kind: null,
       resource_host: null,
       resource_path: null,
+      ...(incidentTitle === undefined ? {} : { incident_title: incidentTitle }),
       payload: redactedPayload
     };
   }
@@ -684,13 +725,36 @@ export function normalizeEvent(
       version === FRONTEND_EXCEPTION_FINGERPRINT_VERSION &&
       !concreteResource &&
       browserEvent?.kind !== "resource_error";
+    const normalizedMessage = normalizeMessage(event.payload.message, version);
+    const routeTemplate = normalizeRoute(event.payload.route ?? null);
+    const redactedRejection =
+      isRecord(redactedPayload) && isRecord(redactedPayload["rejection_reason"])
+        ? redactedPayload["rejection_reason"]
+        : null;
+    const normalizedRejectionMessage =
+      typeof redactedRejection?.["message"] === "string"
+        ? normalizeMessage(redactedRejection["message"], version)
+        : undefined;
+    const incidentTitle = deriveNormalizedIncidentTitle({
+      event,
+      normalized_message: normalizedMessage,
+      error_type: event.payload.name,
+      route_template: routeTemplate,
+      http_method: null,
+      http_status: null,
+      redacted_payload: redactedPayload,
+      ...(normalizedRejectionMessage === undefined
+        ? {}
+        : { normalized_rejection_message: normalizedRejectionMessage }),
+      ...(resource === null ? {} : { existing_incident_title: resource.title })
+    });
 
     return {
       event_type: event.event_type,
       environment: event.service.environment,
       error_type: event.payload.name,
-      normalized_message: normalizeMessage(event.payload.message, version),
-      route_template: normalizeRoute(event.payload.route ?? null),
+      normalized_message: normalizedMessage,
+      route_template: routeTemplate,
       http_method: null,
       http_status: null,
       top_frames: topFrames,
@@ -699,7 +763,7 @@ export function normalizeEvent(
       resource_path: concreteResource ? resource.path : resourceIdentity.path,
       ...(concreteResource ? { resource_type: resource.type! } : {}),
       ...(routeIndependentFrontend ? { route_independent_frontend: true } : {}),
-      ...(resource === null ? {} : { incident_title: resource.title }),
+      ...(incidentTitle === undefined ? {} : { incident_title: incidentTitle }),
       payload: redactedPayload
     };
   }

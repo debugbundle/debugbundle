@@ -383,6 +383,36 @@ describe("evaluateNoiseShield", () => {
         })
       ).toMatchObject({ shield_key: "filter_opaque_script_errors", outcome: "dropped" });
     }
+
+    // SDK fallback onerror frames do not count as useful application frames.
+    expect(
+      evaluateNoiseShield({
+        event_type: "frontend_exception",
+        payload: browserPayload({
+          name: "Error",
+          message: "Script error.",
+          stack:
+            "Error: Script error.\n    at window.onerror (https://example.com/wp-content/plugins/debugbundle/debugbundle-browser.js:12:3)",
+          browser_event: { kind: "window_error", opaque: true }
+        }),
+        policy: defaultPolicy
+      })
+    ).toMatchObject({ shield_key: "filter_opaque_script_errors", outcome: "dropped" });
+
+    // Any real non-SDK frame keeps the event eligible for triage.
+    expect(
+      evaluateNoiseShield({
+        event_type: "frontend_exception",
+        payload: browserPayload({
+          name: "Error",
+          message: "Script error.",
+          stack:
+            "Error: Script error.\n    at window.onerror (https://example.com/debugbundle-browser-sdk.js:12:3)\n    at handleCheckout (https://example.com/assets/checkout.js:42:7)",
+          browser_event: { kind: "window_error", opaque: true }
+        }),
+        policy: defaultPolicy
+      })
+    ).toBeNull();
   });
 
   it("drops legacy browsers and demotes ResizeObserver and AbortError quirks", () => {
@@ -635,5 +665,47 @@ describe("shouldShowIncidentEmailNoiseHint", () => {
         severities: ["high", "high", "high", "high", "high"]
       })
     ).toBe(true);
+  });
+
+  it("stays aligned with improved readable incident titles", () => {
+    expect(
+      shouldShowIncidentEmailNoiseHint({
+        mode: "immediate",
+        recent_delivered_email_count_24h: 0,
+        incident_count: 1,
+        severities: ["medium"],
+        titles: ["Browser script error"]
+      })
+    ).toBe(true);
+
+    expect(
+      shouldShowIncidentEmailNoiseHint({
+        mode: "immediate",
+        recent_delivered_email_count_24h: 0,
+        incident_count: 1,
+        severities: ["medium"],
+        titles: ["GET /checkout failed (HTTP 429)"]
+      })
+    ).toBe(true);
+
+    expect(
+      shouldShowIncidentEmailNoiseHint({
+        mode: "immediate",
+        recent_delivered_email_count_24h: 0,
+        incident_count: 1,
+        severities: ["high"],
+        titles: ["Browser error (Ma)"]
+      })
+    ).toBe(false);
+
+    expect(
+      shouldShowIncidentEmailNoiseHint({
+        mode: "immediate",
+        recent_delivered_email_count_24h: 0,
+        incident_count: 1,
+        severities: ["medium"],
+        titles: ["Backend exception (TimeoutError)"]
+      })
+    ).toBe(false);
   });
 });

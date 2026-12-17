@@ -718,16 +718,15 @@ incident severity when the episode value is absent.
 - **Given** an event assigned to an incident
 - **Then** the grouping response includes `matched_fields` listing which fields contributed to the fingerprint match
 
-### AC-GRP-13: Bounded Incident Titles
+### AC-GRP-13: Bounded and Readable Incident Titles
 
-- **Given** an exception or error log with a concise message followed by Java or JavaScript stack frames
-- **When** hosted or local processing creates an incident
-- **Then** the title contains the useful message, excludes frames, and is at most 180 characters
-- **And** a stack-only message receives a human fallback title
-- **And** the complete normalized message still contributes to the same fingerprint and remains available as diagnostic evidence
-- **And** ordinary prose containing “at” remains intact
-- **And** named and anonymous frames, normalized source coordinates, and escaped stack separators produce the same concise summary
-- **And** explicit resource titles, existing worker helper imports, and previously queued jobs remain supported
+- **Given** an exception, request failure, or error log with embedded stack frames, placeholder text, an opaque `Script error.`, an ambiguous short ASCII token, or explicit `rejection_reason` evidence
+- **When** hosted, direct-storage, or local processing creates or updates an incident
+- **Then** the display title is concise, strips frames and unsafe control/ANSI/BiDi characters, is at most 180 code points, and adds verified runtime/class/rejection context without inventing causation
+- **And** failed `request_event` incidents format verified HTTP method, safe route template, and HTTP status while keeping `normalized_message` and `v2` fingerprints unchanged
+- **And** meaningful fault codes, HTTP status codes, bracketed log prefixes, non-Latin short text, ordinary prose containing “at”, explicit browser resource titles, and request anomaly titles remain intact
+- **And** complete normalized messages, fingerprints, fingerprint versions, and raw diagnostic evidence remain unchanged across event arrival orders
+- **And** existing stored incident titles are preserved on conflict and reused across repeats, spikes, regressions, webhooks, and alerts, while legacy queued jobs remain supported
 - **And** full error messages, stacks, and request routes remain in generated bundles
 - **And** existing long stored titles display in a two-line incident heading without losing the full text or hiding incident actions
 
@@ -1551,7 +1550,8 @@ Mapped requirements: FR-BIL-10, FR-BIL-07, FR-BIL-06 and FR-BIL-03.
 - **Given** an alert rule configured for "new incident" on a project
 - **When** a new incident is created
 - **Then** the alert fires to the configured channel (email, Slack, Discord, or webhook)
-- **And** the alert payload includes incident title, severity, service, and a link to the bundle
+- **And** the alert payload includes canonical incident title, severity, service, and a link to the bundle across immediate email, digest email, Slack, Discord, and webhook channels
+- **And** immediate alerts render verified structured occurrence context when available (omitting conflicting context in grouped digests and preserving legacy direct-alert webhook shapes), and Discord disables mention expansion
 - **And** Slack shows the incident title in its notification text and visible message when a title is available
 - **And** Slack retains configured incident and bundle links and omits the alert-group inspection link from its notification text and visible message
 - **And** Slack metadata rows use separate sections with at most two fields per section, bold labels above values, and no empty fields or sections when the project name is unavailable
