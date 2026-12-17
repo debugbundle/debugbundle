@@ -606,13 +606,13 @@ describe("analytics artifact routes", () => {
     const claimAnalyticsUsageForOrganization = vi.fn().mockResolvedValue({
       allowed: false,
       metric: "monthly_analytics_bundle_generations",
-      used: 4,
-      limit: 3,
+      used: 11,
+      limit: 10,
       usage: {
         monthly_analytics_events: 0,
         monthly_analytics_sessions: 0,
         monthly_analytics_journey_samples: 0,
-        monthly_analytics_bundle_generations: 3
+        monthly_analytics_bundle_generations: 10
       }
     });
     const app = createDependencies({
@@ -648,7 +648,7 @@ describe("analytics artifact routes", () => {
     expect(claimAnalyticsUsageForOrganization).toHaveBeenCalledWith(
       expect.objectContaining({
         analytics_bundle_generations: 1,
-        limits: expect.objectContaining({ monthly_analytics_bundle_generations: 3 })
+        limits: expect.objectContaining({ monthly_analytics_bundle_generations: 10 })
       })
     );
     expect(requestAnalyticsBundleGenerationForProject).not.toHaveBeenCalled();

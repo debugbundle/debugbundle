@@ -520,9 +520,9 @@ runIntegration("availability checks integration", () => {
 
   it.each([
     { plan: "free", counts: [3, 1, 1], checksPerProject: 1 },
-    { plan: "solo", counts: [10, 10, 10, 3, 3, 3, 3, 3, 3], checksPerProject: 3 },
-    { plan: "team", counts: [10, 5, 5, 5, 5, 5], checksPerProject: 5 },
-    { plan: "business", counts: [10, 10, 10, 10, 10], checksPerProject: 10 }
+    { plan: "solo", counts: [6, 6, 3, 1], checksPerProject: 3 },
+    { plan: "team", counts: [10, 5, 5, 5], checksPerProject: 5 },
+    { plan: "business", counts: [10, 10, 10], checksPerProject: 10 }
   ])(
     "does not let per-project-paused checks consume $plan execution capacity",
     async ({ plan, counts, checksPerProject }) => {
@@ -651,7 +651,7 @@ runIntegration("availability checks integration", () => {
             )
           )
         ).flat();
-        expect(resumed).toHaveLength(35);
+        expect(resumed).toHaveLength(25);
         expect(resumed.every((check) => check?.status !== "paused")).toBe(true);
       }
     }

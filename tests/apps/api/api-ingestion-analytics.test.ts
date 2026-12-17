@@ -608,10 +608,10 @@ describe("api analytics ingestion split", () => {
         analytics_events: 1,
         analytics_sessions: 1,
         limits: {
-          monthly_analytics_events: 5_000,
-          monthly_analytics_sessions: 1_000,
-          monthly_analytics_journey_samples: 100,
-          monthly_analytics_bundle_generations: 3
+          monthly_analytics_events: 10_000,
+          monthly_analytics_sessions: 2_000,
+          monthly_analytics_journey_samples: 200,
+          monthly_analytics_bundle_generations: 10
         }
       })
     );
