@@ -1,6 +1,6 @@
 {
   "name": "debugbundle",
-  "version": "1.36.1",
+  "version": "1.37.0",
   "private": true,
   "type": "module",
   "description": "DebugBundle monorepo",
@@ -75,7 +75,7 @@
     "@debugbundle/auth": "workspace:*",
     "@debugbundle/redaction": "2.9.0",
     "@debugbundle/sdk-node": "3.5.0",
-    "@debugbundle/shared-types": "3.13.0",
+    "@debugbundle/shared-types": "3.14.0",
     "@modelcontextprotocol/sdk": "^1.31.0",
     "@node-rs/argon2": "^2.0.2",
     "fastify": "^5.12.2",

@@ -1,5 +1,10 @@
 # DebugBundle for Gemini CLI changelog
 
+## [1.12.0] - 2026-12-17
+
+- Adopt readable incident titles, verified occurrence context, and Noise Shield SDK-fallback hardening from MCP 1.35.0.
+- Use the published MCP 1.35.0.
+
 ## [1.11.0] - 2026-12-14
 
 - Adopt Noise Shield project defaults (`suppressThirdPartyErrors`, `suppressExtensionNoise`, `demoteRateLimitToContext`, `ignoreScriptErrors`, `sessionThresholds`) and updated browser/backend noise guidance.

@@ -53,8 +53,8 @@ importers:
         specifier: 3.5.0
         version: 3.5.0
       '@debugbundle/shared-types':
-        specifier: 3.13.0
-        version: 3.13.0
+        specifier: 3.14.0
+        version: 3.14.0
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
         version: 1.32.1(zod@4.6.7)
@@ -699,6 +699,9 @@ packages:
 
   '@debugbundle/shared-types@3.13.0':
     resolution: {integrity: sha512-aKlFQ/g7eS2DQqAtfo4wdz16YRzz+qdVcSB3oBZ/lDm5ydAos+b2CuXRcHOqqi6ZfNo+xeI2JcwNWcpeircTzQ==}
+
+  '@debugbundle/shared-types@3.14.0':
+    resolution: {integrity: sha512-pSqgdMWWqll+ThmV+gfor2UaI4T44+fuoqYrJ5Izihk+3J8XnvSKf9c1fxQ0UFW7kLwTwcsQu8h7unJJ+qRjeg==}
 
   '@earendil-works/pi-tui@1.4.0':
     resolution: {integrity: sha512-4obPOjgOD7g4mGSlngIvxyujC1UPdmyI9zdVthbr8GufacFEX+Ce0+scPgHg++k2xj5+QjESM2d5TxvIuzCVmg==}
@@ -6635,6 +6638,10 @@ snapshots:
       zod: 4.6.7
 
   '@debugbundle/shared-types@3.13.0':
+    dependencies:
+      zod: 4.6.7
+
+  '@debugbundle/shared-types@3.14.0':
     dependencies:
       zod: 4.6.7
 
