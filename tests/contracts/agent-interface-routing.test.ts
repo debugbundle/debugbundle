@@ -195,6 +195,10 @@ it("keeps generated machine-readable setup guidance scoped to one project per sy
   expect(artifact?.content).toContain(
     "https://debugbundle.com/docs/project-setup/projects-and-services/"
   );
+  expect(artifact?.content).toContain(
+    "- [DebugBundle for ChatGPT](https://debugbundle.com/docs/mcp/openai-plugin/)"
+  );
+  expect(artifact?.content).not.toContain("OpenAI Plugin candidate");
   expect(artifact?.content).not.toContain("Prefer MCP tools when the environment exposes");
   expect(artifact?.content).toContain(
     "[Application Security](https://debugbundle.com/docs/application-security/)"

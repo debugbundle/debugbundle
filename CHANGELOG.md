@@ -6,6 +6,10 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+### Fixed
+
+- The generated `llms.txt` now links to [DebugBundle for ChatGPT](https://debugbundle.com/docs/mcp/openai-plugin/) under its published name. Refreshing the site’s documentation index preserves the new label.
+
 ## [1.36.1] - 2026-12-15
 
 ### Fixed
