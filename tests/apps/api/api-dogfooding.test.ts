@@ -307,8 +307,20 @@ describe("api dogfooding", () => {
     });
     monitor({
       category: "oauth_request_failure",
-      endpoint: "/oauth/token",
+      endpoint: "/oauth/authorize",
       status: 400,
+      admission: "allowed"
+    });
+    monitor({
+      category: "oauth_request_failure",
+      endpoint: "/oauth/userinfo",
+      status: 401,
+      admission: "allowed"
+    });
+    monitor({
+      category: "oauth_request_failure",
+      endpoint: "/oauth/token",
+      status: 500,
       admission: "allowed"
     });
     monitor({
@@ -333,9 +345,9 @@ describe("api dogfooding", () => {
     expect(sdk.captureError).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        message: "openai_oauth_request_failure endpoint=/oauth/token status=400 admission=allowed",
+        message: "openai_oauth_request_failure endpoint=/oauth/token status=500 admission=allowed",
         stack:
-          "Error: openai_oauth_request_failure endpoint=/oauth/token status=400 admission=allowed"
+          "Error: openai_oauth_request_failure endpoint=/oauth/token status=500 admission=allowed"
       }),
       { handled: true, request: {} }
     );

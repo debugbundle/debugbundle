@@ -55,6 +55,8 @@ const OPENAI_OPERATIONAL_EVENT_NAMES = new Set([
   "openai_mcp_admission_rejected",
   "openai_mcp_admission_pressure",
   "openai_oauth_request_failure",
+  "openai_oauth_admission_rejected",
+  "openai_oauth_admission_pressure",
   "openai_reviewer_credential_expiring"
 ]);
 
@@ -161,9 +163,12 @@ function formatOpenAiOperationalSignal(signal: OpenAiOperationalSignal): string 
       `milestone=${signal.milestone}`
     ].join(" ");
   }
-  if (signal.category === "oauth_request_failure") {
+  if (
+    signal.category === "oauth_request_failure" ||
+    signal.category === "oauth_admission_rejected"
+  ) {
     return [
-      "openai_oauth_request_failure",
+      `openai_${signal.category}`,
       `endpoint=${signal.endpoint}`,
       `status=${signal.status}`,
       `admission=${signal.admission}`
@@ -182,13 +187,18 @@ export function createApiDogfoodingOpenAiMonitor(
   sdk: Pick<ApiDogfoodingSdk, "captureError"> = debugbundle,
   now: () => number = Date.now
 ): OpenAiOperationalMonitor {
-  const pressure = createOperationalPressureSampler(now);
+  const mcpPressure = createOperationalPressureSampler(now);
+  const oauthPressure = createOperationalPressureSampler(now);
   return (signal) => {
     if ("admission" in signal && signal.admission === "canonical_host_rejected") return;
+    if (signal.category === "oauth_request_failure" && signal.status < 500) return;
     let message: string;
     if (signal.category === "mcp_admission_rejected") {
-      if (!pressure(signal.admission)) return;
+      if (!mcpPressure(signal.admission)) return;
       message = `openai_mcp_admission_pressure admission=${signal.admission} threshold=10 window_seconds=60`;
+    } else if (signal.category === "oauth_admission_rejected") {
+      if (!oauthPressure(signal.admission)) return;
+      message = `openai_oauth_admission_pressure admission=${signal.admission} threshold=10 window_seconds=60`;
     } else {
       message = formatOpenAiOperationalSignal(signal);
     }

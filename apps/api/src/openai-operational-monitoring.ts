@@ -63,6 +63,12 @@ export type OpenAiOperationalSignal =
       admission: OpenAiOAuthAdmission;
     }
   | {
+      category: "oauth_admission_rejected";
+      endpoint: OpenAiOAuthEndpoint;
+      status: number;
+      admission: "capacity_rejected" | "rate_limited";
+    }
+  | {
       category: "reviewer_credential_expiring";
       remainingDays: number;
       expired: boolean;

@@ -732,15 +732,153 @@ describe("OpenAI OAuth HTTP boundary", () => {
     expect(logs).not.toContain(assertion);
     expect(logs).not.toContain(reviewerCredential);
     expect(logs).not.toContain("reviewer secret rejection detail");
-    expect(operationalMonitor).toHaveBeenCalledWith(
-      expect.objectContaining({
-        category: "oauth_request_failure",
-        endpoint: "/oauth/token"
-      })
-    );
-    expect(JSON.stringify(operationalMonitor.mock.calls)).not.toContain(code);
-    expect(JSON.stringify(operationalMonitor.mock.calls)).not.toContain(verifier);
-    expect(JSON.stringify(operationalMonitor.mock.calls)).not.toContain(assertion);
-    expect(JSON.stringify(operationalMonitor.mock.calls)).not.toContain(reviewerCredential);
+    expect(operationalMonitor).not.toHaveBeenCalled();
+  });
+
+  it("reports 5xx OAuth failures and admission pressure without alerting on routine 4xx traffic", async () => {
+    const capture = captureLogger();
+    const operationalMonitor = vi.fn();
+    const app = Fastify({ loggerInstance: capture.logger });
+    apps.push(app);
+    registerOpenAiOAuthHttpRoutes(app, {
+      expectedHost: "api.debugbundle.com",
+      provider,
+      operationalMonitor
+    });
+
+    const authorize400 = await app.inject({
+      method: "GET",
+      url: "/oauth/authorize",
+      headers: CANONICAL_HEADERS
+    });
+    const userinfo401 = await app.inject({
+      method: "GET",
+      url: "/oauth/userinfo",
+      headers: CANONICAL_HEADERS
+    });
+    const other404 = await app.inject({
+      method: "GET",
+      url: "/oauth/nonexistent",
+      headers: CANONICAL_HEADERS
+    });
+    expect(authorize400.statusCode).toBeGreaterThanOrEqual(400);
+    expect(authorize400.statusCode).toBeLessThan(500);
+    expect(userinfo401.statusCode).toBe(401);
+    expect(other404.statusCode).toBeGreaterThanOrEqual(400);
+    expect(other404.statusCode).toBeLessThan(500);
+    expect(operationalMonitor).not.toHaveBeenCalled();
+
+    const logs = capture.read();
+    expect(logs).toContain('"endpoint":"/oauth/authorize"');
+    expect(logs).toContain('"endpoint":"/oauth/userinfo"');
+    expect(logs).toContain('"endpoint":"/oauth/other"');
+
+    // Rate-limited (429) and capacity-rejected (503) emit admission-pressure signals.
+    const rateLimitedMonitor = vi.fn();
+    const rateLimitedApp = Fastify();
+    apps.push(rateLimitedApp);
+    registerOpenAiOAuthHttpRoutes(rateLimitedApp, {
+      expectedHost: "api.debugbundle.com",
+      provider,
+      operationalMonitor: rateLimitedMonitor,
+      rateLimiter: {
+        claimRequest: vi.fn(async () => ({
+          allowed: false,
+          retry_after_ms: 12_000
+        }))
+      }
+    });
+    const limited = await rateLimitedApp.inject({
+      method: "POST",
+      url: "/oauth/token",
+      headers: CANONICAL_HEADERS
+    });
+    expect(limited.statusCode).toBe(429);
+    expect(rateLimitedMonitor).toHaveBeenCalledWith({
+      category: "oauth_admission_rejected",
+      endpoint: "/oauth/token",
+      status: 429,
+      admission: "rate_limited"
+    });
+
+    const capacityMonitor = vi.fn();
+    const capacityApp = Fastify();
+    apps.push(capacityApp);
+    registerOpenAiOAuthHttpRoutes(capacityApp, {
+      expectedHost: "api.debugbundle.com",
+      provider,
+      maxConcurrentRequests: 0,
+      operationalMonitor: capacityMonitor
+    });
+    const capacity = await capacityApp.inject({
+      method: "POST",
+      url: "/oauth/token",
+      headers: CANONICAL_HEADERS
+    });
+    expect(capacity.statusCode).toBe(503);
+    expect(capacityMonitor).toHaveBeenCalledWith({
+      category: "oauth_admission_rejected",
+      endpoint: "/oauth/token",
+      status: 503,
+      admission: "capacity_rejected"
+    });
+
+    // Coordination outage (503) and provider throw (500) still emit oauth_request_failure immediately.
+    const coordinationMonitor = vi.fn();
+    const coordinationApp = Fastify();
+    apps.push(coordinationApp);
+    registerOpenAiOAuthHttpRoutes(coordinationApp, {
+      expectedHost: "api.debugbundle.com",
+      provider,
+      operationalMonitor: coordinationMonitor,
+      rateLimiter: {
+        claimRequest: vi.fn(async () => {
+          throw new Error("redis unavailable");
+        })
+      }
+    });
+    const secretCode = "oauth-code-never-in-operational-signal";
+    const coordination = await coordinationApp.inject({
+      method: "POST",
+      url: "/oauth/token",
+      headers: {
+        ...CANONICAL_HEADERS,
+        "content-type": "application/x-www-form-urlencoded"
+      },
+      payload: new URLSearchParams({ code: secretCode }).toString()
+    });
+    expect(coordination.statusCode).toBe(503);
+    expect(coordinationMonitor).toHaveBeenCalledWith({
+      category: "oauth_request_failure",
+      endpoint: "/oauth/token",
+      status: 503,
+      admission: "coordination_unavailable"
+    });
+    expect(JSON.stringify(coordinationMonitor.mock.calls)).not.toContain(secretCode);
+
+    const providerErrorMonitor = vi.fn();
+    const providerErrorApp = Fastify();
+    apps.push(providerErrorApp);
+    registerOpenAiOAuthHttpRoutes(providerErrorApp, {
+      expectedHost: "api.debugbundle.com",
+      provider: {
+        callback: () => () => {
+          throw new Error("unexpected provider failure");
+        }
+      } as unknown as Provider,
+      operationalMonitor: providerErrorMonitor
+    });
+    const providerError = await providerErrorApp.inject({
+      method: "POST",
+      url: "/oauth/token",
+      headers: CANONICAL_HEADERS
+    });
+    expect(providerError.statusCode).toBe(500);
+    expect(providerErrorMonitor).toHaveBeenCalledWith({
+      category: "oauth_request_failure",
+      endpoint: "/oauth/token",
+      status: 500,
+      admission: "allowed"
+    });
   });
 });

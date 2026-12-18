@@ -179,14 +179,30 @@ function logOAuthRequest(
     },
     "openai_oauth_request"
   );
-  if (input.outcome === "failure") {
+  if (input.outcome !== "failure") {
+    return;
+  }
+  if (input.admission === "capacity_rejected" || input.admission === "rate_limited") {
     reportOpenAiOperationalSignal(monitor, {
-      category: "oauth_request_failure",
+      category: "oauth_admission_rejected",
       endpoint,
       status: input.status,
       admission: input.admission
     });
+    return;
   }
+  // Routine client 4xx responses (invalid params, expired tokens, unauthenticated
+  // userinfo probes, unknown /oauth/* paths, wrong host) stay in structured logs
+  // without opening high-severity operational incidents.
+  if (input.status < 500) {
+    return;
+  }
+  reportOpenAiOperationalSignal(monitor, {
+    category: "oauth_request_failure",
+    endpoint,
+    status: input.status,
+    admission: input.admission
+  });
 }
 
 function registerReviewerExpiryMonitor(
@@ -405,7 +421,7 @@ export function registerOpenAiOAuthHttpRoutes(
       }
       recordOAuthRequest(request, {
         outcome: "failure",
-        status: reply.raw.statusCode >= 400 ? reply.raw.statusCode : 500,
+        status: reply.raw.statusCode >= 500 ? reply.raw.statusCode : 500,
         durationMs: performance.now() - startedAt,
         admission: "allowed",
         ...(clientKey === undefined ? {} : { clientKey })
