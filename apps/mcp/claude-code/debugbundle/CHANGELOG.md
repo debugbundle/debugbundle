@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.30.0] - 2026-12-22
+
+- Adopt additive project website URL and logo/icon metadata and Gemini Helium report schema enums from MCP 1.36.0.
+- Use the published MCP 1.36.0.
+
 ## [1.29.0] - 2026-12-17
 
 - Adopt readable incident titles, verified occurrence context, and Noise Shield SDK-fallback hardening from MCP 1.35.0.

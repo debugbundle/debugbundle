@@ -2,7 +2,7 @@
   "mcpServers": {
     "debugbundle": {
       "command": "npx",
-      "args": ["-y", "@debugbundle/mcp@1.35.0", "--local-auth"]
+      "args": ["-y", "@debugbundle/mcp@1.36.0", "--local-auth"]
     }
   }
 }

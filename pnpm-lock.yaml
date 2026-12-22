@@ -53,8 +53,8 @@ importers:
         specifier: 3.5.0
         version: 3.5.0
       '@debugbundle/shared-types':
-        specifier: 3.14.0
-        version: 3.14.0
+        specifier: 3.15.0
+        version: 3.15.0
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
         version: 1.32.1(zod@4.6.7)
@@ -700,8 +700,8 @@ packages:
   '@debugbundle/shared-types@3.13.0':
     resolution: {integrity: sha512-aKlFQ/g7eS2DQqAtfo4wdz16YRzz+qdVcSB3oBZ/lDm5ydAos+b2CuXRcHOqqi6ZfNo+xeI2JcwNWcpeircTzQ==}
 
-  '@debugbundle/shared-types@3.14.0':
-    resolution: {integrity: sha512-pSqgdMWWqll+ThmV+gfor2UaI4T44+fuoqYrJ5Izihk+3J8XnvSKf9c1fxQ0UFW7kLwTwcsQu8h7unJJ+qRjeg==}
+  '@debugbundle/shared-types@3.15.0':
+    resolution: {integrity: sha512-oisq+SPoacU6qUgYPx9zshppeg83wKaCSA2O9Cg7KfRUOp68QA4IkaV0Vjn3paoLQZ2hl/uJxrB9rY4Mro+pzQ==}
 
   '@earendil-works/pi-tui@1.4.0':
     resolution: {integrity: sha512-4obPOjgOD7g4mGSlngIvxyujC1UPdmyI9zdVthbr8GufacFEX+Ce0+scPgHg++k2xj5+QjESM2d5TxvIuzCVmg==}
@@ -5541,6 +5541,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -6641,7 +6642,7 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@debugbundle/shared-types@3.14.0':
+  '@debugbundle/shared-types@3.15.0':
     dependencies:
       zod: 4.6.7
 
