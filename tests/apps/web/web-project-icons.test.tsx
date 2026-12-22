@@ -32,10 +32,42 @@ describe("ProjectAvatar component", () => {
     expect(img).not.toBeNull();
     expect(img?.getAttribute("src")).toContain("/v1/projects/proj_1/icon?v=1");
 
-    // Broken image falls back cleanly to 2-letter monochrome initials
+    // Broken image falls back cleanly to 2-letter initials inheriting the project color tag
     fireEvent.error(img!);
     expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector('[data-slot="project-avatar"]')?.textContent).toBe("CA");
+    const fallback = container.querySelector('[data-slot="project-avatar"]') as HTMLElement;
+    expect(fallback.textContent).toBe("CA");
+    expect(fallback).toHaveStyle({ backgroundColor: "rgb(59, 130, 246)" });
+    expect(fallback).toHaveClass("text-white");
+
+    // Light project color tags use dark ink for contrast
+    rerender(
+      <ProjectAvatar
+        project={{
+          project_id: "proj_lime",
+          name: "Storefront",
+          color_tag: "lime",
+          icon_url: null
+        }}
+      />
+    );
+    const limeFallback = container.querySelector('[data-slot="project-avatar"]') as HTMLElement;
+    expect(limeFallback).toHaveStyle({ backgroundColor: "rgb(132, 204, 22)" });
+    expect(limeFallback).toHaveClass("text-zinc-950");
+
+    // Projects without a color tag keep the neutral muted fallback
+    rerender(
+      <ProjectAvatar
+        project={{
+          project_id: "proj_plain",
+          name: "Plain App",
+          color_tag: null,
+          icon_url: null
+        }}
+      />
+    );
+    const plainFallback = container.querySelector('[data-slot="project-avatar"]') as HTMLElement;
+    expect(plainFallback).toHaveClass("bg-muted", "text-foreground");
 
     // New icon_updated_at resets the failed state and tries the new URL
     rerender(

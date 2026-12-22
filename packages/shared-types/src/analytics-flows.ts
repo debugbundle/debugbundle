@@ -64,6 +64,7 @@ export const AnalyticsFlowReportSchema = z.object({
   starts: Count,
   previous_starts: Count,
   completions: Count,
+  unlinked_completions: Count.optional(),
   steps: z
     .array(
       z.object({
@@ -80,7 +81,13 @@ export const AnalyticsFlowReportSchema = z.object({
     .max(8),
   sources: z
     .array(
-      z.object({ source: z.string(), campaign: z.string(), starts: Count, completions: Count })
+      z.object({
+        source: z.string(),
+        campaign: z.string(),
+        starts: Count,
+        completions: Count,
+        unlinked_completions: Count.optional()
+      })
     )
     .max(50),
   coverage: z.object({

@@ -88,8 +88,8 @@ export async function verifyEmailCode(payload: {
   email: string;
   code: string;
   requested_trial_plan?: "solo" | "team" | "business";
-}): Promise<SessionRecord> {
-  const body = await readJson<{ session: SessionRecord }>(
+}): Promise<SessionRecord & { created_user?: boolean }> {
+  const body = await readJson<{ session: SessionRecord; created_user?: boolean }>(
     await fetch(`${API_BASE}/v1/auth/verify-code`, {
       method: "POST",
       credentials: "include",
@@ -101,7 +101,10 @@ export async function verifyEmailCode(payload: {
     })
   );
 
-  return rememberSession(body.session);
+  const session = rememberSession(body.session);
+  return body.created_user === undefined
+    ? session
+    : { ...session, created_user: body.created_user };
 }
 
 export async function logout(): Promise<void> {

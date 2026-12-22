@@ -47,10 +47,14 @@ type WebDogfoodingSdk = Pick<DebugBundleBrowserSdk, "init"> &
     analytics?: Pick<DebugBundleBrowserSdk["analytics"], "setConsent">;
   };
 type WebDogfoodingAnalyticsSdk<Method extends keyof DebugBundleBrowserSdk["analytics"]> = {
-  analytics: Pick<DebugBundleBrowserSdk["analytics"], Method>;
+  analytics: Pick<DebugBundleBrowserSdk["analytics"], Method> & {
+    routeChange?: (input?: { path?: string; title?: string | null }) => void;
+  };
+  flush?: () => Promise<void>;
 };
 
 const browserDogfoodingSdk = createDebugBundleBrowserSdk();
+let lastTrackedAnalyticsPath: string | null = null;
 const UUID_ROUTE_SEGMENT =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -199,7 +203,46 @@ export function trackWebDogfoodingPageView(
     return false;
   }
 
+  lastTrackedAnalyticsPath = normalizedPath;
   sdk.analytics.pageView({ path: normalizedPath });
+  return true;
+}
+
+export function trackWebDogfoodingRouteChange(
+  path: string,
+  sdk: WebDogfoodingAnalyticsSdk<"pageView"> = browserDogfoodingSdk
+): boolean {
+  const normalizedPath = normalizeWebDogfoodingAnalyticsPath(path);
+  if (normalizedPath === null) {
+    return false;
+  }
+
+  if (typeof sdk.analytics.routeChange === "function") {
+    lastTrackedAnalyticsPath = normalizedPath;
+    sdk.analytics.routeChange({ path: normalizedPath });
+    return true;
+  }
+
+  if (normalizedPath === lastTrackedAnalyticsPath) {
+    return false;
+  }
+
+  lastTrackedAnalyticsPath = normalizedPath;
+  sdk.analytics.pageView({ path: normalizedPath });
+  return true;
+}
+
+export function trackWebDogfoodingConversion(
+  conversionKey: string,
+  sdk: WebDogfoodingAnalyticsSdk<"convert"> = browserDogfoodingSdk
+): boolean {
+  const trimmed = conversionKey.trim();
+  if (trimmed.length === 0) {
+    return false;
+  }
+
+  sdk.analytics.convert(trimmed);
+  void sdk.flush?.();
   return true;
 }
 
@@ -258,6 +301,7 @@ export function initializeWebDogfooding(
   sdk: WebDogfoodingSdk = browserDogfoodingSdk,
   warn: (message: string) => void = console.warn
 ): WebDogfoodingConfig | null {
+  lastTrackedAnalyticsPath = null;
   initializeWebFlows({}, false);
   try {
     const config = resolveWebDogfoodingConfig(env);

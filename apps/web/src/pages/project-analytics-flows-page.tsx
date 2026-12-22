@@ -351,7 +351,11 @@ export function ProjectAnalyticsFlowsPage(): JSX.Element {
                       <p className="text-sm">
                         {report.starts.toLocaleString()} linked starts (
                         {report.previous_starts.toLocaleString()} previous period),{" "}
-                        {report.completions.toLocaleString()} completions.
+                        {report.completions.toLocaleString()} completions
+                        {(report.unlinked_completions ?? report.steps.at(-1)?.unlinked ?? 0) > 0
+                          ? ` (${(report.unlinked_completions ?? report.steps.at(-1)?.unlinked ?? 0).toLocaleString()} unlinked)`
+                          : ""}
+                        .
                       </p>
                       {report.starts === 0 && (
                         <Notice tone="info" title="No linked starts in this window">
@@ -401,6 +405,7 @@ export function ProjectAnalyticsFlowsPage(): JSX.Element {
                             <TableHead>Campaign</TableHead>
                             <TableHead>Starts</TableHead>
                             <TableHead>Completions</TableHead>
+                            <TableHead>Unlinked completions</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -410,6 +415,9 @@ export function ProjectAnalyticsFlowsPage(): JSX.Element {
                               <TableCell>{source.campaign || "—"}</TableCell>
                               <TableCell>{source.starts.toLocaleString()}</TableCell>
                               <TableCell>{source.completions.toLocaleString()}</TableCell>
+                              <TableCell>
+                                {(source.unlinked_completions ?? 0).toLocaleString()}
+                              </TableCell>
                             </TableRow>
                           ))}
                         </TableBody>

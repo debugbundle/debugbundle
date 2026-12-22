@@ -470,9 +470,22 @@ export function registerBrowserAuthRoutes(
         ...login.session,
         organization_plan: plan.organization_plan
       });
+      const internalResponse = withBrowserInternalAccess(
+        response,
+        request,
+        login.session,
+        dependencies
+      );
+      const isInternalBrowserProfile =
+        request.headers.accept === "application/json; profile=debugbundle-internal" &&
+        request.headers.authorization === undefined;
       return reply
         .status(200)
-        .send(withBrowserInternalAccess(response, request, login.session, dependencies));
+        .send(
+          isInternalBrowserProfile
+            ? { ...internalResponse, created_user: login.created_user }
+            : internalResponse
+        );
     }
   );
 
@@ -665,6 +678,19 @@ export function registerBrowserAuthRoutes(
       }).catch(() => ({ ok: false as const, error: "fetch_failed" as const }));
     }
 
-    return reply.redirect(completed.redirect_url);
+    const redirectUrl = completed.created_user
+      ? appendSignupQueryParam(completed.redirect_url)
+      : completed.redirect_url;
+    return reply.redirect(redirectUrl);
   });
+}
+
+function appendSignupQueryParam(redirectUrl: string): string {
+  try {
+    const parsed = new URL(redirectUrl);
+    parsed.searchParams.set("signup", "1");
+    return parsed.toString();
+  } catch {
+    return redirectUrl.includes("?") ? `${redirectUrl}&signup=1` : `${redirectUrl}?signup=1`;
+  }
 }

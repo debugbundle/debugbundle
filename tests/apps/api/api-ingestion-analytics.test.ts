@@ -224,14 +224,23 @@ describe("api analytics ingestion split", () => {
   });
 
   it("protects analytics route and title strings before raw analytics persistence", async () => {
-    const persistAnalyticsAndEnqueue = vi.fn().mockResolvedValue({ object_key: "analytics-events/p/k.json.gz" });
+    const persistAnalyticsAndEnqueue = vi
+      .fn()
+      .mockResolvedValue({ object_key: "analytics-events/p/k.json.gz" });
     const app = createDependencies({ persistAnalyticsAndEnqueue });
     const event = createAnalyticsEvent({ eventId: "10000000-0000-4000-8000-000000000011" });
     event.payload.dimensions.utm_campaign = "api_key=raw-analytics-key";
-    event.payload.route = { path: "/pricing", normalized_path: "/pricing",
-      title: "password=raw-analytics-password" };
-    const response = await app.inject({ method: "POST", url: "/v1/events",
-      headers: { authorization: "Bearer dbundle_proj_test" }, payload: { events: [event] } });
+    event.payload.route = {
+      path: "/pricing",
+      normalized_path: "/pricing",
+      title: "password=raw-analytics-password"
+    };
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/events",
+      headers: { authorization: "Bearer dbundle_proj_test" },
+      payload: { events: [event] }
+    });
     expect(response.statusCode).toBe(202);
     expect(response.json()).toEqual({ accepted: 1, rejected: 0, errors: [] });
     const persisted = persistAnalyticsAndEnqueue.mock.calls[0]?.[0];
@@ -767,6 +776,93 @@ describe("api analytics ingestion split", () => {
       errors: [{ index: 0, reason: "analytics_quota_exceeded" }]
     });
     expect(persistAnalyticsAndEnqueue).not.toHaveBeenCalled();
+  });
+
+  it("filters known crawler and headless bot analytics events without blocking debug events or server relays", async () => {
+    const persistAndEnqueue = vi.fn().mockResolvedValue({ object_key: "raw-events/p/k.json.gz" });
+    const persistAnalyticsAndEnqueue = vi.fn().mockResolvedValue({
+      object_key: "analytics-events/p/k.json.gz"
+    });
+    const claimAnalyticsUsageForOrganization = vi.fn().mockResolvedValue({
+      allowed: true,
+      usage: {
+        monthly_analytics_events: 1,
+        monthly_analytics_sessions: 1,
+        monthly_analytics_journey_samples: 0,
+        monthly_analytics_bundle_generations: 0
+      }
+    });
+    const app = createDependencies({
+      persistAndEnqueue,
+      persistAnalyticsAndEnqueue,
+      billingManagement: createBillingManagementForAnalyticsQuota(),
+      analyticsUsage: {
+        getAnalyticsUsageForOrganization: vi.fn(),
+        claimAnalyticsUsageForOrganization,
+        releaseAnalyticsUsageForOrganization: vi.fn()
+      }
+    });
+
+    const botResponse = await app.inject({
+      method: "POST",
+      url: "/v1/events",
+      headers: {
+        authorization: "Bearer dbundle_proj_test",
+        "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+      },
+      payload: {
+        events: [
+          createAnalyticsEvent({ eventId: "00000000-0000-4000-8000-000000000901" }),
+          createDebugEvent()
+        ]
+      }
+    });
+
+    expect(botResponse.statusCode).toBe(202);
+    expect(botResponse.json()).toMatchObject({
+      accepted: 1,
+      rejected: 1,
+      errors: [{ index: 0, reason: "analytics_bot_filtered" }]
+    });
+    expect(persistAnalyticsAndEnqueue).not.toHaveBeenCalled();
+    expect(claimAnalyticsUsageForOrganization).not.toHaveBeenCalled();
+    expect(persistAndEnqueue).toHaveBeenCalledTimes(1);
+
+    const analyticsOnlyBotResponse = await app.inject({
+      method: "POST",
+      url: "/v1/events",
+      headers: {
+        authorization: "Bearer dbundle_proj_test",
+        "user-agent": "Mozilla/5.0 HeadlessChrome/131.0.0.0"
+      },
+      payload: {
+        events: [createAnalyticsEvent({ eventId: "00000000-0000-4000-8000-000000000903" })]
+      }
+    });
+    expect(analyticsOnlyBotResponse.statusCode).toBe(202);
+    expect(analyticsOnlyBotResponse.json()).toMatchObject({
+      accepted: 0,
+      rejected: 1,
+      errors: [{ index: 0, reason: "analytics_bot_filtered" }]
+    });
+    expect(persistAnalyticsAndEnqueue).not.toHaveBeenCalled();
+    expect(claimAnalyticsUsageForOrganization).not.toHaveBeenCalled();
+
+    const relayResponse = await app.inject({
+      method: "POST",
+      url: "/v1/events",
+      headers: {
+        authorization: "Bearer dbundle_proj_test",
+        "user-agent": "undici"
+      },
+      payload: {
+        events: [createAnalyticsEvent({ eventId: "00000000-0000-4000-8000-000000000902" })]
+      }
+    });
+
+    expect(relayResponse.statusCode).toBe(202);
+    expect(relayResponse.json()).toMatchObject({ accepted: 1, rejected: 0, errors: [] });
+    expect(persistAnalyticsAndEnqueue).toHaveBeenCalledTimes(1);
   });
 });
 

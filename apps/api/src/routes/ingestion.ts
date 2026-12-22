@@ -351,13 +351,16 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
     validEvents = admittedDebugEvents;
 
     const caps = getTierCapabilities(project.organization_plan);
+    const requestUserAgent =
+      typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined;
     const analyticsSelection = await selectAcceptedAnalyticsEvents({
       dependencies,
       events: validAnalyticsEvents,
       organizationId: project.organization_id,
       organizationPlan: project.organization_plan,
       projectId: project.canonical_project_id ?? project.project_id,
-      analyticsAvailable: caps.analytics_bundle
+      analyticsAvailable: caps.analytics_bundle,
+      userAgent: requestUserAgent
     });
     errors.push(...analyticsSelection.errors);
     let acceptedAnalyticsEvents = analyticsSelection.acceptedEvents;

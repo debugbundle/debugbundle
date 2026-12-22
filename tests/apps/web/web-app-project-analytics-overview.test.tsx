@@ -64,6 +64,7 @@ function installOverviewFetch(
     plan?: "free" | "solo" | "team";
     enabled?: boolean;
     empty?: boolean;
+    conversions?: number;
     failMetricsOnce?: boolean;
     failRoutes?: boolean;
     available?: boolean;
@@ -119,7 +120,7 @@ function installOverviewFetch(
             new_visitors: input.empty ? 0 : 610,
             returning_visitors: input.empty ? 0 : 330,
             exits: input.empty ? 0 : 720,
-            conversions: input.empty ? 0 : 146
+            conversions: input.empty ? 0 : (input.conversions ?? 146)
           },
           ...(input.empty ? {} : { series: usageSeries }),
           breakdowns: {
@@ -583,5 +584,18 @@ describe("web app - project analytics overview", () => {
 
     expect(await screen.findByText("1,280")).toBeInTheDocument();
     await waitFor(() => expect(state.metricsRequests()).toBe(2));
+  });
+
+  it("explains how conversions are populated and links to Flows when conversions are zero", async () => {
+    installOverviewFetch({ conversions: 0 });
+
+    render(<App initialEntries={["/projects/proj_123/analytics"]} />);
+
+    expect(await screen.findByText("1,280")).toBeInTheDocument();
+    expect(screen.getByText(/convert\(\)/i)).toBeInTheDocument();
+    const flowsLinks = screen.getAllByRole("link", { name: "Flows" });
+    expect(
+      flowsLinks.some((link) => link.getAttribute("href") === "/projects/proj_123/analytics/flows")
+    ).toBe(true);
   });
 });

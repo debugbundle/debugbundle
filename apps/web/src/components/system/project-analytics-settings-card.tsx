@@ -389,7 +389,7 @@ export function ProjectAnalyticsSettingsCard(
               <SwitchField
                 id="project-analytics-actions"
                 label="Capture semantic actions"
-                description="Record explicitly named product actions and conversions."
+                description="Record explicitly named and structural product actions. Explicit convert() signals are recorded whenever analytics is enabled."
                 checked={settingsDraft.capture_actions}
                 disabled={isLoading || isSaving}
                 onCheckedChange={(captureActions) =>

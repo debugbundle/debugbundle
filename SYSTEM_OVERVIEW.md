@@ -42,7 +42,7 @@ Application SDK / Log Capture
 - Members with write access triage findings (`resolved`, `reopened`, `snoozed`, `expected`, bulk actions); owners/admins manage server source credentials. Qualifying `medium`+ findings route through existing project alert rules with a protective monthly alert share sub-cap (20%, min 5).
 
 ### Product Analytics (`AnalyticsBundle`) & Improvement Opportunities
-- Optional privacy-first product analytics tracks visits, routes, devices, actions, funnels, journeys, and friction using aggregate rollups (`GET /v1/analytics/*`, observed filter options, bounded `AnalyticsBundleV1` generation).
+- Optional privacy-first product analytics tracks visits, routes, devices, actions, funnels, flows, journeys, and friction using aggregate rollups (`GET /v1/analytics/*`, observed filter options, bounded `AnalyticsBundleV1` generation). Ingestion and flow capture filter known crawler/headless user agents without affecting debug capture or server relays, and flow reports expose both linked and unlinked source completions.
 - **Improvement Opportunities** surfaces slow requests, request failures, post-deploy 404 regressions, and friction signals alongside explicitly consented **Weekly Improvement Reviews** (`/plan` + `/bundle`).
 
 ### Alerts, Notifications, Webhooks & Integrations

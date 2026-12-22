@@ -1,10 +1,11 @@
 import { CheckIcon, XIcon } from "lucide-react";
 import type { ProjectColorTag } from "../../../../../packages/shared-types/src/index.js";
-import { PROJECT_COLOR_TAG_OPTIONS } from "../../lib/project-color-tags.js";
+import {
+  PROJECT_COLOR_TAG_OPTIONS,
+  usesDarkProjectColorTagInk
+} from "../../lib/project-color-tags.js";
 import { cn } from "../../lib/utils.js";
 import { Button } from "../ui/button.js";
-
-const DARK_CHECKMARK_TAGS = new Set<ProjectColorTag>(["amber", "yellow", "lime"]);
 
 export function ProjectColorTagPicker({
   value,
@@ -17,7 +18,7 @@ export function ProjectColorTagPicker({
 }): JSX.Element {
   function renderColorButton(option: (typeof PROJECT_COLOR_TAG_OPTIONS)[number]): JSX.Element {
     const isSelected = value === option.value;
-    const useDarkCheckmark = DARK_CHECKMARK_TAGS.has(option.value);
+    const useDarkCheckmark = usesDarkProjectColorTagInk(option.value);
 
     return (
       <Button

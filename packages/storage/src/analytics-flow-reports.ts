@@ -35,13 +35,23 @@ export async function readAnalyticsFlowReport(
        AND cohort_date >= $3::date AND cohort_date < $5::date GROUP BY step_index`,
       params
     ),
-    db.query<{ source: string; campaign: string; starts: string; completions: string }>(
-      `SELECT source, campaign, SUM(reached) FILTER (WHERE step_index=0)::text starts,
-       SUM(reached) FILTER (WHERE step_index=$6)::text completions
+    db.query<{
+      source: string;
+      campaign: string;
+      starts: string;
+      completions: string;
+      unlinked_completions?: string | null;
+    }>(
+      `SELECT source, campaign,
+       COALESCE(SUM(reached) FILTER (WHERE step_index=0),0)::text starts,
+       COALESCE(SUM(reached) FILTER (WHERE step_index=$6),0)::text completions,
+       COALESCE(SUM(unlinked) FILTER (WHERE step_index=$6),0)::text unlinked_completions
        FROM analytics_flow_rollups WHERE flow_id=$1 AND version=$2
        AND cohort_date >= $4::date AND cohort_date < $5::date
        AND cohort_date >= $3::date GROUP BY source,campaign
-       ORDER BY SUM(reached) FILTER (WHERE step_index=0) DESC NULLS LAST,source,campaign LIMIT 51`,
+       ORDER BY (COALESCE(SUM(reached) FILTER (WHERE step_index=0),0)
+         + COALESCE(SUM(unlinked) FILTER (WHERE step_index=$6),0)) DESC,
+         COALESCE(SUM(unlinked),0) DESC, source, campaign LIMIT 51`,
       [...params, flow.steps.length - 1]
     )
   ]);
@@ -68,12 +78,14 @@ export async function readAnalyticsFlowReport(
     starts: steps[0]?.reached ?? 0,
     previous_starts: steps[0]?.previous_reached ?? 0,
     completions: steps.at(-1)?.reached ?? 0,
+    unlinked_completions: steps.at(-1)?.unlinked ?? 0,
     steps,
     sources: sources.rows.slice(0, 50).map((row) => ({
       source: row.source,
       campaign: row.campaign,
       starts: Number(row.starts ?? 0),
-      completions: Number(row.completions ?? 0)
+      completions: Number(row.completions ?? 0),
+      unlinked_completions: Number(row.unlinked_completions ?? 0)
     })),
     coverage: {
       observation: "explicit_integration_signals",

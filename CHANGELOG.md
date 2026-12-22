@@ -6,6 +6,26 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.40.0] - 2026-12-22
+
+### Added
+
+- Add additive optional `unlinked_completions` to `AnalyticsFlowReportSchema` (top-level and per `sources[]` row) and rank flow sources by linked starts plus unlinked completions (`@debugbundle/shared-types` `3.16.0`, `@debugbundle/cli` `1.37.0`, `@debugbundle/mcp` `1.37.0`, `@debugbundle/openclaw-plugin` `1.37.0`).
+- Add server-side crawler and headless User-Agent filtering for `analytics_event` ingestion (non-retryable `analytics_bot_filtered` rejection before quota or persistence) and public flow capture (`200 { ignored: true }`, keeping `withdraw` allowed) without affecting debug capture or server relays.
+- Signal newly created accounts via `created_user` on `POST /v1/auth/verify-code` (for the first-party browser profile `application/json; profile=debugbundle-internal` only) and `?signup=1` on `GET /v1/auth/github/callback` so internal dogfooding emits `account_created` conversions accurately.
+- Adopt `@debugbundle/sdk-browser` `3.6.0` and `@debugbundle/sdk-node` `3.6.0` in core and the web dashboard for tab-scoped standard sessions, manual SPA `routeChange()` transitions, expanded UA parsing, and client-side bot filtering.
+
+### Changed
+
+- Surface unlinked completions in the Analytics Flows summary line and `Sources` table, keep the Analytics Overview KPI row uniform 2-line height with a zero-conversion hint line below the grid, and clarify `Capture semantic actions` copy in Project Analytics Settings.
+- Use project color-tag hex backgrounds with contrast-aware ink on fallback `ProjectAvatar` initials, sharing `usesDarkProjectColorTagInk` with `ProjectColorTagPicker`.
+- Replace hardcoded internal web flow source attribution with sanitized `utm_source` → external referrer hostname → tab-carried attribution → `"direct"`, rejecting sensitive/token/card patterns and clearing on withdrawal.
+
+### Fixed
+
+- Defer initial internal web `auth_state` context and route view until session resolution finishes, eliminating `"unknown"` auth-state pageview races.
+- Add `account_created` conversion tracking guarded against unmount races and double-firing on both email verification and GitHub OAuth signups.
+
 ## [1.39.1] - 2026-12-22
 
 ### Fixed

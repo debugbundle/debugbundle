@@ -227,11 +227,26 @@ function AnalyticsOverviewContent({
         </Notice>
       ) : null}
 
-      <div className={METRIC_GRID}>
-        <MetricCard label="Sessions" value={summary.sessions} />
-        <MetricCard label="Active visitors" value={summary.active_visitors} />
-        <MetricCard label="Page views" value={summary.pageviews} />
-        <MetricCard label="Conversions" value={summary.conversions} />
+      <div className="space-y-2">
+        <div className={METRIC_GRID}>
+          <MetricCard label="Sessions" value={summary.sessions} />
+          <MetricCard label="Active visitors" value={summary.active_visitors} />
+          <MetricCard label="Page views" value={summary.pageviews} />
+          <MetricCard label="Conversions" value={summary.conversions} />
+        </div>
+        {summary.conversions === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No conversions recorded in this window. Track explicit goals with{" "}
+            <code className="font-mono">convert()</code> or inspect multi-step{" "}
+            <Link
+              to={`/projects/${summary.project_id}/analytics/flows`}
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              Flows
+            </Link>
+            .
+          </p>
+        ) : null}
       </div>
 
       <AnalyticsUsageChart

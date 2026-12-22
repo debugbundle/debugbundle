@@ -803,7 +803,8 @@ Browser calls omit credentials. Context and token values are independently gener
 | `withdraw` | current `context`                                      | `withdrawn: true`           |
 
 Unknown fields are rejected. Project-token origin restrictions and the flow step origin
-both apply. Withdrawal remains available when analytics is disabled. Replays,
+both apply. Known crawler/headless user agents are ignored on capture (`{ ignored: true }`,
+zero quota consumed) while withdrawal remains available when analytics is disabled. Replays,
 out-of-order steps and expired contexts return `409`; wrong origins/settings/consent
 return `403`; invalid project credentials return `401`; malformed input returns `400`.
 Start claims one analytics session and event; each other capture operation except
@@ -820,8 +821,10 @@ helper. A browser observation must not be described as a server-verified convers
 Counts are grouped by the **start date** of the run. A later step completed after midnight
 still belongs to that starting cohort. Results include linked starts/completions,
 per-step reached/previous/drop-off/unlinked counts, average seconds from the previous
-step, and at most 50 source/campaign pairs with a truncation flag. A run starting at a
-later step is unlinked for its entire lifetime and excluded from linked conversions.
+step, and at most 50 source/campaign pairs (including linked starts, linked completions, and
+`unlinked_completions`, alongside top-level `unlinked_completions`) with a truncation flag. A
+run starting at a later step is unlinked for its entire lifetime and excluded from linked
+conversions.
 Missing observation is unknown, not proof that an action did not occur. Today's starts
 appear after the UTC day closes; recent cohorts may still complete until expiry.
 

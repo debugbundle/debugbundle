@@ -13,6 +13,7 @@ import { OtpInput } from "../components/ui/input-otp.js";
 import { Notice } from "../components/ui/notice.js";
 import { Separator } from "../components/ui/separator.js";
 import { buildApiUrl, requestEmailCode, verifyEmailCode } from "../lib/api.js";
+import { trackWebDogfoodingConversion } from "../lib/dogfooding.js";
 import { ApiRequestError } from "../lib/api-client.js";
 import { showSuccessToast } from "../lib/notify.js";
 import { pendingGithubFinding, setGithubFindingReturn } from "../lib/security-finding-link.js";
@@ -321,11 +322,15 @@ function EmailAuthPage({
         showSuccessToast("Sign-in code sent successfully.");
       } else {
         const nextPath = trialIntentRedirectPath;
-        const nextSession = await verifyEmailCode({
+        const verified = await verifyEmailCode({
           email: normalizedEmail,
           code: normalizedCode,
           ...(requestedTrialPlan === null ? {} : { requested_trial_plan: requestedTrialPlan })
         });
+        const { created_user: createdUser, ...nextSession } = verified;
+        if (createdUser === true) {
+          trackWebDogfoodingConversion("account_created");
+        }
         setPostVerifyRedirectPath(nextPath);
         setSession(nextSession);
         writeStoredSignupTrialPlan(null);
@@ -643,8 +648,10 @@ export function GithubAuthCallbackPage(): JSX.Element {
   const { session, refreshSession } = useSession();
   const [searchParams] = useSearchParams();
   const error = searchParams.get("error");
+  const isNewSignup = searchParams.get("signup") === "1";
   const [isRefreshing, setIsRefreshing] = useState(error === null);
   const [finding] = useState(pendingGithubFinding);
+  const recordedSignupRef = useRef(false);
 
   useEffect(() => {
     setGithubFindingReturn(null);
@@ -655,12 +662,24 @@ export function GithubAuthCallbackPage(): JSX.Element {
 
     void (async () => {
       try {
-        await refreshSession();
+        const nextSession = await refreshSession();
+        if (nextSession !== null && isNewSignup && !recordedSignupRef.current) {
+          recordedSignupRef.current = true;
+          trackWebDogfoodingConversion("account_created");
+        }
       } finally {
         setIsRefreshing(false);
       }
     })();
-  }, [error, refreshSession]);
+  }, [error, isNewSignup, refreshSession]);
+
+  useEffect(() => {
+    if (session === null || !isNewSignup || error !== null || recordedSignupRef.current) {
+      return;
+    }
+    recordedSignupRef.current = true;
+    trackWebDogfoodingConversion("account_created");
+  }, [error, isNewSignup, session]);
 
   if (session !== null) {
     return <Navigate replace to={error === null && finding ? finding : "/dashboard"} />;

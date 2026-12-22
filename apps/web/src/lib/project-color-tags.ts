@@ -54,3 +54,9 @@ export const PROJECT_COLOR_TAG_OPTIONS = PROJECT_COLOR_TAG_VALUES.map((value) =>
 export function getProjectColorTagHex(colorTag: ProjectColorTag): string {
   return PROJECT_COLOR_TAG_HEX[colorTag];
 }
+
+const DARK_INK_COLOR_TAGS = new Set<ProjectColorTag>(["amber", "yellow", "lime"]);
+
+export function usesDarkProjectColorTagInk(colorTag: ProjectColorTag): boolean {
+  return DARK_INK_COLOR_TAGS.has(colorTag);
+}

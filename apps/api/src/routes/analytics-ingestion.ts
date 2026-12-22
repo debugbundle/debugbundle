@@ -1,5 +1,6 @@
 import {
   AnalyticsEventEnvelopeSchema,
+  classifyCaptureRuleClientFromUserAgent,
   getTierCapabilities,
   type AnalyticsEventEnvelope,
   type AnalyticsSettings
@@ -53,12 +54,22 @@ export async function selectAcceptedAnalyticsEvents(input: {
   organizationPlan: string | undefined;
   projectId: string;
   analyticsAvailable: boolean;
+  userAgent?: string | undefined;
 }): Promise<{
   acceptedEvents: ValidAnalyticsEvent[];
   errors: Array<{ index: number; reason: string }>;
 }> {
   if (input.events.length === 0) {
     return { acceptedEvents: [], errors: [] };
+  }
+
+  // Known web crawlers and headless browsers should not consume analytics quota or distort
+  // visitor/session rollups. Server-relay HTTP clients (Node/Go/Python/etc.) classify as non-bot.
+  if (classifyCaptureRuleClientFromUserAgent(input.userAgent).client_kind === "bot") {
+    return {
+      acceptedEvents: [],
+      errors: input.events.map(({ index }) => ({ index, reason: "analytics_bot_filtered" }))
+    };
   }
 
   const analyticsSettings =
@@ -101,7 +112,9 @@ export async function selectAcceptedAnalyticsEvents(input: {
       continue;
     }
 
-    const protectedEvent = protectAnalyticsEvent(enforceAnalyticsPrivacy(entry.event, analyticsSettings));
+    const protectedEvent = protectAnalyticsEvent(
+      enforceAnalyticsPrivacy(entry.event, analyticsSettings)
+    );
     if (protectedEvent === null) {
       errors.push({ index: entry.index, reason: "analytics_privacy_unavailable" });
       continue;
@@ -147,9 +160,10 @@ function enforceAnalyticsPrivacy(
   settings: AnalyticsSettings
 ): AnalyticsEventEnvelope {
   const modeOrder = { strict: 0, standard: 1, custom: 2 } as const;
-  const effectiveMode = modeOrder[event.payload.privacy.mode] <= modeOrder[settings.privacy_mode]
-    ? event.payload.privacy.mode
-    : settings.privacy_mode;
+  const effectiveMode =
+    modeOrder[event.payload.privacy.mode] <= modeOrder[settings.privacy_mode]
+      ? event.payload.privacy.mode
+      : settings.privacy_mode;
   return {
     ...event,
     correlation: {

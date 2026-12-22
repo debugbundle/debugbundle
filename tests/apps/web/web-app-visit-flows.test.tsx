@@ -76,7 +76,8 @@ it("shows customer origins, aggregate counts and partial coverage using project-
   expect(await screen.findByText("newsletter")).toBeInTheDocument();
   expect(screen.getByText("https://blog.customer.test")).toBeInTheDocument();
   expect(screen.getByText("Partial observation")).toBeInTheDocument();
-  expect(screen.getByText(/10 linked starts.*4 completions/)).toBeInTheDocument();
+  expect(screen.getByText(/10 linked starts.*4 completions \(2 unlinked\)/)).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: "Unlinked completions" })).toBeInTheDocument();
   expect(request).toHaveBeenCalledWith(
     expect.stringContaining(`/v1/projects/${projectId}/analytics/flows/reading/report?window=30d`),
     expect.anything()

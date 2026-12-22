@@ -307,4 +307,33 @@ describe("public project flow routes", () => {
     expect((await app.inject({ method: "POST", url, headers: sdk, payload })).statusCode).toBe(200);
     expect(claim.mock.calls[0]![0].events).toEqual(claim.mock.calls[1]![0].events);
   });
+  it("ignores known crawler user-agents on flow capture without consuming quota while allowing withdraw", async () => {
+    const claim = vi
+      .spyOn(quota, "claimAnalyticsIngestionQuota")
+      .mockResolvedValue({ allowed: true });
+    const { app, store } = setup();
+    const botHeaders = {
+      ...sdk,
+      "user-agent": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2)"
+    };
+    const start = await app.inject({
+      method: "POST",
+      url: `/v1/analytics/flows/${project}/reading/start`,
+      headers: botHeaders,
+      payload: { context: "a".repeat(43), step_key: "home", consent: true }
+    });
+    expect(start.statusCode).toBe(200);
+    expect(start.json()).toEqual({ ignored: true });
+    expect(store.start).not.toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+
+    const withdraw = await app.inject({
+      method: "POST",
+      url: `/v1/analytics/flows/${project}/reading/withdraw`,
+      headers: botHeaders,
+      payload: { context: "a".repeat(43) }
+    });
+    expect(withdraw.statusCode).toBe(200);
+    expect(store.withdraw).toHaveBeenCalledOnce();
+  });
 });

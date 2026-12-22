@@ -33,6 +33,7 @@ export const flowReport: AnalyticsFlowReport = {
   starts: 10,
   previous_starts: 8,
   completions: 4,
+  unlinked_completions: 2,
   steps: [
     {
       step_key: "home",
@@ -53,7 +54,15 @@ export const flowReport: AnalyticsFlowReport = {
       average_seconds: 30
     }
   ],
-  sources: [{ source: "newsletter", campaign: "launch", starts: 10, completions: 4 }],
+  sources: [
+    {
+      source: "newsletter",
+      campaign: "launch",
+      starts: 10,
+      completions: 4,
+      unlinked_completions: 2
+    }
+  ],
   coverage: {
     observation: "explicit_integration_signals",
     incomplete: true,

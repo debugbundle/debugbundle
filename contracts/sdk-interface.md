@@ -191,6 +191,8 @@ Rules:
 | `analytics.trackReferrers` | boolean | `true` | Captures referrer domain and bounded UTM fields. |
 | `analytics.trackActions` | boolean | `false` | Enables structural action/click capture. Must not capture raw text or form values. Semantic `track()` calls are preferred. |
 | `analytics.trackFrictionSignals` | boolean | `true` | Captures only fixed friction journey markers: three rapid clicks on the same in-memory interactive target yield `friction.repeated_click`, three rapid clicks on an eligible non-interactive target yield `friction.dead_click`, and a quick safe route reversal yields `friction.backtrack`. No target-derived data leaves the page. |
+| `analytics.filterBots` | boolean | `true` | Skips browser analytics capture for automated browsers (`navigator.webdriver === true`) and known web crawlers/headless user agents without affecting debug capture. Set to `false` for synthetic analytics tests. |
+| `analytics.normalizeRoute` | `(path: string) => string \| null` | `undefined` | Optional route normalizer applied before emitting automatic or manual `pageView`/`routeChange` events. Returning `null`, empty string, or throwing fails closed and drops that route observation. |
 | `analytics.sampleRate` | number (0.0–1.0) | `1.0` | Analytics event sampling, separate from debug event sampling. |
 | `analytics.journeySampleRate` | number (0.0–1.0) | tier/project default | Controls retained representative journey samples. |
 
@@ -686,6 +688,10 @@ debugbundle.analytics.pageView({
   title: "Pricing"
 });
 
+debugbundle.analytics.routeChange({
+  path: "/projects/:projectId/incidents"
+});
+
 debugbundle.analytics.track("feature.used", {
   feature: "billing_portal"
 });
@@ -718,7 +724,9 @@ Required behavior:
 - Analytics batching, retry, unload flushing, and backoff must not block debug event capture or host page behavior.
 - Existing debug capture must continue to work when analytics is disabled, tier-unavailable, missing consent, sampled out, quota-blocked, or internally failing.
 - A direct browser SDK with a project token explicitly requests and reads the bounded `analytics` block from `GET /v1/sdk/config` once at initialization. The request adds `X-DebugBundle-Analytics-Config: 1`, so legacy SDK-config clients receive their unchanged response shape. This remote block may only make a local analytics opt-in more restrictive: it can disable capture, disable page/route/action capture, require explicit consent, or force `strict` privacy. It must not enable a locally analytics-disabled SDK or widen a local capture setting. Relay-mode browser SDKs do not fetch this block because relay transport must remain credential-free; server-side ingestion still enforces project settings for every transport.
-- In direct browser `standard` privacy mode, the SDK derives a browser-storage key from the SHA-256 digest of the public write-only project token, stores only an opaque anonymous first-party value under that key, and emits a separate SHA-256-derived value as `visitor_id_hash`. It never persists or emits the project token or the raw visitor value. Identifier initialization is bounded in memory; unavailable browser storage or Web Crypto falls back to session-only capture without affecting debug capture. Relay mode does not derive a visitor identifier without an authenticated project scope.
+- In direct browser `standard` privacy mode, the SDK derives a browser-storage key from the SHA-256 digest of the public write-only project token, stores only an opaque anonymous first-party value under that key, and emits a separate SHA-256-derived value as `visitor_id_hash`. It also keeps a tab-scoped anonymous `sessionStorage` session entry (30-minute sliding inactivity window) so full reloads and OAuth redirects within the same tab continue the active session without emitting duplicate `session_start` events. Both storage entries are deleted when consent is withdrawn or server settings force `strict`. It never persists or emits the project token or the raw visitor value. Identifier initialization is bounded in memory; unavailable browser storage or Web Crypto falls back to session-only capture without affecting debug capture. Relay mode does not derive a visitor or tab session identifier without an authenticated project scope.
+- `routeChange(input?)` supports SPAs that disable automatic route tracking to supply normalized route templates: the first call emits `page_view`, subsequent calls to distinct normalized paths emit `route_change` with `previous_route` (and backtrack friction checks), and consecutive duplicate paths are ignored.
+- `analytics.filterBots` defaults to `true`, suppressing browser analytics for `navigator.webdriver === true` and known crawler/headless user agents while leaving debug capture unaffected; server ingestion also filters known crawler user agents (`analytics_bot_filtered`, non-retryable, zero quota consumed) without affecting server relays.
 - Analytics events must use `event_type: "analytics_event"` with a `payload.kind` rather than adding many top-level event types.
 - SDKs may derive debug breadcrumbs and analytics events from the same sanitized browser signal, but they must decide independently whether to emit a debug breadcrumb, an analytics event, or both.
 - Semantic analytics keys are stored in `payload.signal`: `track(name)` emits `kind: "action"` plus `signal.action_key`, `funnel(name, step)` emits `kind: "funnel_step"` plus `signal.funnel_key` and `signal.step_key`, `convert(name)` emits `kind: "conversion"` plus `signal.conversion_key`, and journey friction markers emit `kind: "journey_marker"` plus `signal.marker_key`.
@@ -1610,7 +1618,10 @@ that an SDK artifact was published, deployed or adopted by a consumer.
 ## Public Browser flow client
 
 The additive `createAnalyticsFlowClient` export provides headless `start`, `step`, `handoff`,
-`arrive`, `setConsent` and `withdraw` methods for project-defined acquisition/activation flows.
+`arrive`, `setConsent` and `withdraw` methods for project-defined acquisition/activation flows,
+alongside `readBrowserFlowAttribution` and `clearStoredBrowserFlowAttribution` helpers for safe
+UTM/external-referrer attribution and optional `filterBots` (default `true`) and
+`autoAttribution` (default `false`) client options.
 See `contracts/public-interfaces.md` for the complete options, HTTP schema and expiry contract.
 This helper is explicit/direct, independent of ordinary debug capture and parent-client remote
 settings. Backend SDKs are unchanged; direct HTTP callers can submit the same explicit observations.

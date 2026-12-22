@@ -9,6 +9,7 @@ import { sanitizeTelemetry } from "../../../../packages/redaction/src/index.js";
 import {
   AnalyticsFlowDefinitionInputSchema,
   AnalyticsFlowKeySchema,
+  classifyCaptureRuleClientFromUserAgent,
   getTierCapabilities
 } from "../../../../packages/shared-types/src/index.js";
 import { AnalyticsFlowError } from "../../../../packages/storage/src/analytics-flow-store.js";
@@ -215,6 +216,11 @@ async function capture(
     await store.withdraw(input);
     return { withdrawn: true };
   }
+  const requestUserAgent =
+    typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined;
+  if (classifyCaptureRuleClientFromUserAgent(requestUserAgent).client_kind === "bot") {
+    return reply.status(200).send({ ignored: true });
+  }
   const organizationId = auth.context.organization_id;
   if (!organizationId || !dependencies.analyticsSettingsManagement)
     return reply.status(403).send({ error: "analytics_disabled" });
@@ -269,19 +275,23 @@ async function capture(
   if (dependencies.analyticsFlowAdmission !== undefined) {
     const keys = getAnalyticsQuotaClaimKeysForEvent(meteredEvent);
     try {
-      return reply.status(200).send(await dependencies.analyticsFlowAdmission(
-        organizationId,
-        keys.map((claim_key) => ({
-          claim_key,
-          metric: claim_key.startsWith("session:") ? "analytics_sessions" : "analytics_events"
-        })),
-        perform
-      ));
+      return reply.status(200).send(
+        await dependencies.analyticsFlowAdmission(
+          organizationId,
+          keys.map((claim_key) => ({
+            claim_key,
+            metric: claim_key.startsWith("session:") ? "analytics_sessions" : "analytics_events"
+          })),
+          perform
+        )
+      );
     } catch (error) {
       if (error instanceof AnalyticsMonthlyAllowanceError) {
         const retryAfterMs = Math.max(1000, Date.parse(error.window.ends_at) - Date.now());
-        return reply.header("Retry-After", toRetryAfterSeconds(retryAfterMs))
-          .status(429).send({ error: "analytics_quota_exceeded" });
+        return reply
+          .header("Retry-After", toRetryAfterSeconds(retryAfterMs))
+          .status(429)
+          .send({ error: "analytics_quota_exceeded" });
       }
       return flowError(reply, error);
     }

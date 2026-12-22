@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ProjectColorTag } from "../../../../../packages/shared-types/src/index.js";
 import { buildApiUrl } from "../../lib/api-client.js";
+import { getProjectColorTagHex, usesDarkProjectColorTagInk } from "../../lib/project-color-tags.js";
 import { cn } from "../../lib/utils.js";
 
 export interface ProjectAvatarSource {
@@ -98,13 +99,22 @@ export function ProjectAvatar({
     );
   }
 
+  const colorTag = project.color_tag ?? null;
+
   return (
     <span
       aria-hidden="true"
       data-slot="project-avatar"
       data-project-color-tag={colorTagAttr}
+      style={colorTag ? { backgroundColor: getProjectColorTagHex(colorTag) } : undefined}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center border border-border/60 bg-muted font-semibold tracking-tight text-foreground select-none",
+        "inline-flex shrink-0 items-center justify-center font-semibold tracking-tight select-none",
+        colorTag
+          ? cn(
+              "border border-transparent",
+              usesDarkProjectColorTagInk(colorTag) ? "text-zinc-950" : "text-white"
+            )
+          : "border border-border/60 bg-muted text-foreground",
         sizeClasses[size],
         className
       )}

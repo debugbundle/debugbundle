@@ -64,7 +64,7 @@ import { useCursorPagination } from "./lib/use-cursor-pagination.js";
 import { showErrorToast, showInfoToast, showSuccessToast } from "./lib/notify.js";
 import {
   setWebDogfoodingAnalyticsAuthState,
-  trackWebDogfoodingPageView
+  trackWebDogfoodingRouteChange
 } from "./lib/dogfooding.js";
 import { SessionProvider, useSession } from "./lib/session.js";
 import { cn } from "./lib/utils.js";
@@ -200,8 +200,9 @@ function RootGate(): JSX.Element {
   const lastHandledInvalidationCount = useRef(0);
 
   useEffect(() => {
+    if (isLoading) return;
     setWebDogfoodingAnalyticsAuthState(
-      isLoading || sessionLoadError ? "unknown" : session === null ? "anonymous" : "authenticated"
+      sessionLoadError ? "unknown" : session === null ? "anonymous" : "authenticated"
     );
   }, [isLoading, session, sessionLoadError]);
 
@@ -210,8 +211,9 @@ function RootGate(): JSX.Element {
     (_prefix: string, segment: string) => "/projects/" + decodeProjectRouteKey(segment)
   );
   useEffect(() => {
-    trackWebDogfoodingPageView(analyticsPath);
-  }, [analyticsPath]);
+    if (isLoading) return;
+    trackWebDogfoodingRouteChange(analyticsPath);
+  }, [analyticsPath, isLoading]);
 
   useEffect(() => {
     if (

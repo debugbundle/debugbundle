@@ -259,9 +259,49 @@ it("reports bounded aggregate comparisons, drop-off and average elapsed seconds"
         elapsed_count: "4"
       }
     ],
-    sources: [{ source: "newsletter", campaign: "launch", starts: "10", completions: "4" }]
+    sources: [
+      {
+        source: "newsletter",
+        campaign: "launch",
+        starts: "10",
+        completions: "4",
+        unlinked_completions: "2"
+      }
+    ]
   });
   expect(await store.report({ ...scope, ...flowReport.window })).toEqual(flowReport);
+  const directUnlinked = setup({
+    reportCounts: [
+      {
+        step_index: 1,
+        reached: "0",
+        previous_reached: "0",
+        unlinked: "5",
+        elapsed_ms: "0",
+        elapsed_count: "0"
+      }
+    ],
+    sources: [
+      {
+        source: "github.com",
+        campaign: "",
+        starts: "0",
+        completions: "0",
+        unlinked_completions: "5"
+      }
+    ]
+  });
+  const directReport = await directUnlinked.store.report({ ...scope, ...flowReport.window });
+  expect(directReport.unlinked_completions).toBe(5);
+  expect(directReport.sources).toEqual([
+    {
+      source: "github.com",
+      campaign: "",
+      starts: 0,
+      completions: 0,
+      unlinked_completions: 5
+    }
+  ]);
   const empty = setup();
   const emptyReport = await empty.store.report({ ...scope, ...flowReport.window });
   expect(emptyReport.starts).toBe(0);

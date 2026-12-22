@@ -1,15 +1,24 @@
 import { REFERRAL_PAYOUT_REDACT_FIELDS } from "../../../packages/referrals/src/payout-privacy.js";
 // @vitest-environment jsdom
 
+import { createElement } from "react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { App } from "../../../apps/web/src/app.tsx";
+import { resetBrowserSessionClientState } from "../../../apps/web/src/lib/api.ts";
+import * as dogfooding from "../../../apps/web/src/lib/dogfooding.ts";
 import {
   initializeWebDogfooding,
   normalizeWebDogfoodingAnalyticsPath,
   resolveWebDogfoodingConfig,
+  trackWebDogfoodingConversion,
   trackWebDogfoodingPageView,
+  trackWebDogfoodingRouteChange,
   type DogfoodingWindowTarget
 } from "../../../apps/web/src/lib/dogfooding.ts";
+import { createSession, jsonResponse, requestUrl } from "./web-test-helpers.js";
 
 describe("web dogfooding", () => {
   const relayEndpoint = "/debugbundle/browser";
@@ -350,6 +359,35 @@ describe("web dogfooding", () => {
     expect(pageView).toHaveBeenCalledOnce();
   });
 
+  it("tracks SPA route changes via routeChange when available, deduplicates fallback views, and records explicit conversions", () => {
+    const routeChange = vi.fn();
+    const pageView = vi.fn();
+    const convert = vi.fn();
+    const flush = vi.fn().mockResolvedValue(undefined);
+
+    expect(
+      trackWebDogfoodingRouteChange("/projects/34a4642f-3b2c-4b09-a5f9-845f39bc4eaf/settings", {
+        analytics: { pageView, routeChange }
+      })
+    ).toBe(true);
+    expect(routeChange).toHaveBeenCalledWith({ path: "/projects/:projectId/settings" });
+    expect(pageView).not.toHaveBeenCalled();
+
+    // Older SDK without routeChange falls back to pageView and suppresses consecutive duplicates.
+    initializeWebDogfooding({});
+    expect(trackWebDogfoodingRouteChange("/dashboard", { analytics: { pageView } })).toBe(true);
+    expect(trackWebDogfoodingRouteChange("/dashboard", { analytics: { pageView } })).toBe(false);
+    expect(trackWebDogfoodingRouteChange("/incidents", { analytics: { pageView } })).toBe(true);
+    expect(pageView.mock.calls).toEqual([[{ path: "/dashboard" }], [{ path: "/incidents" }]]);
+
+    expect(trackWebDogfoodingConversion("   ", { analytics: { convert }, flush })).toBe(false);
+    expect(trackWebDogfoodingConversion("account_created", { analytics: { convert }, flush })).toBe(
+      true
+    );
+    expect(convert).toHaveBeenCalledWith("account_created");
+    expect(flush).toHaveBeenCalledOnce();
+  });
+
   it("allowlists the configured api base url for split-origin request promotion", () => {
     const sdk = {
       init: vi.fn()
@@ -405,5 +443,91 @@ describe("web dogfooding", () => {
     expect(config).toBeNull();
     expect(sdk.init).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith("web_dogfooding_disabled: web_dogfooding_missing_api_url");
+  });
+
+  it("emits account_created conversion only for newly created email or GitHub accounts and defers initial route view until session resolves", async () => {
+    const user = userEvent.setup();
+    const conversionSpy = vi
+      .spyOn(dogfooding, "trackWebDogfoodingConversion")
+      .mockReturnValue(true);
+    const routeSpy = vi.spyOn(dogfooding, "trackWebDogfoodingRouteChange").mockReturnValue(true);
+
+    try {
+      let signedIn = false;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+          const url = requestUrl(input);
+          if (url.endsWith("/v1/auth/session")) {
+            return signedIn
+              ? jsonResponse(200, { session: createSession() })
+              : jsonResponse(401, { error: "unauthorized" });
+          }
+          if (url.endsWith("/v1/auth/request-code") && init?.method === "POST") {
+            return jsonResponse(200, { sent: true });
+          }
+          if (url.endsWith("/v1/auth/verify-code") && init?.method === "POST") {
+            signedIn = true;
+            return jsonResponse(200, { session: createSession(), created_user: true });
+          }
+          if (url.endsWith("/v1/projects")) {
+            return jsonResponse(200, { projects: [] });
+          }
+          return jsonResponse(200, {});
+        })
+      );
+
+      const firstRender = render(createElement(App, { initialEntries: ["/signup"] }));
+      await user.type(await screen.findByLabelText(/email address/i), "new@example.com");
+      await user.click(screen.getByRole("button", { name: /^send code$/i }));
+      await user.type(await screen.findByLabelText(/six-digit code/i), "123456");
+      await user.click(screen.getByRole("button", { name: /^verify code$/i }));
+
+      await waitFor(() => {
+        expect(conversionSpy).toHaveBeenCalledWith("account_created");
+      });
+      expect(conversionSpy).toHaveBeenCalledTimes(1);
+      expect(routeSpy).toHaveBeenCalledWith("/signup");
+      firstRender.unmount();
+
+      conversionSpy.mockClear();
+      resetBrowserSessionClientState();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((input: RequestInfo | URL) => {
+          const url = requestUrl(input);
+          if (url.endsWith("/v1/auth/session")) {
+            return jsonResponse(200, { session: createSession() });
+          }
+          if (url.endsWith("/v1/projects")) {
+            return jsonResponse(200, { projects: [] });
+          }
+          return jsonResponse(200, {});
+        })
+      );
+
+      const secondRender = render(
+        createElement(App, { initialEntries: ["/auth/github/callback?signup=1"] })
+      );
+      await waitFor(() => {
+        expect(conversionSpy).toHaveBeenCalledWith("account_created");
+      });
+      expect(conversionSpy).toHaveBeenCalledTimes(1);
+      secondRender.unmount();
+
+      conversionSpy.mockClear();
+      resetBrowserSessionClientState();
+      const thirdRender = render(createElement(App, { initialEntries: ["/auth/github/callback"] }));
+      await waitFor(() => {
+        expect(screen.queryByText(/completing sign-in/i)).not.toBeInTheDocument();
+      });
+      expect(conversionSpy).not.toHaveBeenCalled();
+      thirdRender.unmount();
+    } finally {
+      resetBrowserSessionClientState();
+      vi.unstubAllGlobals();
+      conversionSpy.mockRestore();
+      routeSpy.mockRestore();
+    }
   });
 });

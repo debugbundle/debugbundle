@@ -723,7 +723,7 @@ function publicFlowOperations(options: {
         responses: {
           "200": {
             description:
-              "Accepted; start/arrive return expires_at, handoff returns origin and expires_at, step returns recorded, withdraw returns withdrawn."
+              "Accepted; start/arrive return expires_at, handoff returns origin and expires_at, step returns recorded, withdraw returns withdrawn, and filtered crawler traffic returns ignored."
           },
           ...errors
         }
