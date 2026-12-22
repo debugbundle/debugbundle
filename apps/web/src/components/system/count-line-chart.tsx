@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTheme } from "../../lib/theme.js";
 import { cn } from "../../lib/utils.js";
 
-interface CountSeries {
+export interface CountSeries {
   label: string;
   values: readonly (number | null)[];
+  color?: string;
+  dashed?: boolean;
 }
 
 interface ChartPlot {
@@ -37,7 +39,12 @@ function positionTooltip(
 
 const number = new Intl.NumberFormat();
 
-/** Bounded daily series. Null values leave a gap in the plotted line. */
+function isSeriesDashed(entry: CountSeries, index: number): boolean {
+  if (entry.dashed !== undefined) return entry.dashed;
+  return entry.color === undefined && index > 0;
+}
+
+/** Bounded daily/hourly series. Null values leave a gap in the plotted line. */
 export function CountLineChart({
   className,
   label,
@@ -46,16 +53,18 @@ export function CountLineChart({
   unit = "",
   interactive = false,
   presentation = "compact",
-  tooltipDates
+  tooltipDates,
+  hideLegend = false
 }: {
   className?: string;
   label: string;
   dates: readonly string[];
-  series: readonly [CountSeries] | readonly [CountSeries, CountSeries];
+  series: readonly CountSeries[];
   unit?: string;
   interactive?: boolean;
   presentation?: "compact" | "detail";
   tooltipDates?: readonly string[] | undefined;
+  hideLegend?: boolean;
 }): JSX.Element {
   const detailed = presentation === "detail";
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -78,16 +87,25 @@ export function CountLineChart({
   const activeIndex =
     interactive && active !== null && dates.length > 0 ? Math.min(active, dates.length - 1) : null;
   const guideX = activeIndex !== null ? plot?.x(activeIndex) : undefined;
-  const selectedSeries =
-    activeIndex === null ? -1 : series.findIndex((entry) => entry.values[activeIndex] != null);
-  const selectedValue =
-    activeIndex === null ? undefined : series[selectedSeries]?.values[activeIndex];
+  const activeValues =
+    activeIndex === null
+      ? []
+      : series
+          .map((entry, index) => ({ entry, index, value: entry.values[activeIndex] }))
+          .filter(
+            (item): item is { entry: CountSeries; index: number; value: number } =>
+              item.value != null
+          );
+  const anchorValue = activeValues.reduce<number | undefined>(
+    (highest, item) => (highest === undefined || item.value > highest ? item.value : highest),
+    undefined
+  );
   const tooltipStyle =
-    plot && guideX !== undefined ? positionTooltip(plot, guideX, selectedValue) : undefined;
+    plot && guideX !== undefined ? positionTooltip(plot, guideX, anchorValue) : undefined;
 
   return (
     <figure className={cn("flex min-w-0 flex-col gap-3", className)}>
-      {(!detailed || series.length > 1) && (
+      {!hideLegend && (!detailed || series.length > 1) && (
         <figcaption className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground">
           {series.map((entry, index) => (
             <span key={entry.label} className="flex items-center gap-2">
@@ -95,8 +113,11 @@ export function CountLineChart({
                 aria-hidden="true"
                 className={cn(
                   "w-4 border-t-2",
-                  index === 0 ? "border-chart-2" : "border-dashed border-foreground"
+                  isSeriesDashed(entry, index) && "border-dashed",
+                  entry.color === undefined &&
+                    (index === 0 ? "border-chart-2" : "border-foreground")
                 )}
+                style={entry.color ? { borderColor: entry.color } : undefined}
               />
               {entry.label}
             </span>
@@ -156,21 +177,32 @@ export function CountLineChart({
             style={{ left: guideX, top: plot.top, height: plot.bottom - plot.top }}
           />
         )}
-        {detailed && plot && guideX !== undefined && selectedValue != null && (
-          <div
-            aria-hidden="true"
-            className={cn(
-              "pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-popover ring-1 ring-foreground",
-              selectedSeries === 0 ? "bg-chart-2" : "bg-foreground"
-            )}
-            style={{ left: guideX, top: plot.y(selectedValue) }}
-          />
-        )}
+        {detailed &&
+          plot &&
+          guideX !== undefined &&
+          activeValues.map(({ entry, index, value }) => (
+            <div
+              key={entry.label}
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-popover ring-1 ring-foreground",
+                entry.color === undefined && (index === 0 ? "bg-chart-2" : "bg-foreground")
+              )}
+              style={{
+                left: guideX,
+                top: plot.y(value),
+                ...(entry.color ? { backgroundColor: entry.color } : {})
+              }}
+            />
+          ))}
         {activeIndex !== null && (
           <output
             className={
               tooltipStyle
-                ? "pointer-events-none absolute z-10 grid w-40 gap-2 rounded-lg border border-border bg-popover px-3 py-2.5 text-xs text-popover-foreground shadow-md"
+                ? cn(
+                    "pointer-events-none absolute z-10 grid gap-2 rounded-lg border border-border bg-popover px-3 py-2.5 text-xs text-popover-foreground shadow-md",
+                    series.length > 2 ? "w-48" : "w-40"
+                  )
                 : "sr-only"
             }
             style={tooltipStyle}
@@ -186,10 +218,13 @@ export function CountLineChart({
                     aria-hidden="true"
                     className={cn(
                       "size-2 shrink-0 rounded-full",
-                      index === 0 ? "bg-chart-2" : "bg-foreground"
+                      entry.color === undefined && (index === 0 ? "bg-chart-2" : "bg-foreground")
                     )}
+                    style={entry.color ? { backgroundColor: entry.color } : undefined}
                   />
-                  <span className="min-w-0 flex-1 text-muted-foreground">{entry.label} </span>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                    {entry.label}{" "}
+                  </span>
                   <span className="shrink-0 font-medium tabular-nums">
                     {value == null ? "No data" : number.format(value) + (unit ? ` ${unit}` : "")}
                   </span>
@@ -266,11 +301,12 @@ function drawChart(
 
   const markerRadius = detailed && dates.length <= 14 ? 3 : 2;
   for (const [index, dataset] of series.entries()) {
-    const colour = style.getPropertyValue(index === 0 ? "--chart-2" : "--foreground").trim();
+    const colour =
+      dataset.color ?? style.getPropertyValue(index === 0 ? "--chart-2" : "--foreground").trim();
     context.strokeStyle = colour;
     context.fillStyle = colour;
     context.lineWidth = 2;
-    context.setLineDash(index === 0 ? [] : [5, 4]);
+    context.setLineDash(isSeriesDashed(dataset, index) ? [5, 4] : []);
     context.beginPath();
     let connected = false;
     dataset.values.forEach((value, day) => {

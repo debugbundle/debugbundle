@@ -17,6 +17,7 @@ import { reportManageableProjects } from "../lib/report-access.js";
 import { getDefaultTimezone } from "../lib/weekly-report-form.js";
 import { ReportDefinitionFields } from "../components/system/report-definition-fields.js";
 import { PageHeader } from "../components/system/page-header.js";
+import { useRegisterBreadcrumbTitle } from "../components/system/site-header-context.js";
 import { LoadErrorCallout } from "../components/system/load-error-callout.js";
 import { PendingButton } from "../components/system/pending-button.js";
 import { ResourceDeleteDialog } from "../components/system/resource-delete-dialog.js";
@@ -108,6 +109,7 @@ export function ReportEditorPage(): JSX.Element {
     };
   }, [key, revision, definitionId, session?.organization_id]);
   const selected = value.project_ids.join(",");
+  useRegisterBreadcrumbTitle(data?.key === key ? data.definition?.name : null);
   useEffect(() => {
     let active = true;
     setRecipients([]);

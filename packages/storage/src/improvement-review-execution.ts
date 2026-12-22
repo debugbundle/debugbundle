@@ -18,7 +18,10 @@ import {
 } from "../../smart-improvements/src/review.js";
 import { AcceptedReportScopeSchema } from "../../smart-reports/src/report-definition.js";
 import { lastCompletedReportPeriod } from "../../smart-reports/src/report-period.js";
-import { maximumReportRunCost } from "../../smart-reports/src/model-cost.js";
+import {
+  ACTIVE_REPORT_MODEL_ID,
+  maximumReportRunCost
+} from "../../smart-reports/src/model-cost.js";
 import { reportModelProfile } from "../../smart-reports/src/model-request.js";
 import {
   collectImprovementReviewFacts,
@@ -213,7 +216,9 @@ export function createImprovementReviewExecutionStore(
           current = await requireReviewWork(tx, row);
         if (row["generation_counted"] === true) return true;
         const policy = reviewPolicy(String(current["plan"])),
-          principal = maximumReportRunCost(reportModelProfile("gpt-6.1-terra")).attempt_nano_usd;
+          principal = maximumReportRunCost(
+            reportModelProfile(ACTIVE_REPORT_MODEL_ID)
+          ).attempt_nano_usd;
         const window = resolveBillingUsageWindow({
           now: reviewDate(current["checked_at"]),
           plan: z.enum(["free", "solo", "team", "business"]).parse(current["plan"]),

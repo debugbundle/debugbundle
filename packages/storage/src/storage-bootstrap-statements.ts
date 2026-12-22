@@ -78,6 +78,13 @@ export const STORAGE_BOOTSTRAP_STATEMENTS = [
       environment_default text NOT NULL DEFAULT 'production',
       color_tag text
         CHECK (color_tag IN ('red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink', 'rose', 'slate') OR color_tag IS NULL),
+      website_url text,
+      icon_object_key text,
+      icon_content_type text
+        CHECK (icon_content_type IN ('image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/x-icon') OR icon_content_type IS NULL),
+      icon_source text
+        CHECK (icon_source IN ('favicon', 'custom') OR icon_source IS NULL),
+      icon_updated_at timestamptz,
       automated_improvement_bundles_enabled boolean NOT NULL DEFAULT true,
       improvement_bundle_sensitivity text NOT NULL DEFAULT 'high_confidence'
         CHECK (improvement_bundle_sensitivity IN ('high_confidence', 'balanced', 'verbose')),

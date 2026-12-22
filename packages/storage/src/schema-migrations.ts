@@ -1,5 +1,6 @@
 import { SECURITY_MIGRATION, securitySchemaAvailable } from "./security-schema.js";
 import { NOISE_SHIELD_MIGRATION, noiseShieldSchemaAvailable } from "./noise-shield-schema.js";
+import { PROJECT_ICON_MIGRATION, projectIconSchemaAvailable } from "./project-icon-schema.js";
 import {
   INCIDENT_TRENDS_MIGRATION,
   incidentTrendsSchemaAvailable
@@ -250,7 +251,8 @@ export const STORAGE_SCHEMA_MIGRATIONS: readonly StorageSchemaMigration[] = [
   REQUEST_ROUTE_EVIDENCE_MIGRATION,
   INCIDENT_TRENDS_MIGRATION,
   SECURITY_MIGRATION,
-  NOISE_SHIELD_MIGRATION
+  NOISE_SHIELD_MIGRATION,
+  PROJECT_ICON_MIGRATION
 ].sort((left, right) => left.id.localeCompare(right.id));
 
 function validateStorageSchemaMigrations(migrations: readonly StorageSchemaMigration[]): void {
@@ -355,6 +357,7 @@ async function reconcileMigrationLedgerInTransaction(
   const projectInviteResendReady = await projectInviteResendSchemaAvailable(db);
   const securityReady = await securitySchemaAvailable(db);
   const noiseShieldReady = await noiseShieldSchemaAvailable(db);
+  const projectIconReady = await projectIconSchemaAvailable(db);
   const trendsReady = await incidentTrendsSchemaAvailable(db);
   const requestRouteEvidenceReady = await requestRouteEvidenceSchemaAvailable(db);
   const verifiedBaseline = STORAGE_SCHEMA_MIGRATIONS.filter(
@@ -372,6 +375,7 @@ async function reconcileMigrationLedgerInTransaction(
       (migration.id !== PROJECT_INVITE_RESEND_MIGRATION.id || projectInviteResendReady) &&
       (migration.id !== SECURITY_MIGRATION.id || securityReady) &&
       (migration.id !== NOISE_SHIELD_MIGRATION.id || noiseShieldReady) &&
+      (migration.id !== PROJECT_ICON_MIGRATION.id || projectIconReady) &&
       (migration.id !== INCIDENT_TRENDS_MIGRATION.id || trendsReady) &&
       (migration.id !== REQUEST_ROUTE_EVIDENCE_MIGRATION.id || requestRouteEvidenceReady) &&
       (migration.id !== OBJECT_DELETION_MIGRATION.id || objectDeletionReady) &&
@@ -608,6 +612,7 @@ export async function assertStorageSchemaMigrationsApplied(db: Queryable): Promi
     throw new Error("project_invite_resend_schema_incomplete");
   if (!(await securitySchemaAvailable(db))) throw new Error("security_schema_incomplete");
   if (!(await noiseShieldSchemaAvailable(db))) throw new Error("noise_shield_schema_incomplete");
+  if (!(await projectIconSchemaAvailable(db))) throw new Error("project_icon_schema_incomplete");
   if (!(await incidentTrendsSchemaAvailable(db)))
     throw new Error("incident_trends_schema_incomplete");
   if (!(await requestRouteEvidenceSchemaAvailable(db)))

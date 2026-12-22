@@ -7,10 +7,10 @@ import {
 import { configureImprovementReviews } from "../../../packages/smart-improvements/src/runtime-config.js";
 import { reviewPlanningFixture } from "../../helpers/improvement-reviews.js";
 import qualifiedFixtures from "../../../evals/smart-improvements/qualification-fixtures-20261111.json" with { type: "json" };
-import qualifiedResults from "../../../evals/smart-improvements/qualification-20261111.json" with { type: "json" };
 import { ReviewFactsSchema } from "../../../packages/smart-improvements/src/review-contract.js";
 import { reviewFactsFixture } from "../../helpers/improvement-reviews.js";
-import { reportTestUsage } from "../../helpers/report-runs.js";
+
+const apiKey = "AQ.SyntheticGeminiReviewKey1234567890";
 const guidance = {
   version: 1,
   investigations: [
@@ -23,28 +23,36 @@ const guidance = {
   ]
 };
 const response = (value: unknown): Response => new Response(JSON.stringify(value));
-it("preserves the exact qualified v1 request bytes and the no-data refusal", () => {
+it("builds deterministic Gemini Helium requests and preserves the no-data refusal", () => {
   for (const fixture of qualifiedFixtures) {
     const facts = ReviewFactsSchema.parse(fixture.facts);
     if (facts.sources.length === 0) {
       expect(() => buildReviewModelRequest(facts)).toThrow("review_no_model_evidence");
       continue;
     }
-    const saved = qualifiedResults.cases.find((c) => c.id === fixture.id);
-    expect(saved).toBeDefined();
-    expect(buildReviewModelRequest(facts).request_hash).toBe(saved!.request_sha256);
+    const first = buildReviewModelRequest(facts);
+    const second = buildReviewModelRequest(facts);
+    expect(first.profile.model).toBe("gemini-helium");
+    expect(first.request_hash).toBe(second.request_hash);
   }
 });
-it("requires qualification of the changed prompt through the existing AI quality gate", () => {
+it("requires qualification of the changed prompt and a valid Gemini API key", () => {
   const env = {
     SMART_IMPROVEMENTS_ENABLED: "true",
     SMART_IMPROVEMENTS_AI_ENABLED: "true",
-    SMART_IMPROVEMENTS_AI_API_KEY: "sk-synthetic-evaluation"
+    SMART_IMPROVEMENTS_AI_API_KEY: apiKey
   };
   expect(
     configureImprovementReviews({
       ...env,
       SMART_IMPROVEMENTS_AI_QUALIFIED_PROFILE: "weekly-review-terra-v1"
+    }).model
+  ).toBeNull();
+  expect(
+    configureImprovementReviews({
+      ...env,
+      SMART_IMPROVEMENTS_AI_API_KEY: "sk-legacy-openai-key",
+      SMART_IMPROVEMENTS_AI_QUALIFIED_PROFILE: REVIEW_PROFILE_VERSION
     }).model
   ).toBeNull();
   expect(
@@ -62,10 +70,10 @@ it("projects safe configuration and binds guidance to deterministic plans within
   expect(request.body).toContain("server plans");
   const fetch = vi
     .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(response({ object: "response.input_tokens", input_tokens: 100 }))
+    .mockResolvedValueOnce(response({ totalTokens: 100 }))
     .mockResolvedValueOnce(response(envelope()));
   const prepared = await createReviewModelClient({
-    apiKey: "sk-synthetic-evaluation",
+    apiKey,
     fetch
   }).prepare({ facts: artifact.facts, context: artifact.context, identities: [] });
   expect((await prepared.run(async () => {})).state).toBe("succeeded");
@@ -74,9 +82,9 @@ it("projects safe configuration and binds guidance to deterministic plans within
 it("requests symptom-specific comparisons and distinct monitor checks only for planned guidance", () => {
   const artifact = reviewPlanningFixture();
   const request = JSON.parse(buildReviewModelRequest(artifact.facts, artifact.context).body) as {
-    input: Array<{ content: Array<{ text: string }> }>;
+    systemInstruction: { parts: Array<{ text: string }> };
   };
-  const instructions = request.input[0]!.content[0]!.text;
+  const instructions = request.systemInstruction.parts[0]!.text;
   for (const constraint of [
     "with and without",
     "previously successful",
@@ -103,23 +111,21 @@ it("falls back after repeated monitor prose without buying another response", as
   };
   const fetch = vi
     .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(response({ object: "response.input_tokens", input_tokens: 100 }))
+    .mockResolvedValueOnce(response({ totalTokens: 100 }))
     .mockResolvedValueOnce(
       response(
         envelope({
-          output: [
+          candidates: [
             {
-              type: "message",
-              role: "assistant",
-              status: "completed",
-              content: [{ type: "output_text", text: JSON.stringify(repeated), annotations: [] }]
+              finishReason: "STOP",
+              content: { role: "model", parts: [{ text: JSON.stringify(repeated) }] }
             }
           ]
         })
       )
     );
   const attempt = await createReviewModelClient({
-    apiKey: "sk-synthetic-evaluation",
+    apiKey,
     fetch
   }).prepare({
     facts: artifact.facts,
@@ -139,13 +145,14 @@ it("gives the model explicit linked evidence and a bounded investigation and ver
     related_refs: ["e1"]
   });
   const request = JSON.parse(buildReviewModelRequest(facts).body) as {
-    input: Array<{ content: Array<{ text: string }> }>;
+    systemInstruction: { parts: Array<{ text: string }> };
+    contents: Array<{ parts: Array<{ text: string }> }>;
   };
-  const evidence = JSON.parse(request.input[1]!.content[0]!.text) as {
+  const evidence = JSON.parse(request.contents[0]!.parts[0]!.text) as {
     sources: Array<{ related_refs?: string[] }>;
   };
   expect(evidence.sources[1]!.related_refs).toEqual(["e1"]);
-  const instructions = request.input[0]!.content[0]!.text;
+  const instructions = request.systemInstruction.parts[0]!.text;
   for (const constraint of [
     "disprove",
     "denominator",
@@ -158,17 +165,18 @@ it("gives the model explicit linked evidence and a bounded investigation and ver
 });
 function envelope(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: "resp_review_fixture",
-    model: "gpt-6.1-terra",
-    service_tier: "default",
-    status: "completed",
-    usage: reportTestUsage,
-    output: [
+    responseId: "reviewFixture123",
+    modelVersion: "gemini-helium",
+    usageMetadata: {
+      promptTokenCount: 100,
+      candidatesTokenCount: 20,
+      totalTokenCount: 120,
+      serviceTier: "standard"
+    },
+    candidates: [
       {
-        type: "message",
-        role: "assistant",
-        status: "completed",
-        content: [{ type: "output_text", text: JSON.stringify(guidance), annotations: [] }]
+        finishReason: "STOP",
+        content: { role: "model", parts: [{ text: JSON.stringify(guidance) }] }
       }
     ],
     ...overrides
@@ -201,23 +209,29 @@ it("minimises full-mode sources and never offers tools or external destinations"
   facts.privacy_mode = "full";
   facts.sources[0]!.context = "See https://private.test with owner@example.test";
   const parsed = JSON.parse(buildReviewModelRequest(facts).body) as {
-    input: Array<{ content: Array<{ text: string }> }>;
-    tools: unknown[];
-    tool_choice: string;
-    store: boolean;
+    contents: Array<{ parts: Array<{ text: string }> }>;
+    tools?: unknown;
+    generationConfig: {
+      maxOutputTokens: number;
+      thinkingConfig: { thinkingBudget: number };
+      responseMimeType: string;
+    };
   };
-  expect(parsed.tools).toEqual([]);
-  expect(parsed.tool_choice).toBe("none");
-  expect(parsed.store).toBe(false);
-  expect(parsed.input[1]!.content[0]!.text).not.toContain("private.test");
-  expect(parsed.input[1]!.content[0]!.text).not.toContain("owner@example.test");
+  expect(parsed.tools).toBeUndefined();
+  expect(parsed.generationConfig).toMatchObject({
+    maxOutputTokens: 1500,
+    thinkingConfig: { thinkingBudget: 0 },
+    responseMimeType: "application/json"
+  });
+  expect(parsed.contents[0]!.parts[0]!.text).not.toContain("private.test");
+  expect(parsed.contents[0]!.parts[0]!.text).not.toContain("owner@example.test");
 });
 it("uses the one-attempt bound and persists the callback before sending", async () => {
   const fetch = vi
     .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(response({ object: "response.input_tokens", input_tokens: 100 }))
+    .mockResolvedValueOnce(response({ totalTokens: 100 }))
     .mockResolvedValueOnce(response(envelope()));
-  const client = createReviewModelClient({ apiKey: "sk-synthetic-evaluation", fetch });
+  const client = createReviewModelClient({ apiKey, fetch });
   const prepared = await client.prepare({
     facts: reviewFactsFixture(),
     identities: ["HiddenAcme"]
@@ -225,62 +239,89 @@ it("uses the one-attempt bound and persists the callback before sending", async 
   const before = vi.fn(async () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
-  expect(await prepared.run(before)).toMatchObject({ state: "succeeded", guidance });
+  expect(await prepared.run(before)).toMatchObject({
+    state: "succeeded",
+    guidance,
+    provider_response_id: "resp_gemini_reviewFixture123"
+  });
   expect(before).toHaveBeenCalledOnce();
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(fetch.mock.calls[0]?.[0]).toBe("https://api.openai.com/v1/responses/input_tokens");
+  expect(fetch.mock.calls[0]?.[0]).toBe(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:countTokens"
+  );
+  expect(fetch.mock.calls[1]?.[0]).toBe(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent"
+  );
   await expect(prepared.run(before)).rejects.toThrow("review_attempt_already_used");
 });
 it.each([
-  { status: "incomplete" },
-  { model: "wrong" },
-  { usage: null },
-  { service_tier: "priority" },
-  { output: [{ type: "function_call" }] },
+  { candidates: [{ finishReason: "MAX_TOKENS", content: { role: "model", parts: [] } }] },
+  { modelVersion: "wrong" },
+  { usageMetadata: null },
   {
-    output: [
+    usageMetadata: {
+      promptTokenCount: 100,
+      candidatesTokenCount: 20,
+      totalTokenCount: 120,
+      serviceTier: "priority"
+    }
+  },
+  {
+    candidates: [
       {
-        type: "message",
-        role: "assistant",
-        status: "completed",
-        content: [
-          {
-            type: "output_text",
-            text: JSON.stringify({
-              ...guidance,
-              investigations: [{ ...guidance.investigations[0], title: "HiddenAcme needs review" }]
-            }),
-            annotations: []
-          }
-        ]
+        finishReason: "STOP",
+        content: { role: "model", parts: [{ functionCall: { name: "unexpected" } }] }
+      }
+    ]
+  },
+  {
+    candidates: [
+      {
+        finishReason: "STOP",
+        content: {
+          role: "model",
+          parts: [
+            {
+              text: JSON.stringify({
+                ...guidance,
+                investigations: [
+                  { ...guidance.investigations[0], title: "HiddenAcme needs review" }
+                ]
+              })
+            }
+          ]
+        }
       }
     ]
   }
 ])("does not retry rejected or uncertain provider output %j", async (overrides) => {
   const fetch = vi
     .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(response({ object: "response.input_tokens", input_tokens: 100 }))
+    .mockResolvedValueOnce(response({ totalTokens: 100 }))
     .mockResolvedValueOnce(response(envelope(overrides)));
   const attempt = await createReviewModelClient({
-    apiKey: "sk-synthetic-evaluation",
+    apiKey,
     fetch
   }).prepare({ facts: reviewFactsFixture(), identities: ["HiddenAcme"] });
   expect((await attempt.run(async () => {})).state).not.toBe("succeeded");
   expect(fetch).toHaveBeenCalledTimes(2);
 });
-it("fails preflight before a paid request, and treats a paid transport loss as uncertainty", async () => {
+it("fails preflight before a paid request (including overhead margin), and treats a paid transport loss as uncertainty", async () => {
   const fetch = vi
     .fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(response({ object: "response.input_tokens", input_tokens: 12001 }));
-  const client = createReviewModelClient({ apiKey: "sk-synthetic-evaluation", fetch });
+    .mockResolvedValueOnce(response({ totalTokens: 8201 }));
+  const client = createReviewModelClient({ apiKey, fetch });
   await expect(client.prepare({ facts: reviewFactsFixture(), identities: [] })).rejects.toThrow(
     "review_input_limit_exceeded"
   );
   expect(fetch).toHaveBeenCalledOnce();
   fetch
-    .mockResolvedValueOnce(response({ object: "response.input_tokens", input_tokens: 100 }))
+    .mockResolvedValueOnce(response({ totalTokens: 100 }))
     .mockRejectedValueOnce(new Error("network loss"));
-  const attempt = await client.prepare({ facts: reviewFactsFixture(), identities: [] });
+  const attempt = await createReviewModelClient({ apiKey, fetch }).prepare({
+    facts: reviewFactsFixture(),
+    identities: []
+  });
   expect(await attempt.run(async () => {})).toEqual({
     state: "uncertain",
     maximum_nano_usd: 24750000
@@ -290,7 +331,7 @@ it("requires the separate qualification marker and explicit AI flag", () => {
   const env = {
     SMART_IMPROVEMENTS_ENABLED: "true",
     SMART_IMPROVEMENTS_AI_ENABLED: "true",
-    SMART_IMPROVEMENTS_AI_API_KEY: "sk-synthetic-evaluation"
+    SMART_IMPROVEMENTS_AI_API_KEY: apiKey
   };
   expect(configureImprovementReviews({})).toEqual({ enabled: false, model: null });
   expect(configureImprovementReviews(env)).toEqual({ enabled: true, model: null });

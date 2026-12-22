@@ -28,6 +28,7 @@ import {
 } from "../components/ui/card.js";
 import { Field, FieldDescription, FieldLabel } from "../components/ui/field.js";
 import { Input } from "../components/ui/input.js";
+import { OtpInput } from "../components/ui/input-otp.js";
 import { Notice } from "../components/ui/notice.js";
 import { Separator } from "../components/ui/separator.js";
 import {
@@ -318,7 +319,7 @@ export function SettingsPage(): JSX.Element {
             </CardContent>
           </Card>
 
-          <Card className="border-destructive/25 bg-destructive/5">
+          <Card className="bg-destructive/5 ring-destructive/20">
             <CardHeader>
               <CardTitle>Delete account</CardTitle>
               <CardDescription>
@@ -382,15 +383,10 @@ export function SettingsPage(): JSX.Element {
                         <FieldLabel htmlFor="delete-account-otp">
                           Email verification code
                         </FieldLabel>
-                        <Input
+                        <OtpInput
                           id="delete-account-otp"
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
                           value={deleteOtp}
-                          onChange={(event) =>
-                            setDeleteOtp(event.currentTarget.value.replace(/\D+/g, "").slice(0, 6))
-                          }
-                          placeholder="123456"
+                          onChange={setDeleteOtp}
                           disabled={isRequestingDeleteOtp || isDeleting}
                         />
                         <FieldDescription>

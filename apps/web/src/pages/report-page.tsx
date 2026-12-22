@@ -12,6 +12,7 @@ import { reportManageableProjects } from "../lib/report-access.js";
 import { ReportRunActions } from "../components/system/report-run-actions.js";
 import { ReportContentView as ContentView } from "../components/system/report-content-view.js";
 import { PageHeader } from "../components/system/page-header.js";
+import { useRegisterBreadcrumbTitle } from "../components/system/site-header-context.js";
 import {
   reportRunPresentation,
   reportPeriodLabel
@@ -95,6 +96,7 @@ export function ReportPage(): JSX.Element {
   }, [key, revision, valid, organizationId, runId]);
   const visible = data?.key === key ? data : null,
     pdfStatus = visible?.pdf?.status;
+  useRegisterBreadcrumbTitle(visible?.run.name);
   const manageable = session && visible ? reportManageableProjects(visible.projects, session) : [],
     canManage =
       visible !== null &&

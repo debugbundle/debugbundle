@@ -6,6 +6,33 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.39.0] - 2026-12-22
+
+### Added
+
+- Add optional `website_url` and S3-backed project logos/favicons (`POST /v1/projects/:id/icon`, refresh, delete, and authenticated serving with `nosniff` + sandbox CSP) across storage, API, OpenAPI, `project-management-client`, and the dashboard (`@debugbundle/shared-types` `3.15.0`, `@debugbundle/cli` `1.36.0`, `@debugbundle/mcp` `1.36.0`, `@debugbundle/openclaw-plugin` `1.36.0`).
+- Add an adaptive project switcher and 3-group project sidebar (`Monitor`, `Automation`, `Project`) replacing the multi-tab project bar, with framed organization icons and 1-click return to workspace views.
+- Add contextual top-right help drawers (`PageHelpDrawer`) with verified documentation links and portal workspace/project page actions into the top-right header across views.
+- Add multi-project colored traffic chart on workspace Analytics (`Traffic across projects`) and a project breakdown filter bar (`Today's incidents by project`) on workspace Incidents.
+- Add a 6-box OTP verification input (`InputOTP`) for email sign-in verification.
+
+### Changed
+
+- Migrate Smart Reports and Weekly Improvement Reviews AI generation to Gemini Helium (`gemini-helium`), updating model schemas, pricing, evaluation tooling, and `mcp-core` report schema enums.
+- Redesign Smart Reports and Weekly Improvement Reviews across web UI, HTML/PDF downloads, and email (including tighter mobile email padding, visual summary cards, and semantic color treatments for positive notices and partial health checks).
+- Polish dashboard UX: full-width vertical stacking for Webhooks and Members table pairs, sticky bottom bulk-selection bars without layout shift, multi-level `Parent > Item` breadcrumbs (including `Improvements > Weekly reviews > <project>`), simplified workspace Analytics (redirecting legacy `/analytics/workspace/bundles` to `/analytics/workspace`), centered color-tag checkmarks, streamlined Project Details, and harmonized destructive card rings.
+
+### Fixed
+
+- Fix the dashboard setup guide falsely reporting notifications as unconfigured when notification channels are already active (`DashboardSetupFacts.notifications`).
+- Suppress routine 4xx OpenAI OAuth operational signals from internal error alerts.
+- Split `packages/storage/src/types.ts` into `runtime-types.ts` with barrel re-exports.
+
+### Upgrade
+
+- Apply the forward migration `202612220001_add_project_website_url_and_icons` before starting the API and worker (runtime readiness fails closed if missing). Retain the additive schema if rolling back.
+- Set `SMART_REPORT_AI_API_KEY` and `SMART_IMPROVEMENTS_AI_API_KEY` to a Gemini API key supporting `gemini-helium` before enabling AI report/review generation.
+
 ## [1.38.0] - 2026-12-17
 
 ### Changed

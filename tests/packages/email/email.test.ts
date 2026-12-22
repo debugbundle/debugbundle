@@ -606,10 +606,14 @@ describe("email package", () => {
     expect(rendered.html).toContain("<style>");
     expect(rendered.html).toContain("@media only screen and (max-width: 480px)");
     expect(rendered.html).toContain(
-      ".db-email-shell { padding-top:20px !important; padding-right:12px !important; padding-bottom:20px !important; padding-left:12px !important; }"
+      ".db-email-shell { padding-top:14px !important; padding-right:8px !important; padding-bottom:16px !important; padding-left:8px !important; }"
     );
     expect(rendered.html).toContain(
-      ".db-email-title { font-size:24px !important; line-height:30px !important; }"
+      ".db-email-card-content { padding-left:16px !important; padding-right:16px !important; }"
+    );
+    expect(rendered.html).toContain(".db-email-panel { padding:12px !important; }");
+    expect(rendered.html).toContain(
+      ".db-email-title { font-size:22px !important; line-height:28px !important; }"
     );
     expect(rendered.html).toContain(
       ".db-email-kv-label, .db-email-kv-value { display:block !important; width:100% !important; text-align:left !important; }"
@@ -617,7 +621,6 @@ describe("email package", () => {
     expect(rendered.html).not.toContain("@media only screen and (min-width:");
     expect(rendered.html).not.toContain(".db-email-card {");
     expect(rendered.html).not.toContain(".db-email-card-shell {");
-    expect(rendered.html).not.toContain(".db-email-card-content {");
     expect(rendered.html).not.toContain("max-width: 640px");
     expect(rendered.html).toContain(
       '<body bgcolor="#f5f5f4" style="margin:0;padding:0;background-color:#f5f5f4;font-family:Arial,Helvetica,sans-serif;">'
@@ -694,6 +697,12 @@ describe("email package", () => {
     expect(entryIds.has("trial-ending-soon-1-day")).toBe(true);
     expect(entryIds.has("trial-expired")).toBe(true);
     expect(entryIds.has("trial-converted")).toBe(true);
+    expect(entryIds.has("smart-report")).toBe(true);
+
+    const smartReportPreview = getSystemEmailReviewEntry("smart-report")?.preview;
+    expect(smartReportPreview?.subject).toContain("Monthly Reliability Review");
+    expect(smartReportPreview?.html).toContain("New incidents");
+    expect(smartReportPreview?.html).toContain("Open full report");
   });
 
   it("renders no-card trial lifecycle billing emails with billing ctas", () => {

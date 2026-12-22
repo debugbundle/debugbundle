@@ -1,10 +1,13 @@
+import { normalizeProjectWebsiteUrl } from "../../../../packages/shared-types/src/index.js";
 import { PendingButton } from "../components/system/pending-button.js";
 import { NotificationSettings } from "../components/system/notification-settings.js";
-import { PencilIcon, Settings2Icon, Trash2Icon } from "lucide-react";
+import { ExternalLinkIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useOutletContext, useLocation } from "react-router-dom";
 import { DialogFormContent } from "../components/system/dialog-form-content.js";
+import { formatProjectWebsiteHost, ProjectAvatar } from "../components/system/project-avatar.js";
 import { ProjectColorTagPicker } from "../components/system/project-color-tag-picker.js";
+import { ProjectLogoEditor } from "../components/system/project-logo-editor.js";
 import { ProjectCapturePolicyCard } from "../components/system/project-capture-policy-card.js";
 import { ProjectNoiseShieldCard } from "../components/system/project-noise-shield-card.js";
 import { ProjectCaptureRulesCard } from "../components/system/project-capture-rules-card.js";
@@ -12,6 +15,7 @@ import { ProjectImprovementSettingsCard } from "../components/system/project-imp
 import { ProjectAnalyticsSettingsCard } from "../components/system/project-analytics-settings-card.js";
 import { ProjectWeeklyReportSettingsCard } from "../components/system/project-weekly-report-settings-card.js";
 import type { ProjectContext } from "../components/system/project-layout.js";
+import { useOptionalWorkspaceProjects } from "../components/system/workspace-projects-context.js";
 import { getProjectEffectiveRole } from "../lib/project-access.js";
 import { Button } from "../components/ui/button.js";
 import {
@@ -53,12 +57,14 @@ import {
 
 export function ProjectSettingsPage(): JSX.Element {
   const { project, onProjectUpdated } = useOutletContext<ProjectContext>();
+  const workspaceProjects = useOptionalWorkspaceProjects();
   const navigate = useNavigate();
   const deleteConfirmationPhrase = `delete ${project.name}`;
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [name, setName] = useState(project.name);
   const [slug, setSlug] = useState(project.slug);
+  const [websiteUrl, setWebsiteUrl] = useState(project.website_url ?? "");
   const [environmentDefault, setEnvironmentDefault] = useState(project.environment_default);
   const [customEnvironmentDefault, setCustomEnvironmentDefault] = useState("");
   const [colorTag, setColorTag] = useState(project.color_tag);
@@ -81,6 +87,7 @@ export function ProjectSettingsPage(): JSX.Element {
   useEffect(() => {
     setName(project.name);
     setSlug(project.slug);
+    setWebsiteUrl(project.website_url ?? "");
     setEnvironmentDefault(project.environment_default);
     setColorTag(project.color_tag);
     setCustomEnvironmentDefault(
@@ -99,16 +106,43 @@ export function ProjectSettingsPage(): JSX.Element {
 
   async function handleSaveChanges(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    const trimmedWebsiteUrl = websiteUrl.trim();
+    let nextWebsiteUrl: string | null = null;
+    if (trimmedWebsiteUrl.length > 0) {
+      const normalized = normalizeProjectWebsiteUrl(trimmedWebsiteUrl);
+      if (normalized === null) {
+        setErrorMessage("Enter a valid public website URL, such as https://example.com.");
+        return;
+      }
+      nextWebsiteUrl = normalized;
+    }
+
+    const currentWebsiteUrl = project.website_url ?? null;
+    const payload: {
+      name?: string;
+      slug?: string;
+      website_url?: string | null;
+      environment_default?: string;
+      color_tag?: typeof colorTag;
+    } = {};
+    if (name !== project.name) payload.name = name;
+    if (slug !== project.slug) payload.slug = slug;
+    if (nextWebsiteUrl !== currentWebsiteUrl) payload.website_url = nextWebsiteUrl;
+    if (environmentDefault !== project.environment_default) {
+      payload.environment_default = environmentDefault;
+    }
+    if (colorTag !== project.color_tag) payload.color_tag = colorTag;
+
+    if (Object.keys(payload).length === 0) {
+      setIsEditOpen(false);
+      return;
+    }
+
     setIsSaving(true);
     setErrorMessage(null);
 
     try {
-      const updatedProject = await updateProject(project.project_id, {
-        name,
-        slug,
-        environment_default: environmentDefault,
-        color_tag: colorTag
-      });
+      const updatedProject = await updateProject(project.project_id, payload);
       onProjectUpdated(updatedProject);
       setIsEditOpen(false);
       showSuccessToast("Project updated successfully.");
@@ -130,6 +164,7 @@ export function ProjectSettingsPage(): JSX.Element {
 
     try {
       await deleteProject(project.project_id);
+      workspaceProjects?.removeProject(project.project_id);
       setIsDeleteDialogOpen(false);
       showSuccessToast("Project deleted successfully.");
       void navigate("/projects", { replace: true });
@@ -189,6 +224,7 @@ export function ProjectSettingsPage(): JSX.Element {
           />
           <ProjectWeeklyReportSettingsCard
             projectId={project.project_id}
+            initialOpen={location.hash === "#weekly-digest"}
             organizationPlan={project.organization_plan}
             canEdit={canManageProject}
           />
@@ -220,38 +256,54 @@ export function ProjectSettingsPage(): JSX.Element {
                 guidance and project metadata.
               </CardDescription> */}
             </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <DetailBlock label="Project name" value={project.name} />
-                <DetailBlock label="Project slug" value={project.slug} />
-                <DetailBlock
-                  label="Project default environment"
-                  value={project.environment_default}
-                />
+            <CardContent className="space-y-4">
+              <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-background/60 p-3.5">
+                <ProjectAvatar project={project} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                    Logo
+                  </p>
+                  <p className="mt-0.5 truncate text-sm font-medium text-foreground">
+                    {project.icon_source === "custom"
+                      ? "Custom logo"
+                      : project.icon_source === "favicon"
+                        ? "Website logo"
+                        : "Initials fallback"}
+                  </p>
+                  {project.website_url ? (
+                    <a
+                      href={project.website_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      <span className="truncate">
+                        {formatProjectWebsiteHost(project.website_url)}
+                      </span>
+                      <ExternalLinkIcon className="size-3 shrink-0" aria-hidden="true" />
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <DetailBlock label="Name" value={project.name} />
+                <DetailBlock label="Slug" value={project.slug} />
+                <DetailBlock label="Default environment" value={project.environment_default} />
                 <DetailBlock label="Created" value={formatDate(project.created_at)} />
                 <DetailBlock label="Updated" value={formatDate(project.updated_at)} />
               </div>
             </CardContent>
           </Card>
           {!canManageProject ? null : (
-            <Card className="border-destructive/25 bg-destructive/5">
+            <Card className="bg-destructive/5 ring-destructive/20">
               <CardHeader>
                 <CardTitle>Destructive actions</CardTitle>
                 <CardDescription>
-                  Keep destructive actions separate from routine project changes.
+                  Deleting this project permanently removes its incidents, tokens, alerts, webhooks,
+                  and related debugging data for this workspace.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="rounded-lg border border-destructive/25 bg-background/70 p-4 text-sm text-muted-foreground">
-                  <div className="flex items-center gap-2 font-medium text-foreground">
-                    <Settings2Icon className="size-4" />
-                    Delete this project
-                  </div>
-                  <p className="mt-2 leading-6">
-                    Deleting a project removes its incidents, tokens, alerts, webhooks, and related
-                    debugging data for this workspace.
-                  </p>
-                </div>
+              <CardContent className="space-y-3">
                 <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
                   <div className="flex justify-end">
                     <AlertDialogTrigger asChild>
@@ -324,7 +376,7 @@ export function ProjectSettingsPage(): JSX.Element {
       <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
         <DialogFormContent
           title="Edit project details"
-          description="Update the name, slug, and editable environment default used in setup snippets and project metadata."
+          description="Update the logo, website URL, name, slug, and editable environment default for this project."
           size="lg"
           footer={
             <PendingButton
@@ -338,6 +390,15 @@ export function ProjectSettingsPage(): JSX.Element {
           onSubmit={(event) => void handleSaveChanges(event)}
         >
           <FieldGroup>
+            <Field>
+              <FieldLabel>Project logo</FieldLabel>
+              <ProjectLogoEditor
+                project={project}
+                canManage={canManageProject}
+                disabled={isSaving}
+                onProjectUpdated={onProjectUpdated}
+              />
+            </Field>
             <Field>
               <FieldLabel htmlFor="edit-project-name">Project name</FieldLabel>
               <Input
@@ -355,6 +416,29 @@ export function ProjectSettingsPage(): JSX.Element {
               />
               <FieldDescription>
                 Lowercase letters, numbers, and single dashes only.
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="edit-project-website-url">
+                Website URL <span className="font-normal text-muted-foreground">(optional)</span>
+              </FieldLabel>
+              <Input
+                id="edit-project-website-url"
+                type="text"
+                inputMode="url"
+                placeholder="https://example.com"
+                value={websiteUrl}
+                onChange={(event) => {
+                  setWebsiteUrl(event.currentTarget.value);
+                  if (errorMessage !== null) setErrorMessage(null);
+                }}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                disabled={!canManageProject || isSaving}
+              />
+              <FieldDescription>
+                Used to automatically fetch the site&apos;s logo unless you uploaded a custom one.
               </FieldDescription>
             </Field>
             <Field>
@@ -425,11 +509,11 @@ export function ProjectSettingsPage(): JSX.Element {
 
 function DetailBlock({ label, value }: { label: string; value: string }): JSX.Element {
   return (
-    <div className="rounded-lg border border-border/80 bg-background/60 p-4">
-      <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+    <div className="min-w-0 rounded-lg border border-border/80 bg-background/60 p-3.5">
+      <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
         {label}
       </p>
-      <p className="mt-2 text-sm font-medium text-foreground">{value}</p>
+      <p className="mt-1.5 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{value}</p>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { BUSINESS_SMART_REPORT_RUNS_PER_MONTH } from "../../shared-types/src/smart-report-limits.js";
-import { maximumReportRunCost } from "./model-cost.js";
+import { ACTIVE_REPORT_MODEL_ID, maximumReportRunCost, type ReportModelId } from "./model-cost.js";
 import { ReportModelFactsSchema, ReportReferenceSchema } from "./model-evidence.js";
 import { buildReportModelRequest } from "./model-request.js";
 import type { ReportNarrative } from "./model-narrative.js";
@@ -73,6 +73,7 @@ export async function runReportModelEvaluation(input: {
   client: ReportModelClient;
   cases: unknown[];
   fixture_hash: string;
+  variants?: readonly { model: ReportModelId; variant: "A" | "B" }[];
   writeOutcome: (artifact: ReportEvaluationArtifact) => Promise<void>;
   log: (event: Record<string, unknown>) => void;
 }): Promise<ReportEvaluationSummary> {
@@ -93,10 +94,7 @@ export async function runReportModelEvaluation(input: {
     gate_failures: 0,
     used_or_held_nano_usd: input.ledger.used_nano_usd()
   };
-  const variants = [
-    { model: "gpt-6-luna", variant: "A" },
-    { model: "gpt-6.1-terra", variant: "B" }
-  ] as const;
+  const variants = input.variants ?? ([{ model: ACTIVE_REPORT_MODEL_ID, variant: "A" }] as const);
   for (const fixture of cases) {
     for (const candidate of variants) {
       const planned = buildReportModelRequest({ model: candidate.model, facts: fixture.facts });

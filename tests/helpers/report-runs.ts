@@ -6,7 +6,10 @@ import { createReportDefinitionStore } from "../../packages/storage/src/report-d
 import { createReportRunAdmissionStore } from "../../packages/storage/src/report-run-admission.js";
 import { reportModelProfile } from "../../packages/smart-reports/src/model-request.js";
 import { lastCompletedReportPeriod } from "../../packages/smart-reports/src/report-period.js";
-import { actualReportAttemptCost } from "../../packages/smart-reports/src/model-cost.js";
+import {
+  ACTIVE_REPORT_MODEL_ID,
+  actualReportAttemptCost
+} from "../../packages/smart-reports/src/model-cost.js";
 import type { Queryable } from "../../packages/storage/src/types.js";
 export const reportTestUsage = {
   input_tokens: 100,
@@ -20,8 +23,8 @@ export const reportTestUsage = {
   output_tokens_details: { reasoning_tokens: 0 }
 };
 export const reportTestCost = actualReportAttemptCost({
-  model: "gpt-6.1-terra",
-  regional_processing: true,
+  model: ACTIVE_REPORT_MODEL_ID,
+  regional_processing: false,
   usage: reportTestUsage
 });
 export const reportTestReceipt = () => ({
@@ -29,7 +32,7 @@ export const reportTestReceipt = () => ({
   reason: "report_output_incomplete",
   usage: reportTestUsage,
   cost_nano_usd: reportTestCost,
-  provider_response_id: `resp_${randomUUID()}`,
+  provider_response_id: `resp_gemini_${randomUUID()}`,
   elapsed_ms: 50
 });
 
@@ -81,7 +84,9 @@ export async function resetReportRunFixture(
     })
   ).id;
 
-  const store = createReportRunAdmissionStore(db, { profile: reportModelProfile("gpt-6.1-terra") });
+  const store = createReportRunAdmissionStore(db, {
+    profile: reportModelProfile(ACTIVE_REPORT_MODEL_ID)
+  });
   const admit = (request_id = randomUUID()) =>
     store.admit({
       organization_id: org,

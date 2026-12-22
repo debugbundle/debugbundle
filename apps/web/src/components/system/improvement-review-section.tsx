@@ -1,7 +1,8 @@
 import { TableActionsHead, TableRowActions } from "./table-row-actions.js";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import type { ReviewPlanDocument } from "../../../../../packages/smart-improvements/src/review-planning-contract.js";
-import { EyeIcon, LightbulbIcon } from "lucide-react";
+import { ExternalLinkIcon, EyeIcon, LightbulbIcon } from "lucide-react";
 import {
   reviewPolicy,
   type ReviewSettings,
@@ -27,13 +28,7 @@ import { Button } from "../ui/button.js";
 import { Badge } from "../ui/badge.js";
 import { Skeleton } from "../ui/skeleton.js";
 import { Notice } from "../ui/notice.js";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription
-} from "../ui/dialog.js";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet.js";
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from "../ui/table.js";
 import { ResourceEmptyState } from "./resource-empty-state.js";
 import { PendingButton } from "./pending-button.js";
@@ -222,13 +217,30 @@ function ImprovementReviewInventory({
                   {visibleReviews.map((review) => (
                     <TableRow key={review.id}>
                       <TableCell>
-                        <span className="block font-medium">{review.project_name}</span>
+                        <Link
+                          className="block font-medium underline-offset-4 hover:underline"
+                          to={`/improvements/reviews/${review.id}`}
+                        >
+                          {review.project_name}
+                        </Link>
                         <span className="text-sm text-muted-foreground">
                           {reportPeriodLabel(review.period)}
                         </span>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline">{labels[review.status]}</Badge>
+                        <Badge
+                          variant={
+                            review.status === "ready"
+                              ? "success"
+                              : review.status === "failed"
+                                ? "destructive"
+                                : review.status === "factual_only"
+                                  ? "warning"
+                                  : "outline"
+                          }
+                        >
+                          {labels[review.status]}
+                        </Badge>
                       </TableCell>
                       <TableRowActions
                         label={`Actions for review ${review.project_name}`}
@@ -237,6 +249,11 @@ function ImprovementReviewInventory({
                             label: "View review",
                             icon: EyeIcon,
                             onSelect: () => setSelected(review)
+                          },
+                          {
+                            label: "Open full page",
+                            icon: ExternalLinkIcon,
+                            to: `/improvements/reviews/${review.id}`
                           }
                         ]}
                       />
@@ -280,45 +297,63 @@ function ImprovementReviewInventory({
           }}
         />
       ) : null}
-      <Dialog
+      <Sheet
         open={selected !== null}
         onOpenChange={(open) => {
           if (!open) setSelected(null);
         }}
       >
-        <DialogContent size="lg" className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Weekly improvement review</DialogTitle>
-            <DialogDescription>
-              {selected
-                ? reportPeriodLabel(selected.period)
-                : "Saved evidence and suggested checks"}
-            </DialogDescription>
-          </DialogHeader>
-          {viewLoading ? (
-            <PendingButton pending pendingLabel="Loading review..." disabled>
-              Loading review
-            </PendingButton>
-          ) : viewError ? (
-            <Notice tone="warning" title="Review unavailable">
-              {viewError}
-            </Notice>
-          ) : bundle ? (
-            <ImprovementReviewContent bundle={bundle} />
-          ) : (
-            <Notice
-              title={
-                selected?.status === "queued" || selected?.status === "processing"
-                  ? "Review pending"
-                  : "Review unavailable"
-              }
-            >
-              This review is {selected ? labels[selected.status].toLowerCase() : "pending"}. Close
-              and refresh the inventory to check again.
-            </Notice>
-          )}
-        </DialogContent>
-      </Dialog>
+        <SheetContent side="right" className="w-full gap-0 overflow-y-auto p-0 sm:max-w-4xl">
+          <SheetHeader className="sticky top-0 z-10 border-b bg-background/95 px-6 py-4 pr-12 backdrop-blur-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <SheetTitle className="text-lg font-semibold">
+                  {selected
+                    ? `${selected.project_name} — Weekly review`
+                    : "Weekly improvement review"}
+                </SheetTitle>
+                <SheetDescription>
+                  {selected
+                    ? reportPeriodLabel(selected.period)
+                    : "Saved evidence and suggested checks"}
+                </SheetDescription>
+              </div>
+              {selected ? (
+                <Button asChild size="sm" variant="outline">
+                  <Link to={`/improvements/reviews/${selected.id}`}>
+                    <ExternalLinkIcon data-icon="inline-start" />
+                    Open full page
+                  </Link>
+                </Button>
+              ) : null}
+            </div>
+          </SheetHeader>
+          <div className="p-6">
+            {viewLoading ? (
+              <PendingButton pending pendingLabel="Loading review..." disabled>
+                Loading review
+              </PendingButton>
+            ) : viewError ? (
+              <Notice tone="warning" title="Review unavailable">
+                {viewError}
+              </Notice>
+            ) : bundle ? (
+              <ImprovementReviewContent bundle={bundle} />
+            ) : (
+              <Notice
+                title={
+                  selected?.status === "queued" || selected?.status === "processing"
+                    ? "Review pending"
+                    : "Review unavailable"
+                }
+              >
+                This review is {selected ? labels[selected.status].toLowerCase() : "pending"}. Close
+                and refresh the inventory to check again.
+              </Notice>
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
     </Card>
   );
 }

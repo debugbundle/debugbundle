@@ -64,12 +64,14 @@ interface ProjectWeeklyReportSettingsCardProps {
   projectId: string;
   organizationPlan: "free" | "solo" | "team" | "business";
   canEdit: boolean;
+  initialOpen?: boolean;
 }
 
 export function ProjectWeeklyReportSettingsCard({
   projectId,
   organizationPlan,
-  canEdit
+  canEdit,
+  initialOpen = false
 }: ProjectWeeklyReportSettingsCardProps): JSX.Element {
   const generation = useRef(0);
   const [channelLimit, setChannelLimit] = useState(50);
@@ -472,6 +474,8 @@ export function ProjectWeeklyReportSettingsCard({
 
   return (
     <CollapsibleCard
+      id="weekly-digest"
+      defaultOpen={initialOpen}
       title="Weekly project digest"
       description="Receive a weekly summary of this project's incidents and bundle activity by email or Slack."
       contentClassName="flex flex-col gap-6"

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, it, expect, vi } from "vitest";
 import {
@@ -194,7 +194,11 @@ it("shows Overview security summary to members, opens dedicated detail route, an
 
   await user.click(screen.getByRole("link", { name: "View security" }));
   expect(await screen.findByText("Unauthorized requests (401)")).toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: "Security" })).toHaveAttribute("aria-selected", "true");
+  expect(
+    within(screen.getByRole("navigation", { name: "Project sections" })).getByRole("link", {
+      name: "Security"
+    })
+  ).toHaveAttribute("aria-current", "page");
 
   await user.click(screen.getByRole("link", { name: /Open Unauthorized requests/i }));
   expect(await screen.findByText(/14 reported HTTP 401/)).toBeInTheDocument();
@@ -202,7 +206,11 @@ it("shows Overview security summary to members, opens dedicated detail route, an
   expect(screen.getByRole("button", { name: "Snooze 7 days" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Mark expected" })).toBeInTheDocument();
 
-  await user.click(screen.getByRole("tab", { name: "Alerts" }));
+  await user.click(
+    within(screen.getByRole("navigation", { name: "Project sections" })).getByRole("link", {
+      name: "Alerts"
+    })
+  );
   expect(await screen.findByText("Alert rules")).toBeInTheDocument();
   expect(screen.queryByText("Security email")).toBeNull();
 });
@@ -219,7 +227,11 @@ it.each(["/alerts?security=", "/security?finding="])(
   async (path) => {
     const calls = mount(path + finding.id, "admin");
     expect(await screen.findByText(/14 reported HTTP 401/)).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Security" })).toHaveAttribute("aria-selected", "true");
+    expect(
+      within(screen.getByRole("navigation", { name: "Project sections" })).getByRole("link", {
+        name: "Security"
+      })
+    ).toHaveAttribute("aria-current", "page");
     expect(calls).toContainEqual({ op: "detail", id: finding.id });
   }
 );

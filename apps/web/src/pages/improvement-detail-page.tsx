@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
 import { CalloutCard } from "../components/system/callout-card.js";
+import { useRegisterBreadcrumbTitle } from "../components/system/site-header-context.js";
 import { ImprovementSnoozeDialog } from "../components/system/improvement-snooze-dialog.js";
 import { HighlightedCodeBlock } from "../components/system/highlighted-code-block.js";
 import { Badge } from "../components/ui/badge.js";
@@ -40,6 +41,7 @@ export function ImprovementDetailPage(): JSX.Element {
   const [isMutating, setIsMutating] = useState(false);
   const showLoading = useDelayedVisibility(improvement === undefined);
   const { canMutate } = useProjectMutationAccess(improvement?.project_id);
+  useRegisterBreadcrumbTitle(improvement?.title);
   const backDestination =
     projectId === undefined ? "/improvements" : `/projects/${projectId}/improvements`;
   const backLabel =
@@ -115,100 +117,102 @@ export function ImprovementDetailPage(): JSX.Element {
               {canMutate ? (
                 <>
                   {improvement.status === "resolved" || improvement.status === "snoozed" ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={isMutating}
-                    onClick={() => {
-                      const requestGeneration = generation.current;
-                      setIsMutating(true);
-                      void (async () => {
-                        try {
-                          const reopened = await reopenImprovement(improvement.improvement_id);
-                          if (generation.current !== requestGeneration) return;
-                          setImprovement(reopened);
-                          showSuccessToast("Improvement reopened successfully.");
-                        } catch (error) {
-                          if (generation.current !== requestGeneration) return;
-                          showErrorToast(getImprovementMutationErrorMessage("reopen", error));
-                        } finally {
-                          if (generation.current === requestGeneration) setIsMutating(false);
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isMutating}
+                      onClick={() => {
+                        const requestGeneration = generation.current;
+                        setIsMutating(true);
+                        void (async () => {
+                          try {
+                            const reopened = await reopenImprovement(improvement.improvement_id);
+                            if (generation.current !== requestGeneration) return;
+                            setImprovement(reopened);
+                            showSuccessToast("Improvement reopened successfully.");
+                          } catch (error) {
+                            if (generation.current !== requestGeneration) return;
+                            showErrorToast(getImprovementMutationErrorMessage("reopen", error));
+                          } finally {
+                            if (generation.current === requestGeneration) setIsMutating(false);
+                          }
+                        })();
+                      }}
+                    >
+                      {isMutating ? "Reopening..." : "Reopen"}
+                    </Button>
+                  ) : null}
+                  {improvement.status !== "resolved" ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isMutating}
+                        onClick={() => {
+                          const requestGeneration = generation.current;
+                          setIsMutating(true);
+                          void (async () => {
+                            try {
+                              const snoozedUntil = new Date(
+                                Date.now() + 7 * 24 * 60 * 60 * 1000
+                              ).toISOString();
+                              const snoozed = await snoozeImprovement(
+                                improvement.improvement_id,
+                                snoozedUntil
+                              );
+                              if (generation.current !== requestGeneration) return;
+                              setImprovement(snoozed);
+                              showSuccessToast("Improvement snoozed for 7 days.");
+                            } catch (error) {
+                              if (generation.current !== requestGeneration) return;
+                              showErrorToast(getImprovementMutationErrorMessage("snooze", error));
+                            } finally {
+                              if (generation.current === requestGeneration) setIsMutating(false);
+                            }
+                          })();
+                        }}
+                      >
+                        {isMutating ? "Snoozing..." : "Snooze 7 days"}
+                      </Button>
+                      <ImprovementSnoozeDialog
+                        key={improvementId}
+                        improvementId={improvement.improvement_id}
+                        disabled={isMutating}
+                        onPendingChange={setIsMutating}
+                        onSnoozed={setImprovement}
+                        errorMessage={(error) =>
+                          getImprovementMutationErrorMessage("snooze", error)
                         }
-                      })();
-                    }}
-                  >
-                    {isMutating ? "Reopening..." : "Reopen"}
-                  </Button>
-                ) : null}
-                {improvement.status !== "resolved" ? (
-                  <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isMutating}
-                      onClick={() => {
-                        const requestGeneration = generation.current;
-                        setIsMutating(true);
-                        void (async () => {
-                          try {
-                            const snoozedUntil = new Date(
-                              Date.now() + 7 * 24 * 60 * 60 * 1000
-                            ).toISOString();
-                            const snoozed = await snoozeImprovement(
-                              improvement.improvement_id,
-                              snoozedUntil
-                            );
-                            if (generation.current !== requestGeneration) return;
-                            setImprovement(snoozed);
-                            showSuccessToast("Improvement snoozed for 7 days.");
-                          } catch (error) {
-                            if (generation.current !== requestGeneration) return;
-                            showErrorToast(getImprovementMutationErrorMessage("snooze", error));
-                          } finally {
-                            if (generation.current === requestGeneration) setIsMutating(false);
-                          }
-                        })();
-                      }}
-                    >
-                      {isMutating ? "Snoozing..." : "Snooze 7 days"}
-                    </Button>
-                    <ImprovementSnoozeDialog
-                      key={improvementId}
-                      improvementId={improvement.improvement_id}
-                      disabled={isMutating}
-                      onPendingChange={setIsMutating}
-                      onSnoozed={setImprovement}
-                      errorMessage={(error) => getImprovementMutationErrorMessage("snooze", error)}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isMutating}
-                      onClick={() => {
-                        const requestGeneration = generation.current;
-                        setIsMutating(true);
-                        void (async () => {
-                          try {
-                            const resolved = await resolveImprovement(improvement.improvement_id);
-                            if (generation.current !== requestGeneration) return;
-                            setImprovement(resolved);
-                            showSuccessToast("Improvement resolved successfully.");
-                          } catch (error) {
-                            if (generation.current !== requestGeneration) return;
-                            showErrorToast(getImprovementMutationErrorMessage("resolve", error));
-                          } finally {
-                            if (generation.current === requestGeneration) setIsMutating(false);
-                          }
-                        })();
-                      }}
-                    >
-                      {isMutating ? "Resolving..." : "Mark resolved"}
-                    </Button>
-                  </>
-                ) : null}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isMutating}
+                        onClick={() => {
+                          const requestGeneration = generation.current;
+                          setIsMutating(true);
+                          void (async () => {
+                            try {
+                              const resolved = await resolveImprovement(improvement.improvement_id);
+                              if (generation.current !== requestGeneration) return;
+                              setImprovement(resolved);
+                              showSuccessToast("Improvement resolved successfully.");
+                            } catch (error) {
+                              if (generation.current !== requestGeneration) return;
+                              showErrorToast(getImprovementMutationErrorMessage("resolve", error));
+                            } finally {
+                              if (generation.current === requestGeneration) setIsMutating(false);
+                            }
+                          })();
+                        }}
+                      >
+                        {isMutating ? "Resolving..." : "Mark resolved"}
+                      </Button>
+                    </>
+                  ) : null}
                 </>
               ) : null}
               <Badge variant={severityVariantMap[improvement.severity]}>

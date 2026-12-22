@@ -42,6 +42,7 @@ export function createMetadataOrganizationProjects(
                 slug,
                 environment_default,
                 color_tag,
+                website_url,
                 created_at,
                 updated_at
               )
@@ -60,6 +61,7 @@ export function createMetadataOrganizationProjects(
                 $4,
                 $5,
                 $6,
+                $9,
                 now(),
                 now()
               FROM organizations o
@@ -72,6 +74,10 @@ export function createMetadataOrganizationProjects(
                 slug,
                 environment_default,
                 color_tag,
+                website_url,
+                icon_object_key,
+                icon_source,
+                icon_updated_at::text AS icon_updated_at,
                 created_at,
                 updated_at
             )
@@ -115,6 +121,10 @@ export function createMetadataOrganizationProjects(
               cp.slug,
               cp.environment_default,
               cp.color_tag,
+              cp.website_url,
+              cp.icon_object_key,
+              cp.icon_source,
+              cp.icon_updated_at,
               COALESCE(o.plan, 'free') AS organization_plan,
               json_build_object(
                 'open_incidents', 0,
@@ -142,7 +152,8 @@ export function createMetadataOrganizationProjects(
               input.environment_default,
               input.color_tag ?? null,
               randomUUID(),
-              input.weekly_report_timezone ?? "UTC"
+              input.weekly_report_timezone ?? "UTC",
+              input.website_url ?? null
             ]
           );
 
@@ -232,6 +243,7 @@ export function createMetadataOrganizationProjects(
                 slug = COALESCE($4, slug),
                 environment_default = COALESCE($5, environment_default),
                 color_tag = CASE WHEN $6::boolean THEN $7::text ELSE color_tag END,
+                website_url = CASE WHEN $12::boolean THEN $13::text ELSE website_url END,
                 updated_at = now()
               WHERE organization_id = $1 AND id = ANY($2::uuid[])
               RETURNING
@@ -242,6 +254,10 @@ export function createMetadataOrganizationProjects(
                 slug,
                 environment_default,
                 color_tag,
+                website_url,
+                icon_object_key,
+                icon_source,
+                icon_updated_at::text AS icon_updated_at,
                 created_at,
                 updated_at
             )
@@ -273,6 +289,10 @@ export function createMetadataOrganizationProjects(
               up.slug,
               up.environment_default,
               up.color_tag,
+              up.website_url,
+              up.icon_object_key,
+              up.icon_source,
+              up.icon_updated_at,
               COALESCE(o.plan, 'free') AS organization_plan,
               ${buildProjectMetricsJsonSql({
                 projectIdSql: "up.project_id",
@@ -300,7 +320,9 @@ export function createMetadataOrganizationProjects(
             usageWindow.starts_at,
             usageWindow.ends_at,
             dayWindow.starts_at,
-            dayWindow.ends_at
+            dayWindow.ends_at,
+            input.website_url !== undefined,
+            input.website_url ?? null
           ]
         );
 
@@ -341,6 +363,10 @@ export function createMetadataOrganizationProjects(
               slug,
               environment_default,
               color_tag,
+              website_url,
+              icon_object_key,
+              icon_source,
+              icon_updated_at::text AS icon_updated_at,
               created_at,
               updated_at
           )
@@ -356,6 +382,10 @@ export function createMetadataOrganizationProjects(
             dp.slug,
             dp.environment_default,
             dp.color_tag,
+            dp.website_url,
+            dp.icon_object_key,
+            dp.icon_source,
+            dp.icon_updated_at,
             COALESCE(o.plan, 'free') AS organization_plan,
             dp.created_at::text AS created_at,
             dp.updated_at::text AS updated_at

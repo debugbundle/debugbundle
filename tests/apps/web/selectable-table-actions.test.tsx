@@ -120,6 +120,23 @@ it.each([false, true])(
     expect(row).toHaveFocus();
   }
 );
+it("renders sticky bottom actions with Clear selection without shifting table content above", async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter>
+      <SelectionTable />
+    </MemoryRouter>
+  );
+
+  await user.click(screen.getByRole("checkbox", { name: "Select incident First incident" }));
+  const toolbar = document.querySelector('[data-slot="selectable-table-actions"]');
+  expect(toolbar).not.toBeNull();
+  expect(toolbar).toHaveClass("sticky", "bottom-4");
+
+  await user.click(screen.getByRole("button", { name: "Clear selection" }));
+  expect(document.querySelector('[data-slot="selectable-table-actions"]')).toBeNull();
+});
+
 it("removes bulk controls when selected rows leave the visible page", async () => {
   const user = userEvent.setup();
   const view = render(

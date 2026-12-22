@@ -27,12 +27,6 @@ const inventories = [
     endpoint: "/v1/analytics/opportunities",
     key: "opportunities",
     title: "Analytics opportunities"
-  },
-  {
-    route: "/analytics/workspace/bundles",
-    endpoint: "/v1/analytics/bundles",
-    key: "bundles",
-    title: "Generated analytics bundles"
   }
 ] as const;
 

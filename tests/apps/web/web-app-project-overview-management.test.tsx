@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, afterEach, expect, it, vi } from "vitest";
 import { App } from "../../../apps/web/src/app.tsx";
 import { resetBrowserSessionClientState } from "../../../apps/web/src/lib/api.ts";
@@ -64,25 +64,31 @@ describe("project overview management", () => {
 
     render(<App initialEntries={["/projects/proj_123"]} />);
 
-    expect(await screen.findByText(/main app/i)).toBeInTheDocument();
+    const header = await screen.findByRole("banner");
+    expect(
+      await within(header).findByRole("heading", { name: /^overview$/i, level: 1 })
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /project: main app/i })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /main app/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/^16$/)).toBeInTheDocument();
-    expect(screen.getByText(/^1$/)).toBeInTheDocument();
-    expect(screen.getByText(/health status today/i)).toBeInTheDocument();
-    expect(await screen.findByText(/^not set$/i)).toBeInTheDocument();
-    expect(screen.getByText(/no health checks configured/i)).toBeInTheDocument();
-    expect(screen.getByText(/^4$/)).toBeInTheDocument();
+    const content = document.querySelector('[data-slot="workspace-content"]') as HTMLElement;
+    expect(within(content).getByText(/^16$/)).toBeInTheDocument();
+    expect(within(content).getByText(/^1$/)).toBeInTheDocument();
+    expect(within(content).getByText(/health status today/i)).toBeInTheDocument();
+    expect(await within(content).findByText(/^not set$/i)).toBeInTheDocument();
+    expect(within(content).getByText(/no health checks configured/i)).toBeInTheDocument();
+    expect(within(content).getByText(/^4$/)).toBeInTheDocument();
 
-    expect(screen.getByRole("tab", { name: /overview/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /incidents/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /bundles/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /probes/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /alerts/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /webhooks/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /github/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /tokens/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /members/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /settings/i })).toBeInTheDocument();
+    const projectNav = screen.getByRole("navigation", { name: "Project sections" });
+    expect(within(projectNav).getByRole("link", { name: /overview/i })).toBeInTheDocument();
+    expect(within(projectNav).getByRole("link", { name: /incidents/i })).toBeInTheDocument();
+    expect(within(projectNav).getByRole("link", { name: /bundles/i })).toBeInTheDocument();
+    expect(within(projectNav).getByRole("link", { name: /probes/i })).toBeInTheDocument();
+    expect(within(projectNav).getByRole("link", { name: /alerts/i })).toBeInTheDocument();
+    expect(within(projectNav).getByRole("link", { name: /webhooks/i })).toBeInTheDocument();
+    expect(within(projectNav).getByRole("link", { name: /github/i })).toBeInTheDocument();
+    expect(within(projectNav).getByRole("link", { name: /tokens/i })).toBeInTheDocument();
+    expect(within(projectNav).getByRole("link", { name: /members/i })).toBeInTheDocument();
+    expect(within(projectNav).getByRole("link", { name: /settings/i })).toBeInTheDocument();
   });
 
   it("shows project setup at a glance on the overview route", async () => {

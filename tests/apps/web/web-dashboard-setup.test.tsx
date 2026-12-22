@@ -16,7 +16,13 @@ import {
 const org = "11111111-1111-4111-8111-111111111111";
 const projectId = "22222222-2222-4222-8222-222222222222";
 function mockAccount(
-  options: { existing?: boolean; failed?: boolean; userId?: string; analytics?: boolean } = {}
+  options: {
+    existing?: boolean;
+    failed?: boolean;
+    userId?: string;
+    analytics?: boolean;
+    notifications?: boolean;
+  } = {}
 ) {
   const session = createSession({
     organization_id: org,
@@ -45,6 +51,12 @@ function mockAccount(
         access_mode: "manage",
         analytics_available: true,
         settings: { enabled: options.analytics ?? false }
+      });
+    if (url.includes(`/v1/alerts?`))
+      return jsonResponse(200, {
+        alerts: options.notifications
+          ? [{ alert_id: "alert-live-1", project_id: projectId, is_enabled: true }]
+          : []
       });
     if (url.endsWith("/v1/auth/logout") && init?.method === "POST")
       return jsonResponse(200, { success: true });
@@ -85,6 +97,26 @@ describe("dashboard welcome and setup", () => {
       expect(within(guide).getByText("Essential setup complete")).toBeVisible();
       expect(fetch.mock.calls.every(([, init]) => !init?.method || init.method === "GET")).toBe(
         true
+      );
+    }
+  );
+  it.each([false, true])(
+    "marks Set up notifications as Done and hides Skip for now when an enabled alert rule exists (%s)",
+    async (notifications) => {
+      vi.stubEnv("VITE_DEBUGBUNDLE_DEV_MOCK", "true");
+      const user = userEvent.setup();
+      mockAccount({ existing: true, notifications });
+      render(<App initialEntries={["/dashboard?welcome=1"]} />);
+      const welcome = await screen.findByRole("dialog", { name: "Welcome to DebugBundle" });
+      await user.click(within(welcome).getByRole("button", { name: "View setup steps" }));
+      const guide = await screen.findByRole("dialog", { name: "Your setup guide" });
+      const notifLink = await within(guide).findByRole("link", { name: "Review alert rules" });
+      const notifItem = notifLink.closest("li")!;
+      await waitFor(() =>
+        expect(within(notifItem).queryByText("Done") !== null).toBe(notifications)
+      );
+      expect(within(notifItem).queryByRole("button", { name: "Skip for now" }) === null).toBe(
+        notifications
       );
     }
   );

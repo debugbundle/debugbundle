@@ -2,6 +2,16 @@ import type { ProjectReadScope } from "./project-read-scope.js";
 import type { BundleBuildContextStore } from "./bundle-types.js";
 import type { RawIngestionAdmissionStore, RawIngestionHold } from "./raw-ingestion-admission.js";
 export type {
+  BuildRawEventObjectKeyInput,
+  CreateS3ObjectStoreClientInput,
+  FrequencySnapshotStore,
+  IncidentFrequencyCounter,
+  IncidentFrequencySnapshot,
+  QueryResult,
+  Queryable,
+  RequestAnomalyCounter
+} from "./runtime-types.js";
+export type {
   BundleBuildContext,
   BundleBuildContextStore,
   RetainedBundleOwnerReference,
@@ -19,6 +29,7 @@ import type {
   ImmediateClientErrorPathRule,
   NoiseShieldEvaluationResult,
   ProjectColorTag,
+  ProjectIconSource,
   TierName,
   MemberTokenPolicy,
   OrganizationRole
@@ -236,6 +247,10 @@ export interface ProjectRecord {
   slug: string;
   environment_default: string;
   color_tag: ProjectColorTag | null;
+  website_url?: string | null;
+  icon_url?: string | null;
+  icon_source?: ProjectIconSource | null;
+  icon_updated_at?: string | null;
   organization_plan: string;
   metrics: {
     open_incidents: number;
@@ -885,64 +900,6 @@ export interface ImprovementRetrievalStore {
   ): Promise<ImprovementRetrievalRecord | null>;
 }
 
-export interface IncidentFrequencySnapshot {
-  occurrences_1m: number;
-  occurrences_5m: number;
-  occurrences_1h: number;
-  occurrences_24h: number;
-  baseline_1h_per_5m: number;
-  spike_ratio_5m_to_1h: number;
-  has_sufficient_baseline: boolean;
-  is_spiking: boolean;
-}
-
-export interface IncidentFrequencyCounter {
-  recordOccurrence(
-    input: {
-      incident_id: string;
-      event_id: string;
-      occurred_at: string;
-    },
-    snapshotStore?: Queryable
-  ): Promise<IncidentFrequencySnapshot>;
-}
-
-export interface RequestAnomalyCounter {
-  recordObservation(input: {
-    anomaly_key: string;
-    event_id: string;
-    occurred_at: string;
-  }): Promise<IncidentFrequencySnapshot>;
-}
-
-export interface FrequencySnapshotStore {
-  persistIncidentFrequencySnapshot(input: {
-    incident_id: string;
-    occurred_at: string;
-    occurrences_1m: number;
-    occurrences_5m: number;
-    occurrences_1h: number;
-    occurrences_24h: number;
-    baseline_1h_per_5m: number;
-    spike_ratio_5m_to_1h: number;
-    has_sufficient_baseline: boolean;
-    is_spiking: boolean;
-  }): Promise<void>;
-}
-
-export interface QueryResult<Row> {
-  rows: Row[];
-  rowCount?: number | null;
-}
-
-export interface Queryable {
-  query<Row extends Record<string, unknown>>(
-    sql: string,
-    params: unknown[]
-  ): Promise<QueryResult<Row>>;
-  transaction?<Result>(callback: (db: Queryable) => Promise<Result>): Promise<Result>;
-}
-
 export interface PersistEventMetadataInput {
   projectId: string;
   event: EventEnvelope;
@@ -977,19 +934,4 @@ export interface IncidentLifecycleService {
   reopenIncidentsForOrganization(
     input: ReopenIncidentsForOrganizationInput
   ): Promise<IncidentRetrievalRecord[]>;
-}
-
-export interface BuildRawEventObjectKeyInput {
-  projectId: string;
-  eventId: string;
-  occurredAt: Date;
-}
-
-export interface CreateS3ObjectStoreClientInput {
-  endpoint: string;
-  region: string;
-  bucket: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  forcePathStyle?: boolean;
 }

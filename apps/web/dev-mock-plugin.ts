@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ConfigEnv, Plugin } from "vite";
 
+import { MAX_PROJECT_ICON_UPLOAD_BYTES } from "../../packages/shared-types/src/index.js";
 import { createDevMockApi } from "../../scripts/dev-mock/api.js";
 
 export function devMockEnabled(
@@ -21,15 +22,37 @@ function isLocalRequest(request: IncomingMessage): boolean {
   return !origin || origin === `http://${host}`;
 }
 
+class MockBodyTooLargeError extends Error {
+  constructor() {
+    super("body_too_large");
+  }
+}
+
+function isBinaryProjectIconUpload(request: IncomingMessage): boolean {
+  if (request.method !== "POST") return false;
+  const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+  if (!/^\/v1\/projects\/[^/]+\/icon$/.test(pathname)) return false;
+  const contentType = String(request.headers["content-type"] ?? "").toLowerCase();
+  return contentType.startsWith("image/");
+}
+
 async function readBody(request: IncomingMessage): Promise<unknown> {
+  const binaryIconUpload = isBinaryProjectIconUpload(request);
+  const limit = binaryIconUpload ? MAX_PROJECT_ICON_UPLOAD_BYTES : 65536;
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     size += buffer.length;
-    if (size <= 65536) chunks.push(buffer);
+    if (size <= limit) chunks.push(buffer);
   }
-  if (size > 65536) throw new Error("body_too_large");
+  if (size > limit) {
+    if (binaryIconUpload) throw new MockBodyTooLargeError();
+    throw new Error("body_too_large");
+  }
+  if (binaryIconUpload) {
+    return Buffer.concat(chunks);
+  }
   const text = Buffer.concat(chunks).toString("utf8");
   return text ? (JSON.parse(text) as unknown) : undefined;
 }
@@ -76,8 +99,13 @@ export function createDevMockMiddleware() {
       send(403, { error: "local_mock_only" });
       return;
     }
-    void respond(request, response).catch(() => {
-      if (!response.headersSent) send(400, { error: "invalid_mock_request" });
+    void respond(request, response).catch((error: unknown) => {
+      if (response.headersSent) return;
+      if (error instanceof MockBodyTooLargeError) {
+        send(413, { error: "project_icon_too_large" });
+        return;
+      }
+      send(400, { error: "invalid_mock_request" });
     });
     async function respond(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const payload = await readBody(req);

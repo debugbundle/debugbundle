@@ -153,3 +153,35 @@ it("reserves all forty production Terra runs below the shared monthly dollar wit
   });
   expect(maximumReportRunCost(profile).run_nano_usd * 40).toBe(990000000);
 });
+it("reserves all forty production Gemini Helium runs below the shared monthly dollar and settles thinking and implicit cache usage", () => {
+  const profile = reportModelProfile("gemini-helium");
+  expect(profile).toEqual({
+    model: "gemini-helium",
+    max_input_tokens: 9000,
+    max_output_tokens: 1500,
+    max_paid_attempts: 1,
+    regional_processing: false
+  });
+  expect(maximumReportRunCost(profile)).toEqual({
+    attempt_nano_usd: 24750000,
+    run_nano_usd: 24750000
+  });
+  expect(maximumReportRunCost(profile).run_nano_usd * 40).toBe(990000000);
+  expect(
+    actualReportAttemptCost({
+      model: "gemini-helium",
+      regional_processing: false,
+      usage: {
+        input_tokens: 2000,
+        output_tokens: 500,
+        total_tokens: 2500,
+        input_tokens_details: {
+          cached_tokens: 1000,
+          cache_write_tokens: 0,
+          cache_write_tokens_details: { ttl_30m_tokens: 0, ttl_12h_tokens: 0 }
+        },
+        output_tokens_details: { reasoning_tokens: 200 }
+      }
+    })
+  ).toBe(1000 * 1500 + 1000 * 75 + 500 * 7500);
+});

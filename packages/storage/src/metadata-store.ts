@@ -3,6 +3,7 @@ import type { PostgresMetadataStoreOptions } from "./metadata-shared.js";
 import { createMetadataAccess } from "./metadata-access.js";
 import { createMetadataInvitations } from "./metadata-invitations.js";
 import { createMetadataMembership } from "./metadata-membership.js";
+import { createMetadataProjectIcons } from "./metadata-project-icons.js";
 import { createMetadataProjectList } from "./metadata-project-list.js";
 import { createMetadataUserProjects } from "./metadata-user-projects.js";
 import { createMetadataOrganizationProjects } from "./metadata-organization-projects.js";
@@ -24,6 +25,7 @@ export function createPostgresMetadataStore(
     ...createMetadataInvitations(db),
     ...createMetadataMembership(db),
     ...createMetadataProjectList(db),
+    ...createMetadataProjectIcons(db),
     ...createMetadataUserProjects(db, options),
     ...createMetadataOrganizationProjects(db, options),
     ...createMetadataTokens(db),

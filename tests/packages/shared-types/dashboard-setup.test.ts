@@ -61,6 +61,35 @@ describe("dashboard setup progress", () => {
     expect(dashboardSetupProgress({ ...empty, offerReports: true }).steps).toHaveLength(4);
   });
 
+  it("reflects observed notification rule state instead of leaving notifications permanently pending", () => {
+    const done = dashboardSetupProgress({
+      ...empty,
+      project: true,
+      notifications: true,
+      notificationProjectId: "project-123"
+    });
+    expect(done.steps.find((step) => step.id === "notifications")).toMatchObject({
+      status: "complete",
+      href: "/projects/project-123/alerts"
+    });
+
+    const pending = dashboardSetupProgress({
+      ...empty,
+      project: true,
+      notifications: false,
+      notificationProjectId: "project-123"
+    });
+    expect(pending.steps.find((step) => step.id === "notifications")?.status).toBe("pending");
+
+    const unknown = dashboardSetupProgress({
+      ...empty,
+      project: true,
+      notifications: null,
+      notificationProjectId: "project-123"
+    });
+    expect(unknown.steps.find((step) => step.id === "notifications")?.status).toBe("unavailable");
+  });
+
   it("accepts only versioned non-secret display preferences", () => {
     expect(parseDashboardSetupPreferences("invalid")).toEqual({
       version: 1,

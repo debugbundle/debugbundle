@@ -238,6 +238,10 @@ describe("postgres metadata project collaboration reads", () => {
         slug: "checkout-app",
         environment_default: "production",
         color_tag: null,
+        website_url: null,
+        icon_url: null,
+        icon_source: null,
+        icon_updated_at: null,
         organization_plan: "team",
         metrics: {
           open_incidents: 4,
@@ -360,6 +364,10 @@ describe("postgres metadata project collaboration reads", () => {
         slug: "shared-app",
         environment_default: "production",
         color_tag: null,
+        website_url: null,
+        icon_url: null,
+        icon_source: null,
+        icon_updated_at: null,
         organization_plan: "free",
         metrics: {
           open_incidents: 0,

@@ -100,6 +100,10 @@ export function createMetadataProjectList(
             p.slug,
             p.environment_default,
             p.color_tag,
+            p.website_url,
+            p.icon_object_key,
+            p.icon_source,
+            p.icon_updated_at::text AS icon_updated_at,
             ${organizationPlanSql} AS organization_plan,
             ${buildProjectMetricsJsonSql({
               projectIdSql: "p.id",
@@ -181,6 +185,10 @@ export function createMetadataProjectList(
             p.slug,
             p.environment_default,
             p.color_tag,
+            p.website_url,
+            p.icon_object_key,
+            p.icon_source,
+            p.icon_updated_at::text AS icon_updated_at,
             ${organizationPlanSql} AS organization_plan,
             ${buildProjectMetricsJsonSql({
               projectIdSql: "p.id",

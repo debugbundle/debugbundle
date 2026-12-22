@@ -48,6 +48,10 @@ export function buildUserAvatarObjectKey(userId: string): string {
   return `avatars/users/${userId}/profile`;
 }
 
+export function buildProjectIconObjectKey(projectId: string): string {
+  return `project-icons/${projectId}/icon`;
+}
+
 export function buildBundleRegenerationLeaseKey(incidentId: string): string {
   return `leases:bundle-regeneration:${incidentId}`;
 }
@@ -63,7 +67,8 @@ export const PROJECT_OBJECT_PREFIXES = [
   "reproductions",
   "analytics-events",
   "analytics-journeys",
-  "analytics-bundles"
+  "analytics-bundles",
+  "project-icons"
 ] as const;
 
 export async function deleteProjectObjects(
@@ -75,7 +80,9 @@ export async function deleteProjectObjects(
   }
 }
 
-export function inferSeverity(eventType: EventEnvelope["event_type"]): "low" | "medium" | "high" | "critical" {
+export function inferSeverity(
+  eventType: EventEnvelope["event_type"]
+): "low" | "medium" | "high" | "critical" {
   if (eventType === "backend_exception" || eventType === "frontend_exception") {
     return "high";
   }

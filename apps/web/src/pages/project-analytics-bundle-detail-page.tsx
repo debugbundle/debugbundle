@@ -9,6 +9,7 @@ import {
   formatAnalyticsLabel
 } from "../components/system/analytics-bundles-table.js";
 import type { ProjectContext } from "../components/system/project-layout.js";
+import { useRegisterBreadcrumbTitle } from "../components/system/site-header-context.js";
 import { TitleBadgeRow } from "../components/system/title-badge-row.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -28,6 +29,15 @@ export function ProjectAnalyticsBundleDetailPage(): JSX.Element {
   const [response, setResponse] = useState<ProjectAnalyticsBundleResponse | null>(null);
   const [hasError, setHasError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  useRegisterBreadcrumbTitle(
+    response === null
+      ? null
+      : "status" in response
+        ? response.status === "failed"
+          ? "Failed bundle"
+          : "Generating bundle"
+        : response.summary.title
+  );
 
   useEffect(() => {
     if (generationId === undefined) return;

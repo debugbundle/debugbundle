@@ -29,7 +29,9 @@ import { createReferralOfferMocks } from "./referral-offers.js";
 import { createAdminAnalyticsMocks } from "./admin-analytics.js";
 import { createMockMaintenance } from "./availability-maintenance.js";
 import { createSecurityMock } from "./security.js";
+import { ProjectWebsiteUrlSchema } from "../../packages/shared-types/src/index.js";
 import { createMockCapturePolicy } from "./capture-policy.js";
+import { createDevMockProjectIcons } from "./project-icons.js";
 import { buildMockCaptureRuleSuggestions } from "./resource-preview.js";
 
 export interface MockResponse {
@@ -51,7 +53,12 @@ const missing = (): MockResponse => reply({ error: "mock_record_not_found" }, 40
 export function createDevMockApi(scenario: PreviewScenario = "storefront") {
   const data = createDevMockFixtures(scenario);
   const refreshIncidentClock = createDemoIncidentClock(data.incidents);
-  const management = createManagementMocks(data);
+  let seedAutoIcon: ((project: MockRecord) => void) | null = null;
+  const management = createManagementMocks(data, (created) => {
+    seedAutoIcon?.(created);
+  });
+  const projectIcons = createDevMockProjectIcons(data.projects, management.isSignedIn);
+  seedAutoIcon = (project) => projectIcons.seedAutoIcon(project);
   const referralOffers = createReferralOfferMocks(management.isSignedIn);
   const adminAnalytics = createAdminAnalyticsMocks(management.isSignedIn);
   const analytics = createAnalyticsMocks(data);
@@ -206,6 +213,8 @@ export function createDevMockApi(scenario: PreviewScenario = "storefront") {
     if (read && path === "/v1/organizations") return reply({ organizations: [] });
     const published = publicStatus.handle(method, path, query, payload, origin);
     if (published) return published;
+    const projectIconResponse = projectIcons.handle(method, path, payload);
+    if (projectIconResponse) return projectIconResponse;
     const notification = notifications.handle(method, path, query, payload);
     if (notification) return notification;
     const managed = management.handle(method, path, query, payload);
@@ -277,8 +286,22 @@ export function createDevMockApi(scenario: PreviewScenario = "storefront") {
         ]
       });
     const project = /^\/v1\/projects\/([^/]+)$/.exec(path);
-    if (project && method === "PATCH")
-      return crud(
+    if (project && method === "PATCH") {
+      const parsedBody = objectSchema.safeParse(payload);
+      if (!parsedBody.success || Object.keys(parsedBody.data).length === 0) {
+        return reply({ error: "invalid_mock_payload" }, 400);
+      }
+      const nextPayload: Record<string, unknown> = { ...parsedBody.data };
+      if ("website_url" in nextPayload) {
+        const validated = ProjectWebsiteUrlSchema.nullable().safeParse(nextPayload["website_url"]);
+        if (!validated.success) {
+          return reply({ error: "invalid_mock_payload" }, 400);
+        }
+        nextPayload["website_url"] = validated.data;
+      }
+      const existing = data.projects.find((row) => row["project_id"] === project[1]);
+      const previousWebsiteUrl = existing?.["website_url"] ?? null;
+      const result = crud(
         data.projects,
         data.projects[0] ?? {},
         "project",
@@ -286,9 +309,21 @@ export function createDevMockApi(scenario: PreviewScenario = "storefront") {
         "project_id",
         project[1],
         method,
-        payload,
+        nextPayload,
         null
       );
+      if (
+        result.status === 200 &&
+        existing &&
+        "website_url" in nextPayload &&
+        existing["website_url"] &&
+        existing["website_url"] !== previousWebsiteUrl &&
+        existing["icon_source"] !== "custom"
+      ) {
+        projectIcons.seedAutoIcon(existing);
+      }
+      return result;
+    }
     const lists: Record<string, [string, MockRecord[]]> = {
       "/v1/incidents": ["incidents", data.incidents],
       "/v1/improvements": ["improvements", data.improvements],

@@ -115,10 +115,17 @@ it.each(["free", "solo"] as const)(
       "true"
     );
     expect(screen.getByRole("tabpanel", { name: "Weekly reviews" })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Improvements" })).toHaveAttribute(
-      "aria-current",
-      "page"
+    const sidebar = document.querySelector('[data-slot="sidebar"]');
+    expect(sidebar).not.toBeNull();
+    expect(
+      within(sidebar as HTMLElement).getByRole("link", { name: "Improvements" })
+    ).toHaveAttribute("aria-current", "page");
+    const breadcrumb = screen.getByRole("navigation", { name: "breadcrumb" });
+    expect(within(breadcrumb).getByRole("link", { name: "Improvements" })).toHaveAttribute(
+      "href",
+      "/improvements"
     );
+    expect(within(breadcrumb).getByText("Weekly reviews")).toHaveAttribute("aria-current", "page");
     expect(
       screen.queryByRole("button", { name: "Weekly review settings" })
     ).not.toBeInTheDocument();

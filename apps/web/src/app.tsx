@@ -16,14 +16,7 @@ import { LoginPage, SignupPage, GithubAuthCallbackPage } from "./pages/email-aut
 import { resolvePublicStatusRoute } from "./lib/public-status-routing.js";
 import { PublicStatusPage } from "./pages/public-status-page.js";
 import { LoaderCircleIcon } from "lucide-react";
-import React, {
-  createContext,
-  useContext,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState
-} from "react";
+import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   BrowserRouter,
@@ -57,8 +50,13 @@ import {
   ProjectRouteProvider,
   type ActiveProjectRoute
 } from "./components/system/project-route-context.js";
+import { WorkspaceProjectsProvider } from "./components/system/workspace-projects-context.js";
 import { SectionCards, useDashboardMetrics } from "./components/system/section-cards.js";
 import { SiteHeader } from "./components/system/site-header.js";
+import {
+  SiteHeaderProvider,
+  useSiteHeaderActionsTarget
+} from "./components/system/site-header-context.js";
 import { logout, type SessionRecord } from "./lib/api.js";
 import { loadDashboardAttentionIncidentPage } from "./lib/dashboard-incidents-today-data.js";
 import { getLocalDayWindow } from "./lib/incidents-today.js";
@@ -72,6 +70,7 @@ import { SessionProvider, useSession } from "./lib/session.js";
 import { cn } from "./lib/utils.js";
 import { BillingPage } from "./pages/billing-page.js";
 import { ImprovementsPage } from "./pages/improvements-page.js";
+import { ImprovementReviewDetailPage } from "./pages/improvement-review-detail-page.js";
 import { MemberTokensPage } from "./pages/member-tokens-page.js";
 import { ProjectsPage } from "./pages/management-pages.js";
 import { IncidentsPage } from "./pages/incidents-page.js";
@@ -130,8 +129,12 @@ export function App({ initialEntries }: AppProps): JSX.Element {
           <Route path="/health-status" element={<HealthStatusPage />} />
           <Route path="/improvements" element={<ImprovementsPage />} />
           <Route path="/improvements/reviews" element={<ImprovementsPage />} />
+          <Route path="/improvements/reviews/:reviewId" element={<ImprovementReviewDetailPage />} />
           <Route path="/analytics/workspace" element={<WorkspaceAnalyticsPage />} />
-          <Route path="/analytics/workspace/bundles" element={<WorkspaceAnalyticsPage />} />
+          <Route
+            path="/analytics/workspace/bundles"
+            element={<Navigate replace to="/analytics/workspace" />}
+          />
           <Route path="/billing" element={<BillingPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
           {isSystemEmailReviewEnabled() ? (
@@ -281,8 +284,6 @@ function ProtectedLayout(): JSX.Element {
   );
 }
 
-const HeaderActionsTarget = createContext<HTMLDivElement | null>(null);
-
 function ProtectedShell({
   session,
   setSession,
@@ -312,32 +313,34 @@ function ProtectedShell({
     <InternalAccessProvider>
       <DashboardSetupProvider session={session}>
         <WorkspaceHealthAlertProvider session={session}>
-          <ProjectRouteProvider value={{ activeProject, setActiveProject }}>
-            <SidebarProvider
-              style={
-                {
-                  "--sidebar-width": "calc(var(--spacing) * 72)",
-                  "--header-height": "calc(var(--spacing) * 12)"
-                } as React.CSSProperties
-              }
-            >
-              <AppSidebar variant="inset" session={session} onSignOut={handleSignOut} />
-              <SidebarInset>
-                <SiteHeader actionsRef={setHeaderActions} />
-                <HeaderActionsTarget.Provider value={headerActions}>
-                  <div
-                    data-slot="workspace-content"
-                    className={cn(
-                      "flex min-w-0 flex-1 flex-col gap-4 overflow-hidden [--workspace-inline-gutter:calc(var(--spacing)*3)] px-(--workspace-inline-gutter) py-4 sm:[--workspace-inline-gutter:calc(var(--spacing)*6)] sm:py-6",
-                      isDashboard && "md:gap-6"
-                    )}
-                  >
-                    {children}
-                  </div>
-                </HeaderActionsTarget.Provider>
-              </SidebarInset>
-            </SidebarProvider>
-          </ProjectRouteProvider>
+          <WorkspaceProjectsProvider>
+            <ProjectRouteProvider value={{ activeProject, setActiveProject }}>
+              <SiteHeaderProvider actionsTarget={headerActions}>
+                <SidebarProvider
+                  style={
+                    {
+                      "--sidebar-width": "calc(var(--spacing) * 72)",
+                      "--header-height": "calc(var(--spacing) * 12)"
+                    } as React.CSSProperties
+                  }
+                >
+                  <AppSidebar variant="inset" session={session} onSignOut={handleSignOut} />
+                  <SidebarInset>
+                    <SiteHeader actionsRef={setHeaderActions} />
+                    <div
+                      data-slot="workspace-content"
+                      className={cn(
+                        "flex min-w-0 flex-1 flex-col gap-4 overflow-x-clip [--workspace-inline-gutter:calc(var(--spacing)*3)] px-(--workspace-inline-gutter) py-4 sm:[--workspace-inline-gutter:calc(var(--spacing)*6)] sm:py-6",
+                        isDashboard && "md:gap-6"
+                      )}
+                    >
+                      {children}
+                    </div>
+                  </SidebarInset>
+                </SidebarProvider>
+              </SiteHeaderProvider>
+            </ProjectRouteProvider>
+          </WorkspaceProjectsProvider>
         </WorkspaceHealthAlertProvider>
       </DashboardSetupProvider>
     </InternalAccessProvider>
@@ -346,7 +349,7 @@ function ProtectedShell({
 
 function DashboardPage(): JSX.Element {
   const { session } = useSession();
-  const headerActions = useContext(HeaderActionsTarget);
+  const headerActions = useSiteHeaderActionsTarget();
   const [projectId, setProjectId] = useState<string | null>(null);
   const [period, setPeriod] = useState<"week" | "month">("week");
   const [revision, setRevision] = useState(0);

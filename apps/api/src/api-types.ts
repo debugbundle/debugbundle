@@ -43,6 +43,7 @@ import type {
   IngestionMetadataService,
   IngestionPersistenceService,
   AnalyticsIngestionPersistenceService,
+  FaviconFetchOptions,
   ObjectStoreClient,
   ObjectStoreReader,
   NoiseShieldStore,
@@ -256,7 +257,8 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
     >;
   };
   objectStoreReader: Pick<ObjectStoreReader, "getObject">;
-  objectStoreWriter?: Pick<ObjectStoreClient, "putObject">;
+  objectStoreWriter?: Pick<ObjectStoreClient, "putObject" | "deleteObject">;
+  projectIconFetchOptions?: FaviconFetchOptions;
   bundleRegeneration?: {
     requestRegeneration(input: {
       initiating_authority?: ProjectJobInitiator;

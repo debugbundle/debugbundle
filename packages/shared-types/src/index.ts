@@ -563,6 +563,8 @@ export {
   type ProjectColorTag
 } from "./project-color-tags.js";
 
+export * from "./project-icon.js";
+
 export * from "./analytics-flows.js";
 
 export * from "./analytics-query.js";

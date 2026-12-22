@@ -105,7 +105,11 @@ describe("web app — project probes", () => {
 
     render(<App initialEntries={["/projects/proj_123/probes"]} />);
 
-    expect(await screen.findByRole("tab", { name: /probes/i })).toBeInTheDocument();
+    const projectNav = await screen.findByRole("navigation", { name: "Project sections" });
+    expect(within(projectNav).getByRole("link", { name: /probes/i })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
     expect(await screen.findByText(/no active remote probes/i)).toBeInTheDocument();
 
     await user.click(
@@ -231,7 +235,11 @@ it.each([
     );
     render(<App initialEntries={["/projects/proj_123/probes"]} />);
     expect(await screen.findByText(message)).toBeVisible();
-    expect(screen.getByRole("tab", { name: /probes/i })).toBeVisible();
+    expect(
+      within(screen.getByRole("navigation", { name: "Project sections" })).getByRole("link", {
+        name: /probes/i
+      })
+    ).toBeVisible();
   }
 );
 

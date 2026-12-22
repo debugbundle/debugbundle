@@ -25,13 +25,15 @@ export function createDevMockFixtures(scenario: PreviewScenario = "storefront") 
     slug: string,
     color: string,
     events?: number,
-    requests?: number
+    requests?: number,
+    websiteUrl?: string | null
   ): MockRecord => ({
     ...dated(base.projects),
     project_id: id,
     name,
     slug,
     color_tag: color,
+    website_url: websiteUrl ?? null,
     owner_email: "demo@example.test",
     created_at: new Date(Date.parse(now) - 112 * 86400000).toISOString(),
     metrics: {
@@ -51,7 +53,8 @@ export function createDevMockFixtures(scenario: PreviewScenario = "storefront") 
           "storefront",
           "lime",
           28740,
-          83
+          83,
+          "https://storefront.example.test"
         ),
         project(
           "00000000-0000-4000-8000-000000000002",
@@ -59,7 +62,8 @@ export function createDevMockFixtures(scenario: PreviewScenario = "storefront") 
           "merchant-portal",
           "blue",
           8460,
-          32
+          32,
+          "https://merchant.example.test"
         ),
         project(
           "00000000-0000-4000-8000-000000000003",
@@ -67,17 +71,37 @@ export function createDevMockFixtures(scenario: PreviewScenario = "storefront") 
           "fulfilment-api",
           "orange",
           5480,
-          19
+          19,
+          "https://fulfilment.example.test"
         )
       ]
     : [
-        project("00000000-0000-4000-8000-000000000001", "SayCheese", "saycheese", "lime"),
-        project("00000000-0000-4000-8000-000000000002", "TaskTime App", "tasktime", "blue"),
+        project(
+          "00000000-0000-4000-8000-000000000001",
+          "SayCheese",
+          "saycheese",
+          "lime",
+          undefined,
+          undefined,
+          "https://saycheese.example.test"
+        ),
+        project(
+          "00000000-0000-4000-8000-000000000002",
+          "TaskTime App",
+          "tasktime",
+          "blue",
+          undefined,
+          undefined,
+          "https://tasktime.example.test"
+        ),
         project(
           "00000000-0000-4000-8000-000000000003",
           "Healthbrain Patients",
           "healthbrain-patients",
-          "emerald"
+          "emerald",
+          undefined,
+          undefined,
+          "https://healthbrain.example.test"
         )
       ];
   const check = (
@@ -444,7 +468,9 @@ export function createDevMockFixtures(scenario: PreviewScenario = "storefront") 
           ...structuredClone(base.analyticsSettings),
           settings: {
             ...structuredClone(base.analyticsSettings.settings),
-            enabled: p["project_id"] === "00000000-0000-4000-8000-000000000001"
+            enabled:
+              p["project_id"] === "00000000-0000-4000-8000-000000000001" ||
+              p["project_id"] === "00000000-0000-4000-8000-000000000002"
           }
         }
       ])

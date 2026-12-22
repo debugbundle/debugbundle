@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
 import {
+  buildReportCitationIndex,
+  buildReportKpis,
+  groupProjectReportMetrics,
+  reportMetricDeltaPresentation,
   reportPeriodLabel,
   reportRunPresentation,
   reportEvidenceSections,
@@ -175,4 +179,179 @@ it("ranks urgent sources by severity across projects without dropping selected w
     )
   );
   expect(doc).toEqual(before);
+});
+
+it("builds truthful 4-tile KPI summaries, deterministic citations, and semantic metric deltas", () => {
+  const doc = factualReportDocumentFixture(),
+    project = doc.report.facts.projects[0]!;
+  doc.report.facts.period = {
+    kind: "weekly",
+    starts_at: "2026-10-12T00:00:00.000Z",
+    ends_at: "2026-10-19T00:00:00.000Z",
+    duration_days: 7
+  };
+  doc.report.facts.previous_period = {
+    kind: "weekly",
+    starts_at: "2026-10-05T00:00:00.000Z",
+    ends_at: "2026-10-12T00:00:00.000Z",
+    duration_days: 7
+  };
+  doc.report.facts.metrics = [
+    {
+      ref: "m_new",
+      project_ref: project.ref,
+      key: "new_incidents",
+      current: 4,
+      previous: 8,
+      unit: "count",
+      current_complete: true,
+      previous_complete: true,
+      notes: []
+    },
+    {
+      ref: "m_res",
+      project_ref: project.ref,
+      key: "distinct_resolved_incidents",
+      current: 6,
+      previous: 3,
+      unit: "count",
+      current_complete: true,
+      previous_complete: true,
+      notes: []
+    },
+    {
+      ref: "m_crit",
+      project_ref: project.ref,
+      key: "open_critical_incidents",
+      current: 1,
+      previous: 0,
+      unit: "count",
+      current_complete: true,
+      previous_complete: true,
+      notes: []
+    },
+    {
+      ref: "m_total_checks",
+      project_ref: project.ref,
+      key: "total_checks",
+      current: 100,
+      previous: 100,
+      unit: "count",
+      current_complete: true,
+      previous_complete: true,
+      notes: []
+    },
+    {
+      ref: "m_ok_checks",
+      project_ref: project.ref,
+      key: "successful_checks",
+      current: 99,
+      previous: 100,
+      unit: "count",
+      current_complete: true,
+      previous_complete: true,
+      notes: []
+    },
+    {
+      ref: "m_sessions",
+      project_ref: project.ref,
+      key: "analytics_sessions",
+      current: 200,
+      previous: 150,
+      unit: "count",
+      current_complete: true,
+      previous_complete: true,
+      notes: []
+    }
+  ];
+  doc.report.facts = prepareReportModelInput(doc.report.facts);
+
+  const kpis = buildReportKpis(doc);
+  expect(kpis).toHaveLength(4);
+  expect(kpis[0]).toMatchObject({
+    id: "new_incidents",
+    value: "4",
+    delta: { direction: "down", tone: "positive" }
+  });
+  expect(kpis[1]).toMatchObject({ id: "resolved_work", value: "6", tone: "positive" });
+  expect(kpis[2]).toMatchObject({
+    id: "open_urgent",
+    value: "1",
+    tone: "destructive",
+    snapshot: true
+  });
+  expect(kpis[3]).toMatchObject({
+    id: "health_checks",
+    value: "99 / 100",
+    tone: "warning"
+  });
+  expect(kpis[3]!.value).not.toContain("%");
+
+  const citations = buildReportCitationIndex(doc);
+  expect(citations.markerFor(project.coverage_ref)).toBe("[1]");
+  expect(citations.labelFor("m_new")).toContain("New incidents");
+
+  const groups = groupProjectReportMetrics(doc.report.facts.metrics);
+  expect(groups.map((group) => group.id)).toEqual(["incidents", "health", "analytics"]);
+
+  const newDelta = reportMetricDeltaPresentation(doc.report.facts.metrics[0]!);
+  expect(newDelta).toMatchObject({ direction: "down", tone: "positive" });
+  const sessionsDelta = reportMetricDeltaPresentation(doc.report.facts.metrics[5]!);
+  expect(sessionsDelta).toMatchObject({ direction: "up", tone: "neutral" });
+
+  // Falls back cleanly to resolution_events when distinct_resolved_incidents is absent.
+  const fallbackDoc = factualReportDocumentFixture();
+  fallbackDoc.report.facts.metrics = [
+    {
+      ref: "m_res_events",
+      project_ref: fallbackDoc.report.facts.projects[0]!.ref,
+      key: "resolution_events",
+      current: 5,
+      previous: 2,
+      unit: "count",
+      current_complete: true,
+      previous_complete: true,
+      notes: []
+    }
+  ];
+  const fallbackKpis = buildReportKpis(fallbackDoc);
+  expect(fallbackKpis[1]).toMatchObject({
+    id: "resolved_work",
+    label: "Recorded resolutions",
+    value: "5",
+    tone: "positive"
+  });
+
+  // Minor isolated health check blips (<1% unsuccessful) stay calm neutral instead of warning orange.
+  const minorBlipDoc = factualReportDocumentFixture();
+  const blipProject = minorBlipDoc.report.facts.projects[0]!;
+  minorBlipDoc.report.facts.metrics = [
+    {
+      ref: "m_t",
+      project_ref: blipProject.ref,
+      key: "total_checks",
+      current: 1440,
+      previous: 1440,
+      unit: "count",
+      current_complete: true,
+      previous_complete: true,
+      notes: []
+    },
+    {
+      ref: "m_ok",
+      project_ref: blipProject.ref,
+      key: "successful_checks",
+      current: 1438,
+      previous: 1440,
+      unit: "count",
+      current_complete: true,
+      previous_complete: true,
+      notes: []
+    }
+  ];
+  expect(buildReportKpis(minorBlipDoc)[3]).toMatchObject({
+    id: "health_checks",
+    value: "1,438 / 1,440",
+    tone: "neutral"
+  });
 });

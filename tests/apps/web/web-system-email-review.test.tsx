@@ -42,9 +42,7 @@ describe("web app — system email review", () => {
     render(<App initialEntries={["/__dev/system-emails"]} />);
 
     expect(await screen.findByRole("heading", { name: /system emails/i })).toBeInTheDocument();
-    expect(
-      screen.getByText(/local-only review surface for every email debugbundle currently sends/i)
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /about/i })).toBeInTheDocument();
     expect(screen.getAllByText(/email sign-in code/i).length).toBeGreaterThan(0);
     expect(
       screen.getAllByText(/no-card trial ending soon \(3-day reminder\)/i).length

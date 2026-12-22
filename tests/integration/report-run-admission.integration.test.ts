@@ -23,7 +23,7 @@ runIntegration("atomic report run admission", () => {
   const pool = createIntegrationPool(),
     db = createQueryable(pool),
     definitions = createReportDefinitionStore(db),
-    store = createReportRunAdmissionStore(db, { profile: reportModelProfile("gpt-6.1-terra") });
+    store = createReportRunAdmissionStore(db, { profile: reportModelProfile("gemini-helium") });
   let org: string, project: string, owner: string, definition: string;
   const actor = () => ({ version: 1 as const, kind: "browser_session" as const, user_id: owner });
   const period = lastCompletedReportPeriod("monthly", "2026-11-01T00:00:00.000Z");
@@ -109,7 +109,7 @@ runIntegration("atomic report run admission", () => {
   it("records a scheduled quota skip once without allocating money or a job", async () => {
     for (let i = 0; i < 40; i++) await admit();
     const scheduled = createReportRunAdmissionStore(db, {
-      profile: reportModelProfile("gpt-6.1-terra"),
+      profile: reportModelProfile("gemini-helium"),
       record_scheduled_quota_skips: true
     });
     const input = {
@@ -327,7 +327,7 @@ runIntegration("atomic report run admission", () => {
     ]);
     const input = {
       attempt_id: randomUUID(),
-      profile: reportModelProfile("gpt-6.1-terra"),
+      profile: reportModelProfile("gemini-helium"),
       facts_sha256: "a".repeat(64),
       request_sha256: "b".repeat(64),
       input_tokens: 100
@@ -427,7 +427,7 @@ runIntegration("atomic report run admission", () => {
     });
     await expect(
       createReportRunAdmissionStore(db, {
-        profile: reportModelProfile("gpt-6.1-terra"),
+        profile: reportModelProfile("gemini-helium"),
         monthly_budget_nano_usd: 0
       }).admit({ ...command, request_id: randomUUID() })
     ).rejects.toThrow("report_ai_budget_exhausted");

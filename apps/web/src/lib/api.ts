@@ -256,6 +256,7 @@ export async function createProject(payload: {
   slug: string;
   environment_default: string;
   color_tag?: ProjectRecord["color_tag"];
+  website_url?: string | null;
   weekly_report_timezone?: string;
 }): Promise<ProjectRecord> {
   const body = await readJson<{
@@ -285,6 +286,7 @@ export async function updateProject(
     slug?: string;
     environment_default?: string;
     color_tag?: ProjectRecord["color_tag"];
+    website_url?: string | null;
   }
 ): Promise<ProjectRecord> {
   const body = await readJson<{
@@ -295,6 +297,61 @@ export async function updateProject(
       credentials: "include",
       headers: buildBrowserSessionHeaders(true),
       body: JSON.stringify(payload)
+    })
+  );
+
+  invalidateDashboardReads("/v1/projects");
+  return normalizeProjectRecord(body.project);
+}
+
+export async function uploadProjectIcon(projectId: string, file: File): Promise<ProjectRecord> {
+  const contentType = file.type || "image/png";
+  const headers = buildBrowserSessionHeaders(false);
+  headers["Content-Type"] = contentType;
+  const body = await readJson<{
+    project: Omit<ProjectRecord, "metrics"> & { metrics?: Partial<ProjectRecord["metrics"]> };
+  }>(
+    await fetch(`${API_BASE}/v1/projects/${projectId}/icon`, {
+      method: "POST",
+      credentials: "include",
+      headers,
+      body: file
+    })
+  );
+
+  invalidateDashboardReads("/v1/projects");
+  return normalizeProjectRecord(body.project);
+}
+
+export async function refreshProjectIcon(
+  projectId: string
+): Promise<{ saved: boolean; project: ProjectRecord }> {
+  const body = await readJson<{
+    saved: boolean;
+    project: Omit<ProjectRecord, "metrics"> & { metrics?: Partial<ProjectRecord["metrics"]> };
+  }>(
+    await fetch(`${API_BASE}/v1/projects/${projectId}/icon/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: buildBrowserSessionHeaders()
+    })
+  );
+
+  invalidateDashboardReads("/v1/projects");
+  return {
+    saved: body.saved,
+    project: normalizeProjectRecord(body.project)
+  };
+}
+
+export async function deleteProjectIcon(projectId: string): Promise<ProjectRecord> {
+  const body = await readJson<{
+    project: Omit<ProjectRecord, "metrics"> & { metrics?: Partial<ProjectRecord["metrics"]> };
+  }>(
+    await fetch(`${API_BASE}/v1/projects/${projectId}/icon`, {
+      method: "DELETE",
+      credentials: "include",
+      headers: buildBrowserSessionHeaders()
     })
   );
 
@@ -514,7 +571,11 @@ export async function createProjectProbeActivation(
 export async function listProjectAvailabilityChecks(
   projectId: string,
   limit = 20,
-  options: { refresh?: boolean; includeIncidentSeverity?: boolean; includeMaintenance?: boolean } = {}
+  options: {
+    refresh?: boolean;
+    includeIncidentSeverity?: boolean;
+    includeMaintenance?: boolean;
+  } = {}
 ): Promise<{ checks: AvailabilityCheckRecord[]; limits: AvailabilityCheckLimits }> {
   const path = `/v1/projects/${projectId}/availability-checks?limit=${encodeURIComponent(String(limit))}`;
   const read = (path: string): ReturnType<typeof listProjectAvailabilityChecks> =>
@@ -528,14 +589,28 @@ export async function listProjectAvailabilityChecks(
     try {
       return await read(path + fields.join(""));
     } catch (error) {
-      if (!(error instanceof ApiRequestError && error.status === 400 && error.code === "invalid_query")) throw error;
+      if (
+        !(
+          error instanceof ApiRequestError &&
+          error.status === 400 &&
+          error.code === "invalid_query"
+        )
+      )
+        throw error;
     }
   }
   if (options.includeMaintenance && options.includeIncidentSeverity) {
     try {
       return await read(`${path}&include_incident_severity=true`);
     } catch (error) {
-      if (!(error instanceof ApiRequestError && error.status === 400 && error.code === "invalid_query")) throw error;
+      if (
+        !(
+          error instanceof ApiRequestError &&
+          error.status === 400 &&
+          error.code === "invalid_query"
+        )
+      )
+        throw error;
     }
   }
   return read(path);
@@ -655,9 +730,13 @@ export async function listProjectAvailabilityCheckResults(
   includeMaintenance = false
 ): Promise<AvailabilityCheckResultRecord[]> {
   const path = `${API_BASE}/v1/projects/${projectId}/availability-checks/${checkId}/results?limit=${encodeURIComponent(String(limit))}`;
-  return (await readAvailabilityHistory(path, includeMaintenance, async (url) =>
-    readJson<{ results: AvailabilityCheckResultRecord[] }>(await fetch(url, { credentials: "include" }))
-  )).results;
+  return (
+    await readAvailabilityHistory(path, includeMaintenance, async (url) =>
+      readJson<{ results: AvailabilityCheckResultRecord[] }>(
+        await fetch(url, { credentials: "include" })
+      )
+    )
+  ).results;
 }
 
 export async function listProjectAvailabilityCheckDailyRollups(
@@ -669,7 +748,8 @@ export async function listProjectAvailabilityCheckDailyRollups(
   const body = await readAvailabilityHistory(
     `/v1/projects/${projectId}/availability-checks/${checkId}/daily-rollups?limit=${encodeURIComponent(String(limit))}`,
     options.includeMaintenance === true,
-    (path) => readDashboardJson<{ rollups: AvailabilityCheckDailyRollupRecord[] }>(path, "history", options)
+    (path) =>
+      readDashboardJson<{ rollups: AvailabilityCheckDailyRollupRecord[] }>(path, "history", options)
   );
 
   return body.rollups;
@@ -684,7 +764,14 @@ async function readAvailabilityHistory<T>(
     try {
       return await read(`${path}&include_maintenance=true`);
     } catch (error) {
-      if (!(error instanceof ApiRequestError && error.status === 400 && error.code === "invalid_query")) throw error;
+      if (
+        !(
+          error instanceof ApiRequestError &&
+          error.status === 400 &&
+          error.code === "invalid_query"
+        )
+      )
+        throw error;
     }
   }
   return read(path);

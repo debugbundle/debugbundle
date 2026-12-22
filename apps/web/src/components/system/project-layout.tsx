@@ -1,21 +1,20 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useState,
-  type ReactNode
-} from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
 
+import {
+  canViewProjectMembers,
+  resolveProjectSection,
+  type ProjectSection
+} from "../../lib/project-navigation.js";
 import { decodeProjectRouteKey, projectPath } from "../../lib/project-url.js";
 import { useDelayedVisibility } from "../../lib/use-delayed-visibility.js";
 import { CalloutCard } from "./callout-card.js";
 import { useProjectRoute } from "./project-route-context.js";
+import { useOptionalSiteHeader } from "./site-header-context.js";
+import { useOptionalWorkspaceProjects } from "./workspace-projects-context.js";
 import { Button } from "../ui/button.js";
 import { Skeleton } from "../ui/skeleton.js";
-import { Tabs, TabsContent, TabsList, TabsToolbar, TabsTrigger } from "../ui/tabs.js";
 import { listProjects, type ProjectRecord } from "../../lib/api.js";
 import {
   getProjectEffectiveRole,
@@ -25,39 +24,7 @@ import {
   isSharedProjectAccessSuspended
 } from "../../lib/project-access.js";
 
-const PROJECT_TABS = [
-  { value: "overview", label: "Overview", suffix: "" },
-  { value: "incidents", label: "Incidents", suffix: "/incidents" },
-  { value: "improvements", label: "Improvements", suffix: "/improvements" },
-  { value: "health", label: "Health", suffix: "/health" },
-  { value: "security", label: "Security", suffix: "/security" },
-  { value: "analytics", label: "Analytics", suffix: "/analytics" },
-  { value: "bundles", label: "Bundles", suffix: "/bundles" },
-  { value: "alerts", label: "Alerts", suffix: "/alerts" },
-  { value: "probes", label: "Probes", suffix: "/probes" },
-  { value: "webhooks", label: "Webhooks", suffix: "/webhooks" },
-  { value: "github", label: "GitHub", suffix: "/github" },
-  { value: "tokens", label: "Tokens", suffix: "/tokens" },
-  { value: "members", label: "Members", suffix: "/members" },
-  { value: "settings", label: "Settings", suffix: "/settings" }
-] as const;
-
-function canViewProjectMembers(project: ProjectRecord): boolean {
-  const effectiveRole = getProjectEffectiveRole(project);
-  return (
-    effectiveRole === "owner" ||
-    effectiveRole === "admin" ||
-    effectiveRole === "member" ||
-    effectiveRole === "viewer"
-  );
-}
-
-export type ProjectTab = (typeof PROJECT_TABS)[number]["value"];
-
-function resolveActiveTab(pathname: string): ProjectTab {
-  const segment = pathname.split("/")[3]?.toLowerCase();
-  return PROJECT_TABS.find((tab) => tab.value === segment)?.value ?? "overview";
-}
+export type ProjectTab = ProjectSection;
 
 export interface ProjectContext {
   project: ProjectRecord;
@@ -69,16 +36,13 @@ export interface ProjectContext {
   onProjectUpdated: (project: ProjectRecord) => void;
 }
 
-const ProjectTabActionsTarget = createContext<HTMLDivElement | null>(null);
-
 export function ProjectTabActions({ children }: { children: ReactNode }): JSX.Element | null {
-  const target = useContext(ProjectTabActionsTarget);
+  const siteHeader = useOptionalSiteHeader();
   if (children == null || children === false) return null;
-  return target ? (
-    createPortal(children, target)
-  ) : (
-    <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
-  );
+  if (siteHeader !== null) {
+    return siteHeader.actionsTarget ? createPortal(children, siteHeader.actionsTarget) : null;
+  }
+  return <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>;
 }
 
 export function ProjectLayout({ verified = false }: { verified?: boolean }): JSX.Element {
@@ -98,8 +62,15 @@ function ProjectScope({
   const location = useLocation();
   const navigate = useNavigate();
   const { setActiveProject } = useProjectRoute();
-  const [project, setProject] = useState<ProjectRecord | null | undefined>(undefined);
-  const [tabActions, setTabActions] = useState<HTMLDivElement | null>(null);
+  const workspaceProjects = useOptionalWorkspaceProjects();
+  const workspaceList = workspaceProjects?.projects;
+  const workspaceFailed = workspaceProjects?.failed ?? false;
+  const matchedWorkspaceProject =
+    workspaceList?.find((candidate) => candidate.project_id === projectId) ?? undefined;
+
+  const [project, setProject] = useState<ProjectRecord | null | undefined>(
+    () => matchedWorkspaceProject
+  );
 
   const effectiveRole = project ? getProjectEffectiveRole(project) : null;
   const canViewSecurity = Boolean(project);
@@ -109,12 +80,12 @@ function ProjectScope({
   const canManageSecuritySources = Boolean(
     verified && (effectiveRole === "owner" || effectiveRole === "admin")
   );
-  const activeTab = resolveActiveTab(location.pathname);
+  const activeSection = resolveProjectSection(location.pathname);
   // Preserve legacy links (?security= on Alerts or ?finding= on Security).
   const legacyFinding =
-    activeTab === "alerts"
+    activeSection === "alerts"
       ? new URLSearchParams(location.search).get("security")
-      : activeTab === "security"
+      : activeSection === "security"
         ? new URLSearchParams(location.search).get("finding")
         : null;
   const showLoading = useDelayedVisibility(project === undefined);
@@ -123,35 +94,78 @@ function ProjectScope({
   useEffect(() => {
     let current = true;
 
+    if (matchedWorkspaceProject !== undefined) {
+      setProject(matchedWorkspaceProject);
+      return () => {
+        current = false;
+      };
+    }
+
+    // When WorkspaceProjectsProvider is mounted and still loading its initial list,
+    // wait for it instead of firing a duplicate GET /v1/projects request.
+    if (workspaceProjects !== null && workspaceList === null && !workspaceFailed) {
+      return () => {
+        current = false;
+      };
+    }
+
     void (async () => {
+      if (workspaceProjects !== null && workspaceList !== null) {
+        const retained = await listProjects(projectId);
+        if (current) {
+          setProject(retained.find((candidate) => candidate.project_id === projectId) ?? null);
+        }
+        return;
+      }
+
       const projects = await listProjects();
       if (!current) return;
       const selected = projects.find((candidate) => candidate.project_id === projectId);
       if (selected !== undefined) setProject(selected);
       else {
         const retained = await listProjects(projectId);
-        if (current)
+        if (current) {
           setProject(retained.find((candidate) => candidate.project_id === projectId) ?? null);
+        }
       }
     })().catch(() => {
       if (current) setProject(null);
     });
+
     return () => {
       current = false;
     };
-  }, [projectId, setActiveProject]);
+  }, [matchedWorkspaceProject, projectId, workspaceFailed, workspaceList, workspaceProjects]);
 
   useLayoutEffect(() => {
-    if (project === null || project === undefined) {
+    if (project === undefined) {
       return;
     }
 
-    setActiveProject({
-      projectId,
-      projectName: project.name,
-      relationship: getProjectRelationship(project),
-      sharingState: getProjectSharingState(project)
-    });
+    if (project === null) {
+      setActiveProject({
+        projectId,
+        projectName: "Project",
+        relationship: "owned",
+        sharingState: "private",
+        unavailable: true
+      });
+    } else {
+      setActiveProject({
+        projectId,
+        projectName: project.name,
+        relationship: getProjectRelationship(project),
+        sharingState: getProjectSharingState(project),
+        colorTag: project.color_tag,
+        websiteUrl: project.website_url ?? null,
+        iconUrl: project.icon_url ?? null,
+        iconUpdatedAt: project.icon_updated_at ?? null,
+        environmentDefault: project.environment_default,
+        canonicalPath: projectPath(project),
+        suspended: isSharedProjectAccessSuspended(project),
+        project
+      });
+    }
 
     return () => {
       setActiveProject((current) => {
@@ -166,22 +180,22 @@ function ProjectScope({
 
   function handleProjectUpdated(nextProject: ProjectRecord): void {
     setProject(nextProject);
+    workspaceProjects?.upsertProject(nextProject);
     setActiveProject({
       projectId: nextProject.project_id,
       projectName: nextProject.name,
       relationship: getProjectRelationship(nextProject),
-      sharingState: getProjectSharingState(nextProject)
+      sharingState: getProjectSharingState(nextProject),
+      colorTag: nextProject.color_tag,
+      websiteUrl: nextProject.website_url ?? null,
+      iconUrl: nextProject.icon_url ?? null,
+      iconUpdatedAt: nextProject.icon_updated_at ?? null,
+      environmentDefault: nextProject.environment_default,
+      canonicalPath: projectPath(nextProject),
+      suspended: isSharedProjectAccessSuspended(nextProject),
+      project: nextProject
     });
   }
-
-  const visibleTabs =
-    project === null || project === undefined
-      ? PROJECT_TABS
-      : PROJECT_TABS.filter(
-          (tab) =>
-            (tab.value !== "members" || canViewProjectMembers(project)) &&
-            (tab.value !== "security" || canViewSecurity)
-        );
 
   useEffect(() => {
     if (!project || canonicalPath === null || isSharedProjectAccessSuspended(project)) return;
@@ -205,18 +219,12 @@ function ProjectScope({
     }
   }, [canViewSecurity, legacyFinding, canonicalPath, location, navigate, project]);
 
-  function handleTabChange(value: string): void {
-    const tab = visibleTabs.find((t) => t.value === value);
-    if (tab && canonicalPath) void navigate(canonicalPath + tab.suffix);
-  }
-
   if (project === undefined) {
     return (
       <div className="min-h-64 space-y-4" aria-busy="true">
         {showLoading && (
           <>
             <Skeleton className="h-10 w-64" />
-            <Skeleton className="h-10 w-full" />
             <Skeleton className="h-44 w-full" />
           </>
         )}
@@ -239,7 +247,7 @@ function ProjectScope({
     );
   }
 
-  if (activeTab === "members" && !canViewProjectMembers(project)) {
+  if (activeSection === "members" && !canViewProjectMembers(project)) {
     return <Navigate replace to={projectPath(project)} />;
   }
 
@@ -267,35 +275,20 @@ function ProjectScope({
   if (legacyFinding && canViewSecurity) return <div aria-busy="true" />;
 
   return (
-    <div className="min-w-0 space-y-6">
-      <Tabs activationMode="manual" value={activeTab} onValueChange={handleTabChange}>
-        <TabsToolbar actionsRef={setTabActions}>
-          <TabsList aria-label="Project sections" className="min-w-max justify-start">
-            {visibleTabs.map((tab) => (
-              <TabsTrigger key={tab.value} value={tab.value} className="shrink-0 flex-none px-3">
-                {tab.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </TabsToolbar>
-        <TabsContent value={activeTab} className="mt-2 text-base">
-          <ProjectTabActionsTarget.Provider value={tabActions}>
-            <Outlet
-              context={
-                {
-                  project,
-                  projectId,
-                  canViewSecurity,
-                  canTriageSecurity,
-                  canManageSecuritySources,
-                  projectPath: canonicalPath ?? projectPath(project),
-                  onProjectUpdated: handleProjectUpdated
-                } satisfies ProjectContext
-              }
-            />
-          </ProjectTabActionsTarget.Provider>
-        </TabsContent>
-      </Tabs>
+    <div className="flex min-w-0 flex-col gap-4">
+      <Outlet
+        context={
+          {
+            project,
+            projectId,
+            canViewSecurity,
+            canTriageSecurity,
+            canManageSecuritySources,
+            projectPath: canonicalPath ?? projectPath(project),
+            onProjectUpdated: handleProjectUpdated
+          } satisfies ProjectContext
+        }
+      />
     </div>
   );
 }

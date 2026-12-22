@@ -36,7 +36,8 @@ describe("api-default-dependency-mocks accounts", () => {
       "reproductions",
       "analytics-events",
       "analytics-journeys",
-      "analytics-bundles"
+      "analytics-bundles",
+      "project-icons"
     ];
     expect(
       objectStore.deleteObjectsByPrefix.mock.calls.map(([prefix]) => String(prefix)).sort()
@@ -52,7 +53,7 @@ describe("api-default-dependency-mocks accounts", () => {
         project_id: "root"
       })
     ).toEqual(project);
-    expect(objectStore.deleteObjectsByPrefix).toHaveBeenCalledTimes(14);
+    expect(objectStore.deleteObjectsByPrefix).toHaveBeenCalledTimes(16);
   });
   it("should enrich account exports with stored artifacts and error fallbacks", async (): Promise<void> => {
     createPostgresAccountStoreMock.mockReturnValue({
@@ -221,7 +222,7 @@ describe("api-default-dependency-mocks accounts", () => {
       deleted_project_ids: ["proj_1", "proj_2"],
       user_deleted: true
     });
-    expect(objectStore.deleteObjectsByPrefix).toHaveBeenCalledTimes(14);
+    expect(objectStore.deleteObjectsByPrefix).toHaveBeenCalledTimes(16);
     expect(objectStore.deleteObjectsByPrefix.mock.calls).toEqual(
       expect.arrayContaining([
         ["raw-events/proj_1/"],
@@ -231,13 +232,15 @@ describe("api-default-dependency-mocks accounts", () => {
         ["analytics-events/proj_1/"],
         ["analytics-journeys/proj_1/"],
         ["analytics-bundles/proj_1/"],
+        ["project-icons/proj_1/"],
         ["raw-events/proj_2/"],
         ["bundles/proj_2/"],
         ["improvement-bundles/proj_2/"],
         ["reproductions/proj_2/"],
         ["analytics-events/proj_2/"],
         ["analytics-journeys/proj_2/"],
-        ["analytics-bundles/proj_2/"]
+        ["analytics-bundles/proj_2/"],
+        ["project-icons/proj_2/"]
       ])
     );
     expect(objectStore.deleteObject).toHaveBeenCalledWith({

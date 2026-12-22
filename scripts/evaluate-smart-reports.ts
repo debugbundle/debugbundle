@@ -11,6 +11,7 @@ import {
   createReportModelClient,
   type ReportModelClient
 } from "../packages/smart-reports/src/model-client.js";
+import { ACTIVE_REPORT_MODEL_ID } from "../packages/smart-reports/src/model-cost.js";
 import { buildReportModelRequest } from "../packages/smart-reports/src/model-request.js";
 
 async function protectedKey(path: string): Promise<string> {
@@ -73,9 +74,9 @@ async function main(): Promise<void> {
       JSON.stringify({
         summary,
         fixture_hash: fixtureHash,
-        variant_models: { A: "gpt-6-luna", B: "gpt-6.1-terra" },
+        variant_models: { A: ACTIVE_REPORT_MODEL_ID },
         cost_note:
-          "Conservative computed USD cost including regional premium; unresolved reservations remain held."
+          "Conservative computed USD cost at standard Gemini Helium rates; unresolved reservations remain held."
       }) + "\n"
     );
   } finally {

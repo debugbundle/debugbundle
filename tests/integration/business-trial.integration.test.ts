@@ -116,7 +116,7 @@ runIntegration("Business no-card trial lifecycle", () => {
       }
     });
     const store = createReportRunAdmissionStore(db, {
-      profile: reportModelProfile("gpt-6.1-terra")
+      profile: reportModelProfile("gemini-helium")
     });
     const admit = () =>
       store.admit({

@@ -10,7 +10,8 @@ import { GITHUB_OAUTH_ISSUER } from "../../../packages/auth/src/index.js";
 import {
   MAX_BILLING_ADDITIONAL_CAPACITY_UNITS,
   MemberTokenScopeDeclarationSchema,
-  ProjectColorTagSchema
+  ProjectColorTagSchema,
+  ProjectWebsiteUrlSchema
 } from "../../../packages/shared-types/src/index.js";
 import { z } from "zod";
 
@@ -881,6 +882,7 @@ export const CreateProjectBodySchema = z
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
     environment_default: z.string().min(1).max(50).default("production"),
     color_tag: ProjectColorTagSchema.nullable().default(null),
+    website_url: ProjectWebsiteUrlSchema.nullable().optional(),
     weekly_report_timezone: z
       .string()
       .min(1)
@@ -899,7 +901,8 @@ export const UpdateProjectBodySchema = z
       .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
       .optional(),
     environment_default: z.string().min(1).max(50).optional(),
-    color_tag: ProjectColorTagSchema.nullable().optional()
+    color_tag: ProjectColorTagSchema.nullable().optional(),
+    website_url: ProjectWebsiteUrlSchema.nullable().optional()
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {

@@ -9,6 +9,7 @@ import { AVAILABILITY_MAINTENANCE_MIGRATION } from "../../../packages/storage/sr
 import { PROJECT_INVITE_RESEND_MIGRATION } from "../../../packages/storage/src/project-invite-resend-schema.js";
 import { SECURITY_MIGRATION } from "../../../packages/storage/src/security-schema.js";
 import { NOISE_SHIELD_MIGRATION } from "../../../packages/storage/src/noise-shield-schema.js";
+import { PROJECT_ICON_MIGRATION } from "../../../packages/storage/src/project-icon-schema.js";
 import { INCIDENT_TRENDS_MIGRATION } from "../../../packages/storage/src/incident-trends-schema.js";
 import { REQUEST_ROUTE_EVIDENCE_MIGRATION } from "../../../packages/storage/src/request-route-evidence-schema.js";
 import { AVAILABILITY_SEVERITY_MIGRATION } from "../../../packages/storage/src/availability-severity-schema.js";
@@ -497,7 +498,8 @@ describe("storage schema migrations", () => {
       REQUEST_ROUTE_EVIDENCE_MIGRATION.id,
       INCIDENT_TRENDS_MIGRATION.id,
       SECURITY_MIGRATION.id,
-      NOISE_SHIELD_MIGRATION.id
+      NOISE_SHIELD_MIGRATION.id,
+      PROJECT_ICON_MIGRATION.id
     ]);
     expect(result.already_applied).toEqual(
       STORAGE_SCHEMA_MIGRATIONS.filter(
@@ -523,7 +525,8 @@ describe("storage schema migrations", () => {
             REQUEST_ROUTE_EVIDENCE_MIGRATION.id,
             INCIDENT_TRENDS_MIGRATION.id,
             SECURITY_MIGRATION.id,
-            NOISE_SHIELD_MIGRATION.id
+            NOISE_SHIELD_MIGRATION.id,
+            PROJECT_ICON_MIGRATION.id
           ].includes(migration.id)
       ).map((migration) => migration.id)
     );
@@ -616,6 +619,43 @@ describe("storage schema migrations", () => {
     } finally {
       mutatedMigrations.splice(0, mutatedMigrations.length, ...originalMigrations);
     }
+  });
+
+  it("should add nullable project website URL and icon metadata via an ordered additive migration and fail closed when incomplete", async (): Promise<void> => {
+    const migration = STORAGE_SCHEMA_MIGRATIONS.find(
+      (entry) => entry.id === PROJECT_ICON_MIGRATION.id
+    );
+    expect(migration).toBeDefined();
+    const sql = migration!.statements.join("\n");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS website_url text");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS icon_object_key text");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS icon_content_type text");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS icon_source text");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS icon_updated_at timestamptz");
+    expect(sql).not.toMatch(/DROP TABLE|DROP COLUMN|DELETE FROM|TRUNCATE/);
+
+    const appliedRows = STORAGE_SCHEMA_MIGRATIONS.map((entry) => ({
+      id: entry.id,
+      checksum: entry.checksum
+    }));
+    const query = vi.fn(async (sqlText: string) => {
+      if (sqlText.includes("to_regclass('public.storage_migration_ledger')")) {
+        return { rows: [{ relation_name: "storage_migration_ledger" }] };
+      }
+      if (sqlText.includes("SELECT id, checksum")) {
+        return { rows: appliedRows };
+      }
+      if (sqlText.includes("table_name = 'projects'") && sqlText.includes("'icon_object_key'")) {
+        return { rows: [{ ready: false, available: false }] };
+      }
+      return {
+        rows: [{ project_service_schema_available: true, available: true, ready: true, ok: true }]
+      };
+    });
+
+    await expect(assertStorageSchemaMigrationsApplied({ query } as Queryable)).rejects.toThrow(
+      "project_icon_schema_incomplete"
+    );
   });
 
   it("should leave the ledger empty when the schema is not at the current baseline", async (): Promise<void> => {

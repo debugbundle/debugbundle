@@ -190,7 +190,11 @@ export function ProjectsPage(): JSX.Element {
                       }}
                     >
                       <TableCell className="font-medium">
-                        <ProjectNameWithAccessIndicator project={project} showColorTag />
+                        <ProjectNameWithAccessIndicator
+                          project={project}
+                          showAvatar
+                          avatarSize="sm"
+                        />
                       </TableCell>
                       <TableCell>{project.slug}</TableCell>
                       <TableCell>

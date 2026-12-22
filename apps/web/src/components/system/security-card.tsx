@@ -27,14 +27,7 @@ import {
   SelectValue
 } from "../ui/select.js";
 import { Skeleton } from "../ui/skeleton.js";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from "../ui/table.js";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.js";
 import { CursorPaginationControls } from "./cursor-pagination-controls.js";
 import { MetadataSeparator } from "./metadata-separator.js";
 import { ProjectResourceEmptyState } from "./project-resource-empty-state.js";
@@ -225,26 +218,6 @@ export function SecurityCard({
             </Notice>
           ) : null}
 
-          {canTriageSecurity ? (
-            <SelectableTableActions
-              selectedCount={selection.selectedCount}
-              itemLabel="finding"
-              focusTargetId="security-status-filter"
-              isBusy={bulkBusy !== null}
-              primaryActionLabel={
-                bulkBusy === "resolve" ? "Resolving..." : "Mark selected resolved"
-              }
-              secondaryActionLabel={
-                bulkBusy === "reopen" ? "Reopening..." : "Reopen selected"
-              }
-              primaryActionDisabled={resolvableSelectedIds.length === 0}
-              secondaryActionDisabled={reopenableSelectedIds.length === 0}
-              onPrimaryAction={() => void runBulk("resolve")}
-              onSecondaryAction={() => void runBulk("reopen")}
-              className="hidden sm:flex"
-            />
-          ) : null}
-
           {data === null ? (
             showLoading ? (
               <div className="space-y-3">
@@ -350,12 +323,7 @@ export function SecurityCard({
                       </TableCell>
                       <TableTimestampCell value={finding.last_at} />
                       <TableCell className="text-right">
-                        <Button
-                          asChild
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={`Open ${label}`}
-                        >
+                        <Button asChild variant="ghost" size="icon-sm" aria-label={`Open ${label}`}>
                           <a
                             href={detailHref}
                             onClick={(e) => {
@@ -386,6 +354,7 @@ export function SecurityCard({
             }}
             ariaLabel="Security findings per page"
             disabled={isLoading}
+            className={selection.selectedCount > 0 ? "pb-28 sm:pb-4" : undefined}
           >
             <CursorPaginationControls
               embedded
@@ -407,21 +376,37 @@ export function SecurityCard({
       </Card>
 
       {canTriageSecurity ? (
-        <StickyMobileTableActions
-          selectedCount={selection.selectedCount}
-          focusTargetId="security-status-filter"
-          totalCount={visibleIds.length}
-          allSelected={selection.allSelected}
-          isBusy={bulkBusy !== null}
-          primaryActionLabel={bulkBusy === "resolve" ? "Resolving..." : "Mark resolved"}
-          secondaryActionLabel={bulkBusy === "reopen" ? "Reopening..." : "Reopen"}
-          primaryActionDisabled={resolvableSelectedIds.length === 0}
-          secondaryActionDisabled={reopenableSelectedIds.length === 0}
-          onToggleSelectAll={selection.toggleSelectAll}
-          onClearSelection={selection.clearSelection}
-          onPrimaryAction={() => void runBulk("resolve")}
-          onSecondaryAction={() => void runBulk("reopen")}
-        />
+        <>
+          <SelectableTableActions
+            selectedCount={selection.selectedCount}
+            itemLabel="finding"
+            focusTargetId="security-status-filter"
+            isBusy={bulkBusy !== null}
+            primaryActionLabel={bulkBusy === "resolve" ? "Resolving..." : "Mark selected resolved"}
+            secondaryActionLabel={bulkBusy === "reopen" ? "Reopening..." : "Reopen selected"}
+            primaryActionDisabled={resolvableSelectedIds.length === 0}
+            secondaryActionDisabled={reopenableSelectedIds.length === 0}
+            onClearSelection={selection.clearSelection}
+            onPrimaryAction={() => void runBulk("resolve")}
+            onSecondaryAction={() => void runBulk("reopen")}
+            className="hidden sm:flex"
+          />
+          <StickyMobileTableActions
+            selectedCount={selection.selectedCount}
+            focusTargetId="security-status-filter"
+            totalCount={visibleIds.length}
+            allSelected={selection.allSelected}
+            isBusy={bulkBusy !== null}
+            primaryActionLabel={bulkBusy === "resolve" ? "Resolving..." : "Mark resolved"}
+            secondaryActionLabel={bulkBusy === "reopen" ? "Reopening..." : "Reopen"}
+            primaryActionDisabled={resolvableSelectedIds.length === 0}
+            secondaryActionDisabled={reopenableSelectedIds.length === 0}
+            onToggleSelectAll={selection.toggleSelectAll}
+            onClearSelection={selection.clearSelection}
+            onPrimaryAction={() => void runBulk("resolve")}
+            onSecondaryAction={() => void runBulk("reopen")}
+          />
+        </>
       ) : null}
 
       <SecurityMonitoringCard

@@ -186,7 +186,7 @@ export function ImprovementsPage(): JSX.Element {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader description="Improvement opportunities and weekly evidence-backed priorities across this workspace." />
+      <PageHeader description="Actionable improvement opportunities and weekly evidence-backed action plans across this workspace." />
       <Tabs
         value={activeView}
         onValueChange={(value) => {
@@ -198,7 +198,7 @@ export function ImprovementsPage(): JSX.Element {
           <TabsTrigger value="opportunities">Opportunities</TabsTrigger>
           <TabsTrigger value="reviews">Weekly reviews</TabsTrigger>
         </TabsList>
-        <TabsContent value="opportunities" className="min-w-0">
+        <TabsContent value="opportunities" className="min-w-0 space-y-4">
           {!hostedImprovementsEnabled ? (
             <HostedImprovementsUpgradeCallout scope="workspace" />
           ) : (
@@ -281,58 +281,23 @@ export function ImprovementsPage(): JSX.Element {
                   }
                 >
                   {() => (
-                    <div className="flex flex-col gap-4">
-                      <SelectableTableActions
-                        focusTargetId="workspace-improvements-title"
-                        className="hidden sm:flex"
-                        itemLabel="improvement"
-                        selectedCount={selection.selectedCount}
-                        isBusy={bulkAction !== null}
-                        primaryActionLabel={
-                          bulkAction === "resolved"
-                            ? "Marking resolved..."
-                            : "Mark selected resolved"
+                    <ImprovementsTable
+                      improvements={sortedImprovements}
+                      sort={sort}
+                      onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                      selectedImprovementIds={selection.selectedIdSet}
+                      onToggleImprovementSelection={selection.toggleId}
+                      onToggleSelectAll={selection.toggleSelectAll}
+                      onImprovementRowClick={(event, improvement) => {
+                        if (shouldIgnoreTableRowActivation(event.target)) {
+                          return;
                         }
-                        secondaryActionLabel={
-                          bulkAction === "unresolved"
-                            ? "Marking unresolved..."
-                            : "Mark selected unresolved"
-                        }
-                        primaryActionDisabled={
-                          selection.selectedCount === 0 ||
-                          selectedImprovements.every(
-                            (improvement) => improvement.status === "resolved"
-                          )
-                        }
-                        secondaryActionDisabled={
-                          selection.selectedCount === 0 ||
-                          selectedImprovements.every((improvement) => improvement.status === "open")
-                        }
-                        onPrimaryAction={() => {
-                          void handleBulkImprovementAction("resolved");
-                        }}
-                        onSecondaryAction={() => {
-                          void handleBulkImprovementAction("unresolved");
-                        }}
-                      />
-                      <ImprovementsTable
-                        improvements={sortedImprovements}
-                        sort={sort}
-                        onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                        selectedImprovementIds={selection.selectedIdSet}
-                        onToggleImprovementSelection={selection.toggleId}
-                        onToggleSelectAll={selection.toggleSelectAll}
-                        onImprovementRowClick={(event, improvement) => {
-                          if (shouldIgnoreTableRowActivation(event.target)) {
-                            return;
-                          }
 
-                          void navigate(
-                            `/projects/${improvement.project_id}/improvements/${improvement.improvement_id}`
-                          );
-                        }}
-                      />
-                    </div>
+                        void navigate(
+                          `/projects/${improvement.project_id}/improvements/${improvement.improvement_id}`
+                        );
+                      }}
+                    />
                   )}
                 </ResourceListState>
               </CardContent>
@@ -356,6 +321,34 @@ export function ImprovementsPage(): JSX.Element {
               </TableListFooter>
             </Card>
           )}
+          <SelectableTableActions
+            focusTargetId="workspace-improvements-title"
+            className="hidden sm:flex"
+            itemLabel="improvement"
+            selectedCount={selection.selectedCount}
+            isBusy={bulkAction !== null}
+            primaryActionLabel={
+              bulkAction === "resolved" ? "Marking resolved..." : "Mark selected resolved"
+            }
+            secondaryActionLabel={
+              bulkAction === "unresolved" ? "Marking unresolved..." : "Mark selected unresolved"
+            }
+            primaryActionDisabled={
+              selection.selectedCount === 0 ||
+              selectedImprovements.every((improvement) => improvement.status === "resolved")
+            }
+            secondaryActionDisabled={
+              selection.selectedCount === 0 ||
+              selectedImprovements.every((improvement) => improvement.status === "open")
+            }
+            onClearSelection={selection.clearSelection}
+            onPrimaryAction={() => {
+              void handleBulkImprovementAction("resolved");
+            }}
+            onSecondaryAction={() => {
+              void handleBulkImprovementAction("unresolved");
+            }}
+          />
           <StickyMobileTableActions
             focusTargetId="workspace-improvements-title"
             selectedCount={selection.selectedCount}

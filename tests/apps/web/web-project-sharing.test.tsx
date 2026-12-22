@@ -230,7 +230,11 @@ describe("web app — project sharing", () => {
     render(<App initialEntries={["/projects/proj_shared"]} />);
 
     expect(await screen.findByText(/project details/i)).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /members/i })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: "Project sections" })).getByRole("link", {
+        name: /members/i
+      })
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(document.querySelectorAll('[aria-label="Shared project"]')).toHaveLength(1);
     });
@@ -320,7 +324,7 @@ describe("web app — project sharing", () => {
     expect(
       screen.getByText(/owner@example.com's current plan no longer includes project sharing/i)
     ).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: /members/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Project sections" })).not.toBeInTheDocument();
   });
 
   it("invites collaborators, updates roles, removes access, and cancels invites from the members tab", async () => {
@@ -403,10 +407,8 @@ describe("web app — project sharing", () => {
 
     expect(await screen.findByText(/casey@example.com/i)).toBeInTheDocument();
 
-    const toolbar = screen
-      .getByRole("tablist", { name: "Project sections" })
-      .closest('[data-slot="tabs-toolbar"]') as HTMLElement;
-    await user.click(within(toolbar).getByRole("button", { name: /invite collaborator/i }));
+    const actionsBar = document.querySelector('[data-slot="site-header-actions"]') as HTMLElement;
+    await user.click(within(actionsBar).getByRole("button", { name: /invite collaborator/i }));
     await user.type(screen.getByLabelText(/email address/i), "newbie@example.com");
     await user.click(screen.getByRole("button", { name: /send invite/i }));
 

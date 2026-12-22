@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import {
   maximumReportRunCost,
   ReportModelIdSchema,
@@ -7,7 +8,7 @@ import {
 } from "./model-cost.js";
 import { type ReportModelFacts } from "./model-evidence.js";
 import { projectReportNarrativeFacts, compactReportModelPayload } from "./model-projection.js";
-import { reportNarrativeJsonSchema } from "./model-narrative.js";
+import { ReportNarrativeSchema, reportNarrativeJsonSchema } from "./model-narrative.js";
 import { protectRestrictedReportFacts } from "./report-identity.js";
 import {
   compactReportSecurityForModel,
@@ -24,8 +25,51 @@ Each highlight has a kind. recorded_resolution may cite currently resolved sourc
 Priorities cite active open/regressed sources only. Include every selected critical active source, including old issues without new-period activity. Each project with selected high/critical active sources needs priority representation. Group related work within a project to stay within the priority limit; cite the grouped sources. High volume in a noisy project cannot displace another project's critical/high work. Recommend concrete bounded investigation, reproduction or verification justified by available evidence; never invent a specific diagnosis or claim an action was performed. Do not invent urgent work for a quiet case.
 Every partial/unavailable project coverage needs a limitation citing its coverage_ref. Combine shared coverage limitations in a concise entry citing all affected coverage refs. Explain selection_notes and restricted-mode narrative limits when present. Restricted mode does not permit guessed exception details, endpoints or technical causes. The overview and all text entries require real supporting references. Keep highlights selective and group related priorities per project; the narrative must fit the output budget. Be clear, concise and useful; avoid repeating the same fact across sections.`;
 
+const GEMINI_CARDINALITY_INSTRUCTIONS =
+  "Keep each evidence_refs array between one and ten unique references copied exactly from allowed_evidence_refs, and keep highlights, priorities and limitations to at most ten entries each. Stay concise so the JSON fits within the output token limit.";
+
+const GEMINI_STRIPPED_SCHEMA_KEYS = new Set([
+  "$schema",
+  "pattern",
+  "minLength",
+  "maxLength",
+  "minItems",
+  "maxItems"
+]);
+
+export function isGeminiReportModel(model: ReportModelId): boolean {
+  return model === "gemini-helium";
+}
+
+/** Strip JSON Schema keywords that cause Gemini constrained-decoding state explosion
+ * or are ignored by the server; local Zod validators still enforce every bound. */
+export function geminiJsonSchema(value: unknown): Record<string, unknown> {
+  const clean = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(clean);
+    if (node !== null && typeof node === "object") {
+      const output: Record<string, unknown> = {};
+      for (const [key, child] of Object.entries(node)) {
+        if (GEMINI_STRIPPED_SCHEMA_KEYS.has(key)) continue;
+        output[key] = clean(child);
+      }
+      return output;
+    }
+    return node;
+  };
+  return clean(value) as Record<string, unknown>;
+}
+
 export function reportModelProfile(model: ReportModelId): ReportAttemptProfile {
   ReportModelIdSchema.parse(model);
+  if (model === "gemini-helium") {
+    return {
+      model,
+      max_input_tokens: 9_000,
+      max_output_tokens: 1_500,
+      max_paid_attempts: 1,
+      regional_processing: false
+    };
+  }
   return {
     model,
     max_input_tokens: model === "gpt-6-luna" ? 40_000 : 12_000,
@@ -57,6 +101,56 @@ export function buildReportModelRequest(raw: {
         )
       : undefined,
     profile = reportModelProfile(model);
+  const userText = JSON.stringify({
+    facts: compactReportModelPayload(facts),
+    ...(securitySummary ? { security_summary: securitySummary } : {}),
+    allowed_evidence_refs: [
+      ...facts.projects.map((project) => project.coverage_ref),
+      ...facts.metrics.map((metric) => metric.ref),
+      ...facts.evidence.map((item) => item.ref)
+    ]
+  });
+
+  if (isGeminiReportModel(model)) {
+    const schema = geminiJsonSchema(
+      z.toJSONSchema(ReportNarrativeSchema, { target: "draft-2020-12", io: "input" })
+    );
+    const systemInstruction = {
+      parts: [{ text: `${REPORT_MODEL_INSTRUCTIONS}\n${GEMINI_CARDINALITY_INSTRUCTIONS}` }]
+    };
+    const contents = [{ role: "user", parts: [{ text: userText }] }];
+    const body = JSON.stringify({
+      systemInstruction,
+      contents,
+      generationConfig: {
+        maxOutputTokens: profile.max_output_tokens,
+        thinkingConfig: { thinkingBudget: 0 },
+        responseMimeType: "application/json",
+        responseJsonSchema: schema
+      }
+    });
+    if (Buffer.byteLength(body) > 512 * 1024) throw new Error("report_request_size_exceeded");
+    const counter_body = JSON.stringify({
+      generateContentRequest: {
+        model: `models/${model}`,
+        systemInstruction,
+        contents,
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseJsonSchema: schema
+        }
+      }
+    });
+    return {
+      facts,
+      profile,
+      body,
+      counter_body,
+      request_hash: createHash("sha256").update(body).digest("hex"),
+      maximum_nano_usd: maximumReportRunCost(profile).attempt_nano_usd
+    };
+  }
+
   const format = reportNarrativeJsonSchema(facts);
   const shared = {
     model,
@@ -64,20 +158,7 @@ export function buildReportModelRequest(raw: {
       { role: "developer", content: [{ type: "input_text", text: REPORT_MODEL_INSTRUCTIONS }] },
       {
         role: "user",
-        content: [
-          {
-            type: "input_text",
-            text: JSON.stringify({
-              facts: compactReportModelPayload(facts),
-              ...(securitySummary ? { security_summary: securitySummary } : {}),
-              allowed_evidence_refs: [
-                ...facts.projects.map((project) => project.coverage_ref),
-                ...facts.metrics.map((metric) => metric.ref),
-                ...facts.evidence.map((item) => item.ref)
-              ]
-            })
-          }
-        ]
+        content: [{ type: "input_text", text: userText }]
       }
     ],
     reasoning: { effort: "none" },

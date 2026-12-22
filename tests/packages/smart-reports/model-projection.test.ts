@@ -127,3 +127,42 @@ it("preserves the nine previously token-counted request hashes and budgets for u
     expect(request.profile.max_paid_attempts).toBe(1);
   }
 });
+
+it("builds deterministic Gemini Helium countTokens and generateContent payloads within budget", () => {
+  const request = buildReportModelRequest({ model: "gemini-helium", facts: maximum.facts });
+  expect(request.profile).toEqual({
+    model: "gemini-helium",
+    max_input_tokens: 9000,
+    max_output_tokens: 1500,
+    max_paid_attempts: 1,
+    regional_processing: false
+  });
+  expect(request.maximum_nano_usd).toBe(24750000);
+  const body = JSON.parse(request.body) as {
+    systemInstruction: unknown;
+    contents: unknown;
+    generationConfig: {
+      maxOutputTokens: number;
+      thinkingConfig: { thinkingBudget: number };
+      responseMimeType: string;
+      responseJsonSchema: Record<string, unknown>;
+    };
+  };
+  const counter = JSON.parse(request.counter_body) as {
+    generateContentRequest: {
+      model: string;
+      systemInstruction: unknown;
+      contents: unknown;
+      generationConfig: { responseMimeType: string; responseJsonSchema: Record<string, unknown> };
+    };
+  };
+  expect(counter.generateContentRequest.model).toBe("models/gemini-helium");
+  expect(counter.generateContentRequest.systemInstruction).toEqual(body.systemInstruction);
+  expect(counter.generateContentRequest.contents).toEqual(body.contents);
+  expect(counter.generateContentRequest.generationConfig.responseJsonSchema).toEqual(
+    body.generationConfig.responseJsonSchema
+  );
+  expect(body.generationConfig.maxOutputTokens).toBe(1500);
+  expect(body.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
+  expect(body.generationConfig.responseMimeType).toBe("application/json");
+});

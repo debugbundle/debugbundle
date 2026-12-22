@@ -1,4 +1,9 @@
-import { getTierCapabilities } from "../../shared-types/src/index.js";
+import {
+  buildProjectIconUrl,
+  getTierCapabilities,
+  ProjectIconSourceSchema,
+  type ProjectIconSource
+} from "../../shared-types/src/index.js";
 import type {
   ProjectRecord,
   ProjectAccessRecord,
@@ -242,6 +247,38 @@ export function normalizeProjectMetrics(value: unknown): ProjectRecord["metrics"
   };
 }
 
+function resolveProjectIconFields(row: {
+  project_id: string;
+  website_url?: unknown;
+  icon_object_key?: unknown;
+  icon_source?: unknown;
+  icon_updated_at?: unknown;
+}): {
+  website_url: string | null;
+  icon_url: string | null;
+  icon_source: ProjectIconSource | null;
+  icon_updated_at: string | null;
+} {
+  const websiteUrl = typeof row.website_url === "string" ? row.website_url : null;
+  const iconObjectKey = typeof row.icon_object_key === "string" ? row.icon_object_key : null;
+  const iconUpdatedAt = typeof row.icon_updated_at === "string" ? row.icon_updated_at : null;
+  const parsedSource = ProjectIconSourceSchema.safeParse(row.icon_source);
+  const iconSource = iconObjectKey !== null && parsedSource.success ? parsedSource.data : null;
+  const iconUrl =
+    iconObjectKey !== null
+      ? buildProjectIconUrl(row.project_id, iconUpdatedAt)
+      : websiteUrl !== null && iconUpdatedAt === null
+        ? buildProjectIconUrl(row.project_id)
+        : null;
+
+  return {
+    website_url: websiteUrl,
+    icon_url: iconUrl,
+    icon_source: iconSource,
+    icon_updated_at: iconUpdatedAt
+  };
+}
+
 export function mapProjectRow(row: ProjectRecord & Record<string, unknown>): ProjectRecord {
   return {
     project_id: row.project_id,
@@ -259,6 +296,7 @@ export function mapProjectRow(row: ProjectRecord & Record<string, unknown>): Pro
     slug: row.slug,
     environment_default: row.environment_default,
     color_tag: row.color_tag ?? null,
+    ...resolveProjectIconFields(row),
     organization_plan: row.organization_plan,
     metrics: normalizeProjectMetrics(row.metrics),
     created_at: row.created_at,
@@ -282,6 +320,7 @@ export function mapDeletedProjectRow(
     slug: row.slug,
     environment_default: row.environment_default,
     color_tag: row.color_tag ?? null,
+    ...resolveProjectIconFields(row),
     organization_plan: row.organization_plan,
     created_at: row.created_at,
     updated_at: row.updated_at

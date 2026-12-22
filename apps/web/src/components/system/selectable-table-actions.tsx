@@ -144,6 +144,7 @@ export function SelectableTableActions(input: {
   secondaryActionLabel: string;
   primaryActionDisabled?: boolean;
   secondaryActionDisabled?: boolean;
+  onClearSelection?: () => void;
   onPrimaryAction: () => void;
   onSecondaryAction: () => void;
 }): JSX.Element | null {
@@ -157,6 +158,7 @@ export function SelectableTableActions(input: {
     secondaryActionLabel,
     primaryActionDisabled = false,
     secondaryActionDisabled = false,
+    onClearSelection,
     onPrimaryAction,
     onSecondaryAction
   } = input;
@@ -167,14 +169,28 @@ export function SelectableTableActions(input: {
   return (
     <div
       ref={focusRef}
+      data-slot="selectable-table-actions"
       className={cn(
-        "flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between",
+        "sticky bottom-4 z-30 flex flex-col gap-3 rounded-xl border bg-background/95 px-4 py-3 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-between",
         className
       )}
     >
-      <p className="text-sm text-muted-foreground">
-        {`${selectedCount} ${itemLabel}${selectedCount === 1 ? "" : "s"} selected on this page.`}
-      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm font-medium text-foreground">
+          {`${selectedCount} ${itemLabel}${selectedCount === 1 ? "" : "s"} selected on this page.`}
+        </p>
+        {onClearSelection ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={isBusy}
+            onClick={onClearSelection}
+          >
+            Clear selection
+          </Button>
+        ) : null}
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"

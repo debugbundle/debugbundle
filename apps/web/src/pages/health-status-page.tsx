@@ -90,7 +90,8 @@ export function HealthStatusPage(): JSX.Element {
         description="Current health and uptime from recorded checks in the last 30 days."
         actions={
           <TableRefreshButton
-            size="default"
+            size="sm"
+            mobileIconOnly
             isLoading={isLoading}
             onRefresh={() => setRefreshCount((current) => current + 1)}
           />
@@ -214,7 +215,7 @@ function ProjectStatusRow({
       project={view}
       expanded={expanded}
       onToggle={onToggle}
-      name={<ProjectNameWithAccessIndicator project={project.project} showColorTag />}
+      name={<ProjectNameWithAccessIndicator project={project.project} showAvatar avatarSize="sm" />}
       subtitle={`${project.checks.length} health check${project.checks.length === 1 ? "" : "s"}${project.active_incident_count > 0 ? ` / ${project.active_incident_count} active incident${project.active_incident_count === 1 ? "" : "s"}` : ""}`}
       action={
         <Button asChild type="button" variant="ghost" size="sm">

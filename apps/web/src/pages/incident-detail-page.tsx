@@ -5,6 +5,7 @@ import { BrowserResourceDetails } from "../components/system/browser-resource-de
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { CalloutCard } from "../components/system/callout-card.js";
+import { useRegisterBreadcrumbTitle } from "../components/system/site-header-context.js";
 import { IncidentCaptureRuleSuggestionsDialog } from "../components/system/incident-capture-rule-suggestions-dialog.js";
 import {
   IncidentContextTab,
@@ -51,6 +52,7 @@ export function IncidentDetailPage(): JSX.Element {
   const backLabel = resolveIncidentBackLabel(location.pathname, projectId);
   const showIncidentLoading = useDelayedVisibility(incident === undefined);
   const { canMutate, canManage } = useProjectMutationAccess(incident?.project_id);
+  useRegisterBreadcrumbTitle(incident?.title);
 
   const generation = useRef(0);
   useEffect(() => {

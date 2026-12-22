@@ -5,6 +5,7 @@ import { reportPolicy } from "../../../../packages/smart-reports/src/report-poli
 import {
   listIncidents,
   listMemberTokens,
+  listProjectAlerts,
   listProjects,
   getProjectAnalyticsSettings,
   type SessionRecord,
@@ -22,6 +23,7 @@ export function emptyDashboardSetupFacts(session: SessionRecord): DashboardSetup
     incident: null,
     analytics: null,
     analyticsProjectId: null,
+    notifications: null,
     offerAnalytics:
       session.role === "owner" && getTierCapabilities(session.organization_plan).analytics_bundle,
     improvements: null,
@@ -67,7 +69,30 @@ export async function loadDashboardSetupFacts(
         project.shared_access_suspended !== true
     );
     facts.project = currentProjects.length > 0;
-    facts.notificationProjectId = currentProjects.length === 1 ? currentProjects[0]!.project_id : null;
+    facts.notificationProjectId =
+      currentProjects.length === 1 ? currentProjects[0]!.project_id : null;
+    if (includeOptional && currentProjects.length > 0) {
+      facts.notifications = false;
+      // Check enabled alert rules in bounded batches of four and stop as soon as one is live.
+      for (let index = 0; index < currentProjects.length; index += 4) {
+        const batch = currentProjects.slice(index, index + 4);
+        const results = await Promise.allSettled(
+          batch.map((project) => listProjectAlerts(project.project_id, 50))
+        );
+        const enabledIndex = results.findIndex(
+          (result) =>
+            result.status === "fulfilled" &&
+            Array.isArray(result.value) &&
+            result.value.some((alert) => alert.is_enabled)
+        );
+        if (enabledIndex !== -1) {
+          facts.notifications = true;
+          facts.notificationProjectId = batch[enabledIndex]!.project_id;
+          break;
+        }
+        if (results.some((result) => result.status === "rejected")) facts.notifications = null;
+      }
+    }
     const analyticsProjects = currentProjects.filter((project) => {
       const role = getProjectEffectiveRole(project);
       return (

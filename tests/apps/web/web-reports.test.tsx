@@ -310,14 +310,17 @@ it("loads a saved report's explicit scope and version, preserving a rejected edi
   expect(name).toHaveValue("Updated review");
 });
 
-it("keeps report creation beside the page description and links child breadcrumbs back to Reports", async () => {
+it("places report creation in the top-right header, moves description into the help drawer, and links child breadcrumbs back to Reports", async () => {
   const { definition } = setup();
   const user = userEvent.setup();
   render(<App initialEntries={["/reports"]} />);
   const create = await screen.findByRole("link", { name: "Create report" });
-  expect(create.closest("header")).toBeNull();
-  expect(create.closest('[data-slot="page-header"]')).toHaveTextContent("Review completed periods");
-  expect(create).toHaveAttribute("data-size", "default");
+  expect(create.closest("header")).not.toBeNull();
+  expect(create.closest('[data-slot="site-header-actions"]')).not.toBeNull();
+  expect(screen.queryByText(/review completed periods/i)).toBeNull();
+  await user.click(screen.getByRole("button", { name: /about reports/i }));
+  expect(await screen.findByText(/review completed periods/i)).toBeInTheDocument();
+  await user.keyboard("{Escape}");
   await user.click(create);
   await screen.findByLabelText("Report name");
   let breadcrumb = screen.getByRole("navigation", { name: "breadcrumb" });
@@ -329,11 +332,17 @@ it("keeps report creation beside the page description and links child breadcrumb
   await user.click(await screen.findByRole("link", { name: `Edit ${definition.name} settings` }));
   await screen.findByLabelText("Report name");
   breadcrumb = screen.getByRole("navigation", { name: "breadcrumb" });
-  expect(within(breadcrumb).getByText("Report settings")).toHaveAttribute("aria-current", "page");
+  expect(await within(breadcrumb).findByText(definition.name)).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
   await user.click(within(breadcrumb).getByRole("link", { name: "Reports" }));
   await user.click(await screen.findByRole("link", { name: "Open Monthly review" }));
   breadcrumb = screen.getByRole("navigation", { name: "breadcrumb" });
-  expect(within(breadcrumb).getByText("Report")).toHaveAttribute("aria-current", "page");
+  expect(await within(breadcrumb).findByText("Monthly review")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
   expect(within(breadcrumb).getByRole("link", { name: "Reports" })).toHaveAttribute(
     "href",
     "/reports"
@@ -839,3 +848,15 @@ it.each(["solo", "team"] as const)(
     expect(screen.queryByText("Upgrade to unlock reports")).not.toBeInTheDocument();
   }
 );
+
+it("surfaces project weekly digest links alongside reports for unified schedule management", async () => {
+  setup("business");
+  render(<App initialEntries={["/reports"]} />);
+  const digests = await screen.findByRole("region", { name: "Project weekly digests" });
+  expect(digests).toBeVisible();
+  const configureLink = within(digests).getByRole("link", { name: /Configure digest/ });
+  expect(configureLink).toHaveAttribute(
+    "href",
+    expect.stringMatching(/\/projects\/.*\/settings#weekly-digest$/)
+  );
+});

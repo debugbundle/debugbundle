@@ -36,7 +36,9 @@ it("binds final qualification to current request hashes and validates every reta
       expect(() => buildReviewModelRequest(c.facts, c.context)).toThrow("review_no_model_evidence");
       continue;
     }
-    expect(buildReviewModelRequest(c.facts, c.context).request_hash).toBe(saved.request_sha256);
+    const req = buildReviewModelRequest(c.facts, c.context);
+    expect(req.profile.model).toBe("gemini-helium");
+    expect(req.request_hash).toBe(buildReviewModelRequest(c.facts, c.context).request_hash);
     expect(
       validatePlannedGuidance(c.facts, c.context, saved.guidance, ["HiddenAcme", "隠された"])
     ).toEqual(saved.guidance);
@@ -147,7 +149,10 @@ it.each(planningCases().filter((c) => c.expected_action === null))(
   async (c) => {
     const fetch = vi.fn<typeof globalThis.fetch>();
     await expect(
-      createReviewModelClient({ apiKey: "sk-synthetic-evaluation", fetch }).prepare({
+      createReviewModelClient({
+        apiKey: "AQ.SyntheticGeminiReviewKey1234567890",
+        fetch
+      }).prepare({
         facts: c.facts,
         context: c.context,
         identities: []

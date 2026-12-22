@@ -171,7 +171,7 @@ describe("web page helper coverage", () => {
     const names = screen
       .getAllByRole("row")
       .slice(1)
-      .map((row) => row.querySelector("td")?.textContent?.trim());
+      .map((row) => row.querySelector('[data-slot="project-name"]')?.textContent?.trim());
     expect(names).toEqual(["Alpha", "Zeta"]);
   });
 

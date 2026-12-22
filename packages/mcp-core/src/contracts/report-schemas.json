@@ -748,7 +748,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "enum": ["gpt-6-luna", "gpt-6.1-terra"]
+                      "enum": ["gpt-6-luna", "gpt-6.1-terra", "gemini-helium"]
                     },
                     {
                       "type": "null"

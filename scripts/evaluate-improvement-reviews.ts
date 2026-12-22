@@ -51,11 +51,13 @@ async function main(): Promise<void> {
       const fetch: typeof globalThis.fetch = async (url, init) => {
         const endpoint = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
         if (
-          endpoint !== "https://api.openai.com/v1/responses" &&
-          endpoint !== "https://api.openai.com/v1/responses/input_tokens"
+          endpoint !==
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent" &&
+          endpoint !==
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:countTokens"
         )
           throw new Error("review_evaluation_origin_denied");
-        await budget.request(fixture.id, endpoint.endsWith("input_tokens") ? "counter" : "paid");
+        await budget.request(fixture.id, endpoint.endsWith(":countTokens") ? "counter" : "paid");
         return nodeFetch(url, init);
       };
       const client = createReviewModelClient({ apiKey, fetch });

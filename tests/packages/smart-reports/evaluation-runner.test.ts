@@ -42,13 +42,14 @@ describe("report comparison orchestration", () => {
         writeOutcome,
         log: vi.fn()
       };
-      expect(await runReportModelEvaluation(input)).toMatchObject({ attempted: 2, uncertain: 2 });
-      expect(paid).toBe(2);
-      expect(ledger.used_nano_usd()).toBe(34_650_000);
-      expect(await runReportModelEvaluation(input)).toMatchObject({ skipped: 2, attempted: 0 });
-      expect(paid).toBe(2);
-      expect(prepare).toHaveBeenCalledTimes(2);
-      expect(writeOutcome).toHaveBeenCalledTimes(2);
+      expect(await runReportModelEvaluation(input)).toMatchObject({ attempted: 1, uncertain: 1 });
+      expect(paid).toBe(1);
+      expect(ledger.used_nano_usd()).toBe(24_750_000);
+      expect(await runReportModelEvaluation(input)).toMatchObject({ skipped: 1, attempted: 0 });
+      expect(paid).toBe(1);
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(prepare.mock.calls[0]?.[0]?.model).toBe("gemini-helium");
+      expect(writeOutcome).toHaveBeenCalledTimes(1);
     } finally {
       await ledger.close();
       await rm(directory, { recursive: true, force: true });
@@ -68,9 +69,9 @@ describe("report comparison orchestration", () => {
         writeOutcome,
         log: vi.fn()
       });
-      expect(result).toMatchObject({ attempted: 0, preflight_failed: 2 });
+      expect(result).toMatchObject({ attempted: 0, preflight_failed: 1 });
       expect(ledger.used_nano_usd()).toBe(0);
-      expect(writeOutcome).toHaveBeenCalledTimes(2);
+      expect(writeOutcome).toHaveBeenCalledTimes(1);
     } finally {
       await ledger.close();
       await rm(directory, { recursive: true, force: true });

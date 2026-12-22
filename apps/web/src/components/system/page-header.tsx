@@ -1,6 +1,8 @@
 import type { HTMLAttributes } from "react";
+import { createPortal } from "react-dom";
 
 import { cn } from "../../lib/utils.js";
+import { useOptionalSiteHeader, useRegisterPageHelpDescription } from "./site-header-context.js";
 
 export interface PageHeaderProps extends HTMLAttributes<HTMLDivElement> {
   description?: string;
@@ -13,8 +15,25 @@ export function PageHeader({
   actions,
   ...props
 }: PageHeaderProps): JSX.Element | null {
-  const hasDescription = typeof description === "string" && description.trim().length > 0;
+  const siteHeader = useOptionalSiteHeader();
+  useRegisterPageHelpDescription(description);
 
+  // Inside the authenticated app shell, page descriptions live in the top-right
+  // Info/Help drawer and page-level actions portal into the top-right SiteHeader.
+  if (siteHeader !== null) {
+    if (actions === undefined || actions === null || actions === false) {
+      return null;
+    }
+
+    if (siteHeader.actionsTarget !== null) {
+      return createPortal(actions, siteHeader.actionsTarget);
+    }
+
+    return null;
+  }
+
+  // Standalone fallback for isolated component tests rendered outside ProtectedShell.
+  const hasDescription = typeof description === "string" && description.trim().length > 0;
   if (!hasDescription && actions === undefined) {
     return null;
   }

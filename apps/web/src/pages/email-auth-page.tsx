@@ -9,6 +9,7 @@ import { GitHubMark } from "../components/system/github-mark.js";
 import { Button } from "../components/ui/button.js";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "../components/ui/field.js";
 import { Input } from "../components/ui/input.js";
+import { OtpInput } from "../components/ui/input-otp.js";
 import { Notice } from "../components/ui/notice.js";
 import { Separator } from "../components/ui/separator.js";
 import { buildApiUrl, requestEmailCode, verifyEmailCode } from "../lib/api.js";
@@ -16,10 +17,7 @@ import { ApiRequestError } from "../lib/api-client.js";
 import { showSuccessToast } from "../lib/notify.js";
 import { pendingGithubFinding, setGithubFindingReturn } from "../lib/security-finding-link.js";
 import { useSession } from "../lib/session.js";
-import {
-  resolveTurnstileSiteKey,
-  TurnstileWidget
-} from "../components/system/turnstile-widget.js";
+import { resolveTurnstileSiteKey, TurnstileWidget } from "../components/system/turnstile-widget.js";
 const GITHUB_START_HREF = buildApiUrl("/v1/auth/github/start");
 const SIGNUP_TRIAL_STORAGE_KEY = "debugbundle.auth.signup_trial";
 type AuthStep = "request" | "verify";
@@ -484,18 +482,15 @@ function EmailAuthPage({
           {isVerifyStep ? (
             <Field data-invalid={fieldErrors.code !== undefined || undefined}>
               <FieldLabel htmlFor="email-auth-code">Six-digit code</FieldLabel>
-              <Input
-                ref={codeInputRef}
+              <OtpInput
+                inputRef={codeInputRef}
                 id="email-auth-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                placeholder="000000"
-                className="h-11 font-mono text-base tracking-[0.25em]"
                 value={code}
+                disabled={isSubmitting}
                 aria-invalid={fieldErrors.code !== undefined || undefined}
                 aria-describedby={codeErrorId}
-                onChange={(event) => {
-                  setCode(event.currentTarget.value.replace(/\D+/g, "").slice(0, 6));
+                onChange={(next) => {
+                  setCode(next);
                   clearFieldError("code");
                   setRequestError(null);
                 }}

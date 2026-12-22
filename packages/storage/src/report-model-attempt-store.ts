@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
+  ACTIVE_REPORT_MODEL_ID,
   actualReportAttemptCost,
   maximumReportRunCost,
   ReportAttemptProfileSchema,
@@ -41,14 +42,14 @@ export interface ReportModelAttemptStore {
   settle(raw: { attempt_id: string; outcome: ReportModelAttemptOutcome }): Promise<void>;
 }
 
-/** One fixed Terra intent per logical run. The committed sending row precedes
+/** One fixed active-model intent per logical run. The committed sending row precedes
  * HTTP; a crash at that boundary is uncertain and never funds a blind retry.
  * Settlement owns billing receipts independently of permission to publish. */
 export function createReportModelAttemptStore(db: Queryable): ReportModelAttemptStore {
   return {
     async begin(claim: WorkerJobClaim, raw: z.infer<typeof BeginSchema>): Promise<void> {
       const input = BeginSchema.parse(raw),
-        expected = reportModelProfile("gpt-6.1-terra");
+        expected = reportModelProfile(ACTIVE_REPORT_MODEL_ID);
       if (JSON.stringify(input.profile) !== JSON.stringify(expected))
         throw new Error("report_model_profile_not_selected");
       const principal = maximumReportRunCost(input.profile).attempt_nano_usd;

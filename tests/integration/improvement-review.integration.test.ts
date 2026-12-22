@@ -123,7 +123,7 @@ runIntegration("consented weekly improvement reviews", () => {
           };
     });
     const prepare = vi.fn<ReviewModelClient["prepare"]>().mockResolvedValue({
-      profile: reportModelProfile("gpt-6.1-terra"),
+      profile: reportModelProfile("gemini-helium"),
       maximum_nano_usd: 24750000,
       input_tokens: 100,
       request_hash: "c".repeat(64),

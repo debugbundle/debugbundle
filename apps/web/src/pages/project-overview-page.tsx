@@ -259,54 +259,23 @@ export function ProjectIncidentsPage(): JSX.Element {
             }
           >
             {() => (
-              <div className="flex flex-col gap-4">
-                <SelectableTableActions
-                  focusTargetId="project-incidents-title"
-                  className="hidden sm:flex"
-                  itemLabel="incident"
-                  selectedCount={selection.selectedCount}
-                  isBusy={bulkAction !== null}
-                  primaryActionLabel={
-                    bulkAction === "resolved" ? "Marking resolved..." : "Mark selected resolved"
+              <IncidentTable
+                incidents={sortedIncidents}
+                sort={sort}
+                onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                selectedIncidentIds={selection.selectedIdSet}
+                onToggleIncidentSelection={selection.toggleId}
+                onToggleSelectAll={selection.toggleSelectAll}
+                onIncidentRowClick={(event, incident) => {
+                  if (shouldIgnoreTableRowActivation(event.target)) {
+                    return;
                   }
-                  secondaryActionLabel={
-                    bulkAction === "unresolved"
-                      ? "Marking unresolved..."
-                      : "Mark selected unresolved"
-                  }
-                  primaryActionDisabled={
-                    selection.selectedCount === 0 ||
-                    selectedIncidents.every((incident) => incident.status === "resolved")
-                  }
-                  secondaryActionDisabled={
-                    selection.selectedCount === 0 ||
-                    selectedIncidents.every((incident) => incident.status !== "resolved")
-                  }
-                  onPrimaryAction={() => {
-                    void handleBulkIncidentAction("resolved");
-                  }}
-                  onSecondaryAction={() => {
-                    void handleBulkIncidentAction("unresolved");
-                  }}
-                />
-                <IncidentTable
-                  incidents={sortedIncidents}
-                  sort={sort}
-                  onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                  selectedIncidentIds={selection.selectedIdSet}
-                  onToggleIncidentSelection={selection.toggleId}
-                  onToggleSelectAll={selection.toggleSelectAll}
-                  onIncidentRowClick={(event, incident) => {
-                    if (shouldIgnoreTableRowActivation(event.target)) {
-                      return;
-                    }
 
-                    void navigate(
-                      `/projects/${incident.project_id}/incidents/${incident.incident_id}`
-                    );
-                  }}
-                />
-              </div>
+                  void navigate(
+                    `/projects/${incident.project_id}/incidents/${incident.incident_id}`
+                  );
+                }}
+              />
             )}
           </ResourceListState>
         </CardContent>
@@ -337,6 +306,34 @@ export function ProjectIncidentsPage(): JSX.Element {
           </Button>
         </div>
       ) : null}
+      <SelectableTableActions
+        focusTargetId="project-incidents-title"
+        className="hidden sm:flex"
+        itemLabel="incident"
+        selectedCount={selection.selectedCount}
+        isBusy={bulkAction !== null}
+        primaryActionLabel={
+          bulkAction === "resolved" ? "Marking resolved..." : "Mark selected resolved"
+        }
+        secondaryActionLabel={
+          bulkAction === "unresolved" ? "Marking unresolved..." : "Mark selected unresolved"
+        }
+        primaryActionDisabled={
+          selection.selectedCount === 0 ||
+          selectedIncidents.every((incident) => incident.status === "resolved")
+        }
+        secondaryActionDisabled={
+          selection.selectedCount === 0 ||
+          selectedIncidents.every((incident) => incident.status !== "resolved")
+        }
+        onClearSelection={selection.clearSelection}
+        onPrimaryAction={() => {
+          void handleBulkIncidentAction("resolved");
+        }}
+        onSecondaryAction={() => {
+          void handleBulkIncidentAction("unresolved");
+        }}
+      />
       <StickyMobileTableActions
         focusTargetId="project-incidents-title"
         selectedCount={selection.selectedCount}

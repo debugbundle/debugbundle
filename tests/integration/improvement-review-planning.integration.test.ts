@@ -156,7 +156,7 @@ runIntegration("weekly improvement planning and compatibility", () => {
       };
     });
     const prepare = vi.fn(async () => ({
-      profile: reportModelProfile("gpt-6.1-terra"),
+      profile: reportModelProfile("gemini-helium"),
       maximum_nano_usd: 24750000,
       input_tokens: 100,
       request_hash: "a".repeat(64),

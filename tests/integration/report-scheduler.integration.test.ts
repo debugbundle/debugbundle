@@ -13,7 +13,7 @@ import {
 runIntegration("durable report due scheduler", () => {
   const pool = createIntegrationPool(),
     db = createQueryable(pool),
-    scheduler = createReportSchedulerStore(db, { profile: reportModelProfile("gpt-6.1-terra") });
+    scheduler = createReportSchedulerStore(db, { profile: reportModelProfile("gemini-helium") });
   let fixture: Awaited<ReturnType<typeof resetReportRunFixture>>, end: string, due: string;
   beforeEach(async () => {
     fixture = await resetReportRunFixture(pool, db);
@@ -132,7 +132,7 @@ runIntegration("durable report due scheduler", () => {
   });
   it("keeps AI-budget skips visible while retaining manual admission errors", async () => {
     const constrained = createReportSchedulerStore(db, {
-      profile: reportModelProfile("gpt-6.1-terra"),
+      profile: reportModelProfile("gemini-helium"),
       monthly_budget_nano_usd: 0
     });
     await constrained.scheduleNext();
@@ -144,7 +144,7 @@ runIntegration("durable report due scheduler", () => {
     ).toMatchObject({ generations: 0, held_nano_usd: "0" });
     await expect(
       createReportRunAdmissionStore(db, {
-        profile: reportModelProfile("gpt-6.1-terra"),
+        profile: reportModelProfile("gemini-helium"),
         monthly_budget_nano_usd: 0,
         record_scheduled_quota_skips: true
       }).admit({

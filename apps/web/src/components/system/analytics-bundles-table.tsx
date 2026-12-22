@@ -21,17 +21,17 @@ export function AnalyticsBundlesTable({
   showProject?: boolean;
 }): JSX.Element {
   return (
-    <Table aria-label={ariaLabel} className="min-w-[900px]">
+    <Table aria-label={ariaLabel}>
       <TableHeader>
         <TableRow>
-          <TableHead>Analysis</TableHead>
+          <TableHead className="pl-3">Analysis</TableHead>
           {showProject ? <TableHead>Project</TableHead> : null}
           <TableHead>Service</TableHead>
           <TableHead>Environment</TableHead>
           <TableHead>State</TableHead>
           <TableHead>Related opportunity</TableHead>
           <TableHead>Created</TableHead>
-          <TableHead>Completed</TableHead>
+          <TableHead className="pr-3">Completed</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -40,12 +40,12 @@ export function AnalyticsBundlesTable({
           const detailPath = `/projects/${bundle.project_id}/analytics/bundles/${bundle.generation_id}`;
           return (
             <TableRow key={bundle.generation_id}>
-              <TableCell>
+              <TableCell className="pl-3">
                 <Link to={detailPath} className="font-medium text-foreground hover:underline">
                   {formatAnalyticsLabel(bundle.analysis_kind)}
                 </Link>
                 {bundle.failure_reason === null ? null : (
-                  <p className="mt-1 max-w-72 whitespace-normal text-xs text-muted-foreground">
+                  <p className="mt-1 max-w-64 whitespace-normal text-xs text-muted-foreground">
                     {formatAnalyticsLabel(bundle.failure_reason)}
                   </p>
                 )}
@@ -80,10 +80,10 @@ export function AnalyticsBundlesTable({
                   </Link>
                 )}
               </TableCell>
-              <TableCell className="whitespace-nowrap">
+              <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">
                 {formatAnalyticsDate(bundle.created_at)}
               </TableCell>
-              <TableCell className="whitespace-nowrap">
+              <TableCell className="pr-3 whitespace-nowrap text-muted-foreground tabular-nums">
                 {bundle.completed_at === null
                   ? "Not completed"
                   : formatAnalyticsDate(bundle.completed_at)}

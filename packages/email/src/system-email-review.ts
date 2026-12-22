@@ -5,9 +5,11 @@ import {
   renderCapacityQuantityChangeEmail,
   renderEmailAuthCodeEmail,
   renderProjectInviteEmail,
+  renderSmartReportEmail,
   renderWeeklyReportEmail
 } from "./index.js";
 import { CREATOR_EMAIL_REVIEW_ENTRIES } from "./creator-email-review.js";
+import { buildSampleSmartReportPreviewDocument } from "./smart-report-email-review-fixture.js";
 import {
   renderAllowanceLimitReachedEmail,
   renderAllowanceWarning80Email,
@@ -463,6 +465,22 @@ export const SYSTEM_EMAIL_REVIEW_ENTRIES: readonly SystemEmailReviewEntry[] = [
             topSpikingIncidents: []
           }
         ]
+      });
+    }
+  },
+  {
+    id: "smart-report",
+    title: "Scheduled / Smart Report",
+    category: "operational",
+    recipient: "Configured report recipient",
+    trigger: "Completed periodic report delivery (daily, weekly, or monthly)",
+    requiredInV1: false,
+    implementationStatus: "implemented",
+    get preview() {
+      return renderSmartReportEmail({
+        appBaseUrl: "https://app.debugbundle.local",
+        brandMarkUrl: SAMPLE_EMAIL_BRAND_MARK_URL,
+        document: buildSampleSmartReportPreviewDocument()
       });
     }
   },

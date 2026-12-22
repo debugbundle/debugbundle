@@ -3,8 +3,14 @@ import { selectRowAction } from "./web-table-menu-helpers.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { MemoryRouter } from "../../../node_modules/.pnpm/node_modules/react-router-dom/dist/index.js";
+import {
+  MemoryRouter,
+  Route,
+  Routes
+} from "../../../node_modules/.pnpm/node_modules/react-router-dom/dist/index.js";
 import { ImprovementReviewSection } from "../../../apps/web/src/components/system/improvement-review-section.js";
+import { ImprovementReviewDetailPage } from "../../../apps/web/src/pages/improvement-review-detail-page.js";
+import * as sessionModule from "../../../apps/web/src/lib/session.js";
 import { createSession, createProject } from "./web-test-helpers.js";
 import * as api from "../../../apps/web/src/lib/api.js";
 import * as notify from "../../../apps/web/src/lib/notify.js";
@@ -18,6 +24,7 @@ import {
 } from "../../../packages/smart-improvements/src/review.js";
 const calls = vi.hoisted(() => ({
   list: vi.fn(),
+  get: vi.fn(),
   settings: vi.fn(),
   allowance: vi.fn(),
   plan: vi.fn(),
@@ -63,6 +70,7 @@ function setup(): {
     requires_review: false
   };
   calls.list.mockResolvedValue({ reviews: [review], next_cursor: null });
+  calls.get.mockResolvedValue(review);
   calls.settings.mockResolvedValue(settings);
   calls.allowance.mockResolvedValue({ limit: 25, remaining: 25 });
   calls.plan.mockResolvedValue({
@@ -434,4 +442,87 @@ it("loads retained selected project names and permits explicit reselection after
       command: expect.objectContaining({ project_ids: [f.review.project_id], source_consent: true })
     })
   );
+});
+
+it("links directly to the full-page weekly review route and exposes KPI summary cards inside the reading sheet", async () => {
+  const f = setup();
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter>
+      <ImprovementReviewSection session={f.session} />
+    </MemoryRouter>
+  );
+  const projectLink = await screen.findByRole("link", { name: "Saved project" });
+  expect(projectLink).toHaveAttribute("href", `/improvements/reviews/${f.review.id}`);
+  await selectRowAction(user, /^Actions for review /, "View review");
+  expect(await screen.findByRole("region", { name: "Weekly review metrics" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open full page" })).toHaveAttribute(
+    "href",
+    `/improvements/reviews/${f.review.id}`
+  );
+});
+
+it("renders the dedicated full-page weekly review detail view with back navigation and KPI strip", async () => {
+  const f = setup();
+  vi.spyOn(sessionModule, "useSession").mockReturnValue({
+    session: f.session,
+    isLoading: false,
+    sessionLoadError: false,
+    sessionInvalidationCount: 0,
+    setSession: vi.fn(),
+    retrySession: vi.fn(),
+    refreshSession: vi.fn()
+  });
+  render(
+    <MemoryRouter initialEntries={[`/improvements/reviews/${f.review.id}`]}>
+      <Routes>
+        <Route path="/improvements/reviews/:reviewId" element={<ImprovementReviewDetailPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(await screen.findByRole("heading", { name: "Saved project", level: 2 })).toBeVisible();
+  expect(screen.getByRole("link", { name: /Back to weekly reviews/ })).toHaveAttribute(
+    "href",
+    "/improvements/reviews"
+  );
+  expect(screen.getByRole("region", { name: "Weekly review metrics" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Priorities to investigate" })).toBeVisible();
+  expect(calls.get).toHaveBeenCalledWith(expect.objectContaining({ reviewId: f.review.id }));
+  expect(calls.list).not.toHaveBeenCalled();
+});
+
+it("rejects non-UUID weekly review URLs without calling the API and shows pending notice for queued reviews", async () => {
+  const f = setup();
+  vi.spyOn(sessionModule, "useSession").mockReturnValue({
+    session: f.session,
+    isLoading: false,
+    sessionLoadError: false,
+    sessionInvalidationCount: 0,
+    setSession: vi.fn(),
+    retrySession: vi.fn(),
+    refreshSession: vi.fn()
+  });
+  const badView = render(
+    <MemoryRouter initialEntries={["/improvements/reviews/not-a-uuid"]}>
+      <Routes>
+        <Route path="/improvements/reviews/:reviewId" element={<ImprovementReviewDetailPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(await screen.findByText("Invalid weekly review location.")).toBeVisible();
+  expect(calls.plan).not.toHaveBeenCalled();
+  expect(calls.get).not.toHaveBeenCalled();
+  badView.unmount();
+
+  calls.plan.mockResolvedValueOnce({ bundle: null, status: "processing" });
+  calls.get.mockResolvedValueOnce({ ...f.review, status: "processing" });
+  render(
+    <MemoryRouter initialEntries={[`/improvements/reviews/${f.review.id}`]}>
+      <Routes>
+        <Route path="/improvements/reviews/:reviewId" element={<ImprovementReviewDetailPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(await screen.findByText("Review pending")).toBeVisible();
+  expect(screen.getByText(/currently|generating/i)).toBeVisible();
 });

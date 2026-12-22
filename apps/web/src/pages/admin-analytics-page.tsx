@@ -255,8 +255,10 @@ export function AdminAnalyticsPage(): JSX.Element {
         description="Aggregate internal analytics for product health, adoption, and operator-facing trends."
         actions={
           <>
-            <Badge variant="outline">UTC windows</Badge>
-            <Badge variant="secondary">
+            <Badge variant="outline" className="hidden md:inline-flex">
+              UTC windows
+            </Badge>
+            <Badge variant="secondary" className="hidden sm:inline-flex">
               Generated {DATE_TIME_FORMAT.format(new Date(summary.generated_at))}
             </Badge>
           </>

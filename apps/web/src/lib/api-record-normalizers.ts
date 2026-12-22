@@ -6,6 +6,10 @@ export function normalizeProjectRecord(
   return {
     ...project,
     color_tag: project.color_tag ?? null,
+    website_url: project.website_url ?? null,
+    icon_url: project.icon_url ?? null,
+    icon_source: project.icon_source ?? null,
+    icon_updated_at: project.icon_updated_at ?? null,
     metrics: {
       open_incidents: project.metrics?.open_incidents ?? 0,
       regressed_incidents: project.metrics?.regressed_incidents ?? 0,

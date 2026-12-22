@@ -57,7 +57,9 @@ describe("web app — incidents detail", () => {
 
     const { container } = render(<App initialEntries={[`/incidents/${incident.incident_id}`]} />);
 
-    expect(await screen.findByText(/typeerror in checkout handler/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /typeerror in checkout handler/i })
+    ).toBeInTheDocument();
     expect(screen.getByText(/^high$/i)).toBeInTheDocument();
     expect(screen.getByText(/^open$/i)).toBeInTheDocument();
     expect(screen.getByText(String(incident.occurrence_count))).toBeInTheDocument();
@@ -122,7 +124,9 @@ describe("web app — incidents detail", () => {
 
     render(<App initialEntries={[`/incidents/${incident.incident_id}`]} />);
 
-    expect(await screen.findByText(/typeerror in checkout handler/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /typeerror in checkout handler/i })
+    ).toBeInTheDocument();
     expect(screen.getByText(/^regressed$/i)).toHaveAttribute("data-variant", "destructive");
   });
 
@@ -158,7 +162,9 @@ describe("web app — incidents detail", () => {
     render(<App initialEntries={[`/incidents/${incident.incident_id}`]} />);
 
     expect(
-      await screen.findByText(/request anomaly: get \/checkout\/:orderid returned 404 repeatedly/i)
+      await screen.findByRole("heading", {
+        name: /request anomaly: get \/checkout\/:orderid returned 404 repeatedly/i
+      })
     ).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -219,7 +225,9 @@ describe("web app — incidents detail", () => {
 
     const user = userEvent.setup();
 
-    expect(await screen.findByText(/typeerror in checkout handler/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /typeerror in checkout handler/i })
+    ).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /mark resolved/i }));
 
     expect(await screen.findByText(/^resolved$/)).toBeInTheDocument();
@@ -269,7 +277,9 @@ describe("web app — incidents detail", () => {
 
     render(<App initialEntries={[`/incidents/${incident.incident_id}`]} />);
 
-    expect(await screen.findByText(/typeerror in checkout handler/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /typeerror in checkout handler/i })
+    ).toBeInTheDocument();
     const pendingTitle = await screen.findByText(/bundle is being generated/i);
     expect(pendingTitle).toBeInTheDocument();
     expect(pendingTitle.closest("[data-tone='neutral']")).not.toBeNull();
@@ -437,7 +447,7 @@ describe("web app — incidents detail", () => {
 
     render(<App initialEntries={[`/incidents/${incident.incident_id}`]} />);
 
-    await screen.findByText(/typeerror in checkout handler/i);
+    await screen.findByRole("heading", { name: /typeerror in checkout handler/i });
 
     const copyButtons = await screen.findAllByRole("button", { name: /^copy$/i });
     const downloadButtons = await screen.findAllByRole("button", { name: /^download$/i });

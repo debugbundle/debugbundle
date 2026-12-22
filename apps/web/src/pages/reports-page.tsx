@@ -1,7 +1,8 @@
 import { PendingContent } from "../components/system/pending-content.js";
 import { MetadataSeparator } from "../components/system/metadata-separator.js";
-import { FileTextIcon, HistoryIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
+import { FileTextIcon, HistoryIcon, ChevronRightIcon, MailIcon, PlusIcon } from "lucide-react";
 import { hasReportEntitlement } from "../../../../packages/shared-types/src/tier-capabilities.js";
+import { projectPath } from "../lib/project-url.js";
 import { ReportAllowanceCard } from "../components/system/report-allowance-card.js";
 import type { ReportAllowance } from "../../../../packages/smart-reports/src/report-allowance.js";
 import { useReportContext } from "../lib/use-report-context.js";
@@ -379,6 +380,44 @@ export function ReportsPage(): JSX.Element {
                 </Card>
               ) : null}
             </section>
+          ) : null}
+          {visible.projects.length > 0 ? (
+            <Card role="region" aria-label="Project weekly digests">
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <MailIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+                  <CardTitle>Project weekly digests</CardTitle>
+                </div>
+                <CardDescription>
+                  Lightweight per-project email and Slack summaries of weekly incidents and bundle
+                  activity. Use full reports above for saved multi-project history, PDF downloads,
+                  and AI summaries.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ul className="divide-y">
+                  {visible.projects.map((project) => {
+                    const canConfigure = manageable.some(
+                      (item) => item.project_id === project.project_id
+                    );
+                    return (
+                      <li
+                        key={project.project_id}
+                        className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                      >
+                        <span className="min-w-0 truncate text-sm font-medium">{project.name}</span>
+                        <Button asChild variant="ghost" size="sm">
+                          <Link to={`${projectPath(project)}/settings#weekly-digest`}>
+                            {canConfigure ? "Configure digest" : "View digest"}
+                            <ChevronRightIcon data-icon="inline-end" />
+                          </Link>
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </CardContent>
+            </Card>
           ) : null}
         </>
       ) : null}

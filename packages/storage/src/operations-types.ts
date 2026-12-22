@@ -1,4 +1,8 @@
-import type { ResendProjectInviteInput, ResendProjectInviteResult } from "./project-invite-resend.js";
+import type { ProjectIconMetadataStore } from "./project-icon-service.js";
+import type {
+  ResendProjectInviteInput,
+  ResendProjectInviteResult
+} from "./project-invite-resend.js";
 import type { MemberTokenPolicy } from "../../shared-types/src/index.js";
 import type { ProjectColorTag, TierName } from "../../shared-types/src/index.js";
 import type {
@@ -251,7 +255,7 @@ export interface TokenManagementStore {
   }): Promise<MemberTokenRecord | null>;
 }
 
-export interface ProjectManagementStore {
+export interface ProjectManagementStore extends Partial<ProjectIconMetadataStore> {
   listProjectsForUser?(input: {
     user_id: string;
     now: string;
@@ -268,6 +272,7 @@ export interface ProjectManagementStore {
     slug: string;
     environment_default: string;
     color_tag?: ProjectColorTag | null;
+    website_url?: string | null;
     weekly_report_timezone: string;
     include_organization_grants?: boolean;
   }): Promise<ProjectRecord | null>;
@@ -278,6 +283,7 @@ export interface ProjectManagementStore {
     slug?: string;
     environment_default?: string;
     color_tag?: ProjectColorTag | null;
+    website_url?: string | null;
     include_organization_grants?: boolean;
   }): Promise<ProjectRecord | "slug_taken" | null>;
   deleteProjectForUser?(input: {
@@ -295,6 +301,7 @@ export interface ProjectManagementStore {
     slug: string;
     environment_default: string;
     color_tag?: ProjectColorTag | null;
+    website_url?: string | null;
     weekly_report_timezone?: string;
   }): Promise<ProjectRecord | null>;
   updateProjectForOrganization(input: {
@@ -304,6 +311,7 @@ export interface ProjectManagementStore {
     slug?: string;
     environment_default?: string;
     color_tag?: ProjectColorTag | null;
+    website_url?: string | null;
   }): Promise<ProjectRecord | "slug_taken" | null>;
   deleteProjectForOrganization(input: {
     organization_id: string;

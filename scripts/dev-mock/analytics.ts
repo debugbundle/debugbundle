@@ -29,6 +29,7 @@ export function mockUsageSeries(range: {
   from: string;
   to: string;
   granularity: "hour" | "day";
+  project_id?: string;
 }): AnalyticsUsageSeries {
   const from = Date.parse(range.from);
   const to = Date.parse(range.to);
@@ -36,6 +37,8 @@ export function mockUsageSeries(range: {
   const width =
     nativeWidth * Math.max(1, Math.ceil((to - from) / (nativeWidth * (MAX_USAGE_POINTS - 1))));
   const firstBucket = Math.ceil(from / nativeWidth) * nativeWidth;
+  const isSecondaryProject =
+    range.project_id !== undefined && range.project_id !== "00000000-0000-4000-8000-000000000001";
   const points: AnalyticsUsageSeries["points"] = [];
   for (
     let start = Math.floor(firstBucket / width) * width;
@@ -43,24 +46,35 @@ export function mockUsageSeries(range: {
     start += width
   ) {
     const index = Math.floor(start / width);
+    const shifted = isSecondaryProject ? index + 5 : index;
+    const scale = isSecondaryProject ? 0.68 : 1;
     points.push({
       starts_at: new Date(start).toISOString(),
-      sessions: 30 + ((13 * index) % 57),
-      active_visitors: 20 + ((11 * index) % 38),
-      pageviews: 100 + ((43 * index) % 171),
-      conversions: 3 + ((7 * index) % 14)
+      sessions: Math.round((30 + ((13 * shifted) % 57)) * scale),
+      active_visitors: Math.round((20 + ((11 * shifted) % 38)) * scale),
+      pageviews: Math.round((100 + ((43 * shifted) % 171)) * scale),
+      conversions: Math.round((3 + ((7 * shifted) % 14)) * scale)
     });
   }
   if (range.granularity === "day") {
-    const sessions = [
-      13, 16, 11, 18, 19, 12, 14, 17, 9, 14, 19, 17, 14, 19, 22, 14, 16, 20, 15, 17, 21, 17, 13, 17,
-      22, 15, 20, 25, 16, 18
-    ];
+    const sessions = isSecondaryProject
+      ? [
+          8, 12, 14, 9, 11, 15, 13, 10, 14, 16, 11, 9, 13, 15, 12, 16, 14, 11, 13, 15, 10, 12, 17,
+          14, 11, 13, 15, 12, 14, 11
+        ]
+      : [
+          13, 16, 11, 18, 19, 12, 14, 17, 9, 14, 19, 17, 14, 19, 22, 14, 16, 20, 15, 17, 21, 17, 13,
+          17, 22, 15, 20, 25, 16, 18
+        ];
+    const visitorTarget = isSecondaryProject ? 290 : 420;
+    const pageviewTarget = isSecondaryProject ? 960 : 1420;
+    const conversionTarget = isSecondaryProject ? 54 : 82;
+    const sessionSum = sessions.reduce((sum, value) => sum + value, 0);
     const spread = (total: number, index: number) => {
       const previous = sessions.slice(0, index).reduce((sum, value) => sum + value, 0);
       return (
-        Math.round(((previous + sessions[index]!) * total) / 500) -
-        Math.round((previous * total) / 500)
+        Math.round(((previous + sessions[index]!) * total) / sessionSum) -
+        Math.round((previous * total) / sessionSum)
       );
     };
     points.forEach((point, index) => {
@@ -68,9 +82,9 @@ export function mockUsageSeries(range: {
         (index + sessions.length - (points.length % sessions.length)) % sessions.length;
       Object.assign(point, {
         sessions: sessions[offset],
-        active_visitors: spread(420, offset),
-        pageviews: spread(1420, offset),
-        conversions: spread(82, offset)
+        active_visitors: spread(visitorTarget, offset),
+        pageviews: spread(pageviewTarget, offset),
+        conversions: spread(conversionTarget, offset)
       });
     });
   }

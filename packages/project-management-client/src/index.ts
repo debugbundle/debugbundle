@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { ProjectColorTagSchema, type ProjectColorTag } from "../../shared-types/src/index.js";
+import {
+  ProjectColorTagSchema,
+  ProjectIconSourceSchema,
+  type ProjectColorTag,
+  type ProjectIconSource
+} from "../../shared-types/src/index.js";
 
 const ProjectColorTagResponseSchema = z
   .unknown()
@@ -47,6 +52,10 @@ export const ProjectRecordSchema = z.object({
   slug: z.string(),
   environment_default: z.string(),
   color_tag: ProjectColorTagResponseSchema,
+  website_url: z.string().nullable().optional().default(null),
+  icon_url: z.string().nullable().optional().default(null),
+  icon_source: ProjectIconSourceSchema.nullable().optional().default(null),
+  icon_updated_at: z.string().nullable().optional().default(null),
   organization_plan: z.enum(["free", "solo", "team", "business"]),
   metrics: ProjectMetricsSchema,
   created_at: z.string(),
@@ -54,8 +63,9 @@ export const ProjectRecordSchema = z.object({
 });
 
 type ParsedProjectRecord = z.infer<typeof ProjectRecordSchema>;
-export type ProjectRecord = Omit<ParsedProjectRecord, "color_tag"> & {
+export type ProjectRecord = Omit<ParsedProjectRecord, "color_tag" | "icon_source"> & {
   color_tag: ProjectColorTag | null;
+  icon_source?: ProjectIconSource | null;
 };
 
 export const ProjectListResponseSchema = z.object({
@@ -79,6 +89,10 @@ export const DeletedProjectRecordSchema = z.object({
   slug: z.string(),
   environment_default: z.string(),
   color_tag: ProjectColorTagResponseSchema,
+  website_url: z.string().nullable().optional().default(null),
+  icon_url: z.string().nullable().optional().default(null),
+  icon_source: ProjectIconSourceSchema.nullable().optional().default(null),
+  icon_updated_at: z.string().nullable().optional().default(null),
   organization_plan: z.enum(["free", "solo", "team", "business"]),
   created_at: z.string(),
   updated_at: z.string()

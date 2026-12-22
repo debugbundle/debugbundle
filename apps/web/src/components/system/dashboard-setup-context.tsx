@@ -123,6 +123,7 @@ function DashboardSetupController({
                 project: false,
                 incident: false,
                 analytics: false,
+                notifications: false,
                 improvements: false,
                 reports: false
               };
@@ -235,10 +236,13 @@ function DashboardSetupController({
           void refresh(true);
         }}
         notificationSuggestionsHidden={preferences.notificationSuggestionsHidden === true}
-        onToggleNotificationSuggestions={(hidden) => updatePreferences({ notificationSuggestionsHidden: hidden })}
+        onToggleNotificationSuggestions={(hidden) =>
+          updatePreferences({ notificationSuggestionsHidden: hidden })
+        }
         onRefresh={() => {
           invalidateDashboardReads("/v1/projects");
           invalidateDashboardReads("/v1/member/tokens");
+          invalidateDashboardReads("/v1/alerts");
           void refresh();
         }}
         onCloseAutoFocus={(event) => {

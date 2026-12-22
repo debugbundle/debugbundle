@@ -4,6 +4,8 @@ import { PROJECT_COLOR_TAG_OPTIONS } from "../../lib/project-color-tags.js";
 import { cn } from "../../lib/utils.js";
 import { Button } from "../ui/button.js";
 
+const DARK_CHECKMARK_TAGS = new Set<ProjectColorTag>(["amber", "yellow", "lime"]);
+
 export function ProjectColorTagPicker({
   value,
   onChange,
@@ -15,6 +17,7 @@ export function ProjectColorTagPicker({
 }): JSX.Element {
   function renderColorButton(option: (typeof PROJECT_COLOR_TAG_OPTIONS)[number]): JSX.Element {
     const isSelected = value === option.value;
+    const useDarkCheckmark = DARK_CHECKMARK_TAGS.has(option.value);
 
     return (
       <Button
@@ -25,22 +28,23 @@ export function ProjectColorTagPicker({
         aria-pressed={isSelected}
         aria-label={`Set color tag to ${option.label}`}
         className={cn(
-          "relative rounded-full border-border/80 bg-background hover:bg-muted",
-          isSelected && "border-foreground shadow-sm"
+          "rounded-full border-border/70 bg-background p-0 hover:bg-muted",
+          isSelected && "border-foreground/70 ring-2 ring-foreground/20"
         )}
         disabled={disabled}
         onClick={() => onChange(option.value)}
       >
         <span
           aria-hidden="true"
-          className="size-5 rounded-full border border-background/70"
+          className="flex size-5 items-center justify-center rounded-full"
           style={{ backgroundColor: option.hex }}
-        />
-        {isSelected ? (
-          <span className="absolute -right-0.5 -top-0.5 rounded-full bg-foreground text-background">
-            <CheckIcon className="size-3" />
-          </span>
-        ) : null}
+        >
+          {isSelected ? (
+            <CheckIcon
+              className={cn("size-3 stroke-[3]", useDarkCheckmark ? "text-zinc-950" : "text-white")}
+            />
+          ) : null}
+        </span>
       </Button>
     );
   }
@@ -55,8 +59,8 @@ export function ProjectColorTagPicker({
         aria-pressed={value === null}
         aria-label="Clear color tag"
         className={cn(
-          "rounded-full border-border/80 bg-background text-muted-foreground hover:bg-muted",
-          value === null && "border-foreground text-foreground shadow-sm"
+          "rounded-full border-border/70 bg-background text-muted-foreground hover:bg-muted",
+          value === null && "border-foreground/70 text-foreground ring-2 ring-foreground/20"
         )}
         disabled={disabled}
         onClick={() => onChange(null)}
@@ -67,7 +71,7 @@ export function ProjectColorTagPicker({
   }
 
   return (
-    <div className="flex flex-wrap gap-y-1 gap-x-2" data-project-color-tag-picker="true">
+    <div className="flex flex-wrap gap-x-2 gap-y-1.5" data-project-color-tag-picker="true">
       {PROJECT_COLOR_TAG_OPTIONS.map((option, index) => (
         <div key={option.value} className="contents">
           {renderColorButton(option)}

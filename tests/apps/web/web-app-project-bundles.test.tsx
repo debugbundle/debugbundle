@@ -285,7 +285,13 @@ describe("web app — project bundles", () => {
 
     render(<App initialEntries={[`/projects/${project.project_id}/bundles`]} />);
 
-    expect(await screen.findByText(/main app/i)).toBeInTheDocument();
+    expect(
+      await within(await screen.findByRole("banner")).findByRole("heading", {
+        name: /^bundles$/i,
+        level: 1
+      })
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /project: main app/i })).toBeInTheDocument();
 
     // Bundles tab content should include the incident with bundle actions
     expect(await screen.findByText(/typeerror in checkout handler/i)).toBeInTheDocument();

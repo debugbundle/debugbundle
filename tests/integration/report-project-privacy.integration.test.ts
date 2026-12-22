@@ -80,7 +80,7 @@ runIntegration("project privacy fences for saved reports", () => {
       attempt_id: randomUUID(),
       request_sha256: "a".repeat(64),
       facts_sha256: reportArtifactDigest(body),
-      profile: reportModelProfile("gpt-6.1-terra"),
+      profile: reportModelProfile("gemini-helium"),
       input_tokens: 100
     });
     await pool.query(

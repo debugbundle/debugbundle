@@ -4,7 +4,7 @@ import { requestEmailCode, verifyEmailCode } from "../../lib/api.js";
 import { showSuccessToast } from "../../lib/notify.js";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../ui/card.js";
 import { Field, FieldLabel, FieldDescription } from "../ui/field.js";
-import { Input } from "../ui/input.js";
+import { OtpInput } from "../ui/input-otp.js";
 import { Notice } from "../ui/notice.js";
 import { Button } from "../ui/button.js";
 export function OperatorEmailGate(input: {
@@ -77,14 +77,13 @@ export function OperatorEmailGate(input: {
         {step === "verify" ? (
           <Field data-invalid={errorMessage !== null || undefined}>
             <FieldLabel htmlFor="admin-analytics-email-code">Six-digit code</FieldLabel>
-            <Input
+            <OtpInput
               id="admin-analytics-email-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
               value={code}
+              disabled={isSubmitting}
               aria-invalid={errorMessage !== null || undefined}
-              onChange={(event) => {
-                setCode(event.currentTarget.value.replace(/\D+/g, "").slice(0, 6));
+              onChange={(next) => {
+                setCode(next);
                 setErrorMessage(null);
               }}
             />

@@ -248,23 +248,24 @@ describe("web app - project analytics overview", () => {
     }
   });
 
-  it("places one Analytics project tab after Improvements and opens the overview", async () => {
+  it("places one Analytics project link in the Monitor sidebar group and opens the overview", async () => {
     const user = userEvent.setup();
     installOverviewFetch();
 
     render(<App initialEntries={["/projects/proj_123"]} />);
 
-    const improvementsTab = await screen.findByRole("tab", { name: "Improvements" });
-    const analyticsTab = screen.getByRole("tab", { name: "Analytics" });
-    const bundlesTab = screen.getByRole("tab", { name: "Bundles" });
+    const projectNav = await screen.findByRole("navigation", { name: "Project sections" });
+    const improvementsLink = within(projectNav).getByRole("link", { name: "Improvements" });
+    const analyticsLink = within(projectNav).getByRole("link", { name: "Analytics" });
+    const alertsLink = within(projectNav).getByRole("link", { name: "Alerts" });
     expect(
-      improvementsTab.compareDocumentPosition(analyticsTab) & Node.DOCUMENT_POSITION_FOLLOWING
+      improvementsLink.compareDocumentPosition(analyticsLink) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(
-      analyticsTab.compareDocumentPosition(bundlesTab) & Node.DOCUMENT_POSITION_FOLLOWING
+      analyticsLink.compareDocumentPosition(alertsLink) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
-    await user.click(analyticsTab);
+    await user.click(analyticsLink);
 
     const overviewHeading = await screen.findByRole("heading", { name: "Analytics overview" });
     const overviewCard = overviewHeading.closest('[data-slot="card"]');
@@ -273,7 +274,7 @@ describe("web app - project analytics overview", () => {
     expect(
       within(overviewCard as HTMLElement).getByRole("button", { name: "Refresh" })
     ).toBeInTheDocument();
-    expect(analyticsTab).toHaveAttribute("data-state", "active");
+    expect(analyticsLink).toHaveAttribute("aria-current", "page");
     const filters = screen.getByRole("group", { name: "Primary project analytics filters" });
     expect(filters).toHaveClass("justify-end");
     expect(within(filters).getByText("Time window")).toHaveClass("sr-only");

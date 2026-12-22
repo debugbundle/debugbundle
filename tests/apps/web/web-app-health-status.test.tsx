@@ -37,7 +37,11 @@ describe("web app — health status", () => {
           return jsonResponse(200, { projects: [project] });
         }
 
-        if (url.endsWith(`/v1/projects/${project.project_id}/availability-checks?limit=100&include_maintenance=true`)) {
+        if (
+          url.endsWith(
+            `/v1/projects/${project.project_id}/availability-checks?limit=100&include_maintenance=true`
+          )
+        ) {
           return jsonResponse(200, {
             checks: [
               {
@@ -179,14 +183,10 @@ describe("web app — health status", () => {
         expect(screen.getAllByText("57.50%")).toHaveLength(3);
       }
 
-      const refreshButton = screen.getByRole("button", {
+      const refreshButton = within(screen.getByRole("banner")).getByRole("button", {
         name: "Refresh"
       });
-      expect(refreshButton.closest('[data-slot="page-header"]')).not.toBeNull();
-      expect(refreshButton).toHaveAttribute("data-size", "default");
-      expect(
-        within(screen.getByRole("banner")).queryByRole("button", { name: "Refresh" })
-      ).toBeNull();
+      expect(refreshButton.closest('[data-slot="site-header-actions"]')).not.toBeNull();
       const projectListRequests = () =>
         fetchMock.mock.calls.filter(([input]) => requestUrl(input).endsWith("/v1/projects")).length;
       const requestsBeforeRefresh = projectListRequests();
@@ -213,7 +213,11 @@ describe("web app — health status", () => {
           return jsonResponse(200, { projects: [project] });
         }
 
-        if (url.endsWith(`/v1/projects/${project.project_id}/availability-checks?limit=100&include_maintenance=true`)) {
+        if (
+          url.endsWith(
+            `/v1/projects/${project.project_id}/availability-checks?limit=100&include_maintenance=true`
+          )
+        ) {
           return jsonResponse(200, {
             checks: [
               {

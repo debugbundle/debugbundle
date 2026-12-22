@@ -1,10 +1,21 @@
 import { createContext, useContext } from "react";
+import type { ProjectColorTag } from "../../../../../packages/shared-types/src/index.js";
+import type { ProjectRecord } from "../../lib/api.js";
 
 export interface ActiveProjectRoute {
   projectId: string;
   projectName: string;
   relationship: "owned" | "shared";
   sharingState: "private" | "shared_by_you" | "shared_with_you";
+  colorTag?: ProjectColorTag | null;
+  websiteUrl?: string | null;
+  iconUrl?: string | null;
+  iconUpdatedAt?: string | null;
+  environmentDefault?: string;
+  canonicalPath?: string;
+  suspended?: boolean;
+  unavailable?: boolean;
+  project?: ProjectRecord;
 }
 
 export interface ProjectRouteContextValue {

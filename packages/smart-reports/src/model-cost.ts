@@ -1,7 +1,8 @@
 import { BUSINESS_SMART_REPORT_RUNS_PER_MONTH } from "../../shared-types/src/smart-report-limits.js";
 import { z } from "zod";
 
-export const ReportModelIdSchema = z.enum(["gpt-6-luna", "gpt-6.1-terra"]);
+export const ACTIVE_REPORT_MODEL_ID = "gemini-helium" as const;
+export const ReportModelIdSchema = z.enum(["gpt-6-luna", "gpt-6.1-terra", "gemini-helium"]);
 export type ReportModelId = z.infer<typeof ReportModelIdSchema>;
 export const REPORT_AI_MONTHLY_BUDGET_NANO_USD = 1_000_000_000;
 export const REPORT_AI_RUN_BUDGET_NANO_USD = Math.floor(
@@ -9,13 +10,15 @@ export const REPORT_AI_RUN_BUDGET_NANO_USD = Math.floor(
 );
 export const REPORT_AI_EVALUATION_BUDGET_NANO_USD = 1_000_000_000;
 const tokens = z.number().int().safe().nonnegative();
-// Standard short-context rates fetched 2026-11-07:
-// https://developers.openai.com/api/docs/pricing
-// Use integer nanodollars/token; no cache saving or processing-tier discount is
-// needed to satisfy a reservation. Model choice still requires the quality eval.
+// Standard short-context rates in integer nanodollars/token; no cache saving or
+// processing-tier discount is needed to satisfy a reservation.
+// - Legacy OpenAI rates fetched 2026-11-07 (retained for historical receipts/documents).
+// - Gemini Helium standard paid-tier rates: $1.50/1M input, $7.50/1M output
+//   (including thinking tokens), $0.075/1M implicit cached input; no cache write fee.
 const rates = {
   "gpt-6-luna": { input: 100n, output: 500n, cached: 10n, write30: 125n, write12: 250n },
-  "gpt-6.1-terra": { input: 1000n, output: 5000n, cached: 50n, write30: 1250n, write12: 2500n }
+  "gpt-6.1-terra": { input: 1000n, output: 5000n, cached: 50n, write30: 1250n, write12: 2500n },
+  "gemini-helium": { input: 1500n, output: 7500n, cached: 75n, write30: 1500n, write12: 1500n }
 } as const;
 function withRegionalPremium(amount: bigint, regional: boolean): number {
   const value = regional ? (amount * 110n + 99n) / 100n : amount;

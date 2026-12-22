@@ -12,6 +12,11 @@ import {
   renderEmailTextLink
 } from "./email-layout.js";
 import {
+  renderEmailCallout,
+  renderEmailKpiGrid,
+  renderEmailPill
+} from "./email-report-primitives.js";
+import {
   formatCount,
   formatPlural,
   formatWeeklyReportPreheader,
@@ -386,6 +391,44 @@ export function renderWeeklyReportEmail(
   ]
     .join("\n")
     .trimEnd();
+  const totalNew = normalized.projects.reduce((sum, item) => sum + item.newIncidents, 0);
+  const totalResolved = normalized.projects.reduce((sum, item) => sum + item.resolvedIncidents, 0);
+  const totalRegressions = normalized.projects.reduce((sum, item) => sum + item.regressions, 0);
+  const totalBundles = normalized.projects.reduce(
+    (sum, item) => sum + item.bundleCounts.failure + item.bundleCounts.improvement,
+    0
+  );
+  const summaryKpiHtml =
+    projectCount > 0
+      ? renderEmailKpiGrid([
+          {
+            label: formatPlural(totalNew, "New incident"),
+            value: totalNew.toString(),
+            detail:
+              projectCount === 1 ? "Opened during this week" : `Across ${projectCount} projects`,
+            tone: totalNew === 0 ? "positive" : "neutral"
+          },
+          {
+            label: formatPlural(totalResolved, "Resolved incident"),
+            value: totalResolved.toString(),
+            detail: "Closed during this week",
+            tone: totalResolved > 0 ? "positive" : "neutral"
+          },
+          {
+            label: formatPlural(totalRegressions, "Regression"),
+            value: totalRegressions.toString(),
+            detail: totalRegressions > 0 ? "Reopened after resolution" : "No regressions recorded",
+            tone: totalRegressions > 0 ? "destructive" : "positive"
+          },
+          {
+            label: formatPlural(totalBundles, "Bundle captured", "Bundles captured"),
+            value: totalBundles.toString(),
+            detail: "Failure + improvement bundles",
+            tone: "info"
+          }
+        ])
+      : "";
+
   const html = renderEmailLayout({
     brandMarkUrl: normalized.brandMarkUrl,
     eyebrow: "Weekly project digest",
@@ -397,32 +440,45 @@ export function renderWeeklyReportEmail(
         { label: "Window", valueHtml: escapeHtml(formattedWindow) },
         { label: formatPlural(projectCount, "Project"), valueHtml: projectCount.toString() }
       ]),
+      summaryKpiHtml,
       ...normalized.projects.map((project) =>
         renderEmailPanel(
           [
+            `<div style="margin:0 0 6px;">${renderEmailPill("Project", "neutral")}${project.regressions > 0 ? ` ${renderEmailPill(`${project.regressions} ${formatPlural(project.regressions, "regression")}`, "destructive")}` : project.newIncidents === 0 ? ` ${renderEmailPill("Quiet week", "positive")}` : ""}</div>`,
             renderEmailSubheading(project.projectName),
-            renderEmailParagraph(escapeHtml(formatIncidentOutcome(project))),
+            renderEmailCallout({
+              bodyHtml: `<p style="margin:0;">${escapeHtml(formatIncidentOutcome(project))}</p>`,
+              tone:
+                project.newIncidents === 0 ||
+                project.openedIncidentsResolved >= project.newIncidents
+                  ? "positive"
+                  : project.openedIncidentsResolved === 0
+                    ? "warning"
+                    : "info"
+            }),
             renderEmailKeyValueList([
-              { label: "Project", valueHtml: escapeHtml(project.projectName) },
               {
                 label: formatPlural(project.bundleCounts.failure, "Failure bundle"),
-                valueHtml: project.bundleCounts.failure.toString()
+                valueHtml: `<strong>${project.bundleCounts.failure.toString()}</strong>`
               },
               {
                 label: formatPlural(project.bundleCounts.improvement, "Improvement bundle"),
-                valueHtml: project.bundleCounts.improvement.toString()
+                valueHtml: `<strong>${project.bundleCounts.improvement.toString()}</strong>`
               },
               {
                 label: formatPlural(project.newIncidents, "New incident"),
-                valueHtml: project.newIncidents.toString()
+                valueHtml: `<strong>${project.newIncidents.toString()}</strong>`
               },
               {
                 label: formatPlural(project.resolvedIncidents, "Resolved incident"),
-                valueHtml: project.resolvedIncidents.toString()
+                valueHtml: `<strong>${project.resolvedIncidents.toString()}</strong>`
               },
               {
                 label: formatPlural(project.regressions, "Regression"),
-                valueHtml: project.regressions.toString()
+                valueHtml:
+                  project.regressions > 0
+                    ? renderEmailPill(project.regressions.toString(), "destructive")
+                    : `<strong>${project.regressions.toString()}</strong>`
               }
             ]),
             renderEmailSubheading(

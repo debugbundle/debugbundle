@@ -32,6 +32,10 @@ export const base = {
     slug: "main-app",
     environment_default: "production",
     color_tag: "lime",
+    website_url: null as string | null,
+    icon_url: null as string | null,
+    icon_source: null as "favicon" | "custom" | null,
+    icon_updated_at: null as string | null,
     organization_plan: "team",
     metrics: {
       open_incidents: 3,

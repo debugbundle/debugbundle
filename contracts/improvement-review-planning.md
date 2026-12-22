@@ -112,9 +112,10 @@ The existing enablement, AI key and quality gate remain. The changed prompt need
 its own qualification under `SMART_IMPROVEMENTS_AI_QUALIFIED_PROFILE=weekly-review-guidance`;
 the released prompt's earlier qualification does not qualify new provider inputs.
 There is no additional product/version switch. Keep AI unavailable until this
-check passes; deterministic plans remain useful without it. The same 12,000 input /
-1,500 output ceilings, single paid intent, USD 0.02475 reservation, independent
-monthly pools and paid-uncertainty holds apply.
+check passes; deterministic plans remain useful without it. The `gemini-helium`
+9,000 input (with an 800-token preflight schema/framing buffer) / 1,500 output
+ceilings, single paid intent, USD 0.02475 reservation, independent monthly pools
+and paid-uncertainty holds apply.
 
 Offline qualification includes every supported control family, protected failures,
 existing/expired rules, incomplete evidence, privacy and injection. Paid synthetic

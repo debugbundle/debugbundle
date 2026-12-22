@@ -148,8 +148,7 @@ describe("project creation", () => {
     const createProjectButton = screen.getByRole("button", {
       name: /create project/i
     });
-    expect(createProjectButton.closest('[data-slot="page-header"]')).not.toBeNull();
-    expect(createProjectButton).toHaveAttribute("data-size", "default");
+    expect(createProjectButton.closest('[data-slot="site-header-actions"]')).not.toBeNull();
     await user.click(createProjectButton);
     expect((await screen.findByRole("dialog")).className.includes("sm:max-w-2xl")).toBe(true);
     await user.type(await screen.findByLabelText(/project name/i), "Ops API");
@@ -161,7 +160,11 @@ describe("project creation", () => {
     expect(await screen.findByText(/project details/i)).toBeInTheDocument();
     expect(screen.getByText(/^ops-api$/i)).toBeInTheDocument();
     expect(screen.getByText(/^staging$/i)).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /tokens/i })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("navigation", { name: "Project sections" })).getByRole("link", {
+        name: /tokens/i
+      })
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /set up project/i })).not.toBeInTheDocument();
   });
 

@@ -276,7 +276,7 @@ function SetupStepList({
                     : step.description}
                 </p>
               ) : null}
-              {step.id === "notifications" && onSkipNotifications ? (
+              {step.id === "notifications" && step.status !== "complete" && onSkipNotifications ? (
                 <Button
                   size="sm"
                   variant="ghost"

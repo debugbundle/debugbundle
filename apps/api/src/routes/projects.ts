@@ -1,6 +1,10 @@
 import { memberReadScope } from "../member-access-scope.js";
 import type { FastifyInstance } from "fastify";
 import { rejectConsolidatedProjectWrite } from "../project-consolidation-http.js";
+import {
+  registerProjectIconRoutes,
+  triggerBackgroundProjectFaviconFetch
+} from "./project-icons.js";
 
 import type { ApiDependencies } from "../api-types.js";
 import { isSharedProjectAccessSuspended, requireRateLimitedMemberAuth } from "../api-helpers.js";
@@ -79,11 +83,21 @@ export function registerProjectRoutes(app: FastifyInstance, dependencies: ApiDep
       slug: parsedBody.data.slug,
       environment_default: parsedBody.data.environment_default,
       color_tag: parsedBody.data.color_tag,
+      ...(parsedBody.data.website_url === undefined
+        ? {}
+        : { website_url: parsedBody.data.website_url }),
       weekly_report_timezone: parsedBody.data.weekly_report_timezone
     });
 
     if (project === null) {
       return reply.status(409).send({ error: "project_slug_taken" });
+    }
+
+    if (project.website_url) {
+      triggerBackgroundProjectFaviconFetch(dependencies, {
+        projectId: project.project_id,
+        websiteUrl: project.website_url
+      });
     }
 
     return reply.status(201).send({ project });
@@ -143,7 +157,10 @@ export function registerProjectRoutes(app: FastifyInstance, dependencies: ApiDep
       ...(parsedBody.data.environment_default === undefined
         ? {}
         : { environment_default: parsedBody.data.environment_default }),
-      ...(parsedBody.data.color_tag === undefined ? {} : { color_tag: parsedBody.data.color_tag })
+      ...(parsedBody.data.color_tag === undefined ? {} : { color_tag: parsedBody.data.color_tag }),
+      ...(parsedBody.data.website_url === undefined
+        ? {}
+        : { website_url: parsedBody.data.website_url })
     });
 
     if (project === "slug_taken") {
@@ -152,6 +169,13 @@ export function registerProjectRoutes(app: FastifyInstance, dependencies: ApiDep
 
     if (project === null) {
       return reply.status(404).send({ error: "project_not_found" });
+    }
+
+    if (parsedBody.data.website_url !== undefined && project.website_url) {
+      triggerBackgroundProjectFaviconFetch(dependencies, {
+        projectId: project.project_id,
+        websiteUrl: project.website_url
+      });
     }
 
     return reply.status(200).send({ project });
@@ -209,4 +233,6 @@ export function registerProjectRoutes(app: FastifyInstance, dependencies: ApiDep
 
     return reply.status(200).send({ project });
   });
+
+  registerProjectIconRoutes(app, dependencies);
 }

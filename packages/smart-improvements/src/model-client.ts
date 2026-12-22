@@ -1,19 +1,18 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
-  createReportModelTransport,
-  boundedJson,
-  responseSchema,
-  messageSchema
+  createGeminiModelTransport,
+  preflightGeminiInputTokens,
+  executeGeminiJsonAttempt
 } from "../../smart-reports/src/model-transport.js";
 import {
-  actualReportAttemptCost,
+  ACTIVE_REPORT_MODEL_ID,
   maximumReportRunCost,
   type ReportAttemptProfile,
   type ReportModelUsageSchema
 } from "../../smart-reports/src/model-cost.js";
 import { redactReportData } from "../../smart-reports/src/report-redaction.js";
-import { reportModelProfile } from "../../smart-reports/src/model-request.js";
+import { geminiJsonSchema, reportModelProfile } from "../../smart-reports/src/model-request.js";
 import { ReviewContextSchema, type ReviewContext } from "./review-planning-contract.js";
 import { planReview, validatePlannedGuidance } from "./review-planning.js";
 import {
@@ -62,17 +61,18 @@ export function buildReviewModelRequest(
   profile: ReportAttemptProfile;
 } {
   const facts = ReviewFactsSchema.parse(raw),
-    profile = reportModelProfile("gpt-6.1-terra");
+    profile = reportModelProfile(ACTIVE_REPORT_MODEL_ID);
   const refs = facts.sources.map((source) => source.ref);
   if (!refs.length) throw new Error("review_no_model_evidence");
-  const schema = z.toJSONSchema(ReviewGuidanceSchema, { target: "draft-2020-12" }) as Record<
+  const rawSchema = z.toJSONSchema(ReviewGuidanceSchema, { target: "draft-2020-12" }) as Record<
     string,
     unknown
   >;
-  const properties = schema["properties"] as Record<string, Record<string, unknown>>;
+  const properties = rawSchema["properties"] as Record<string, Record<string, unknown>>;
   const item = properties["investigations"]!["items"] as Record<string, unknown>;
   const fields = item["properties"] as Record<string, Record<string, unknown>>;
   fields["evidence_refs"]!["items"] = { type: "string", enum: refs };
+  const schema = geminiJsonSchema(rawSchema);
   const evidence = {
     version: 1,
     period: facts.period,
@@ -160,53 +160,54 @@ export function buildReviewModelRequest(
         plans
       }
     : null;
-  const shared = {
-    model: profile.model,
-    input: [
+  const systemInstruction = {
+    parts: [
       {
-        role: "developer",
-        content: [
-          {
-            type: "input_text",
-            text:
-              instructions +
-              (context
-                ? "\nUse the supplied server plans. Each investigation must cite exactly the source_refs of a supplied plan. Configuration decisions and protected-signal safeguards are owned by server templates: investigate evidence only; do not prescribe dropping, demoting, suppression, capture changes, sampling rates or cooldown changes in prose. Configuration is a current snapshot, not proof of historical effectiveness or harmlessness. A quiet period or resolved status does not establish a fix. Missing or changed coverage requires verification. SDK-local settings have not been inspected. Prefer useful specificity over repeating the server plan.\nTurn the permitted symptom into a concrete comparison that could disprove an explanation. If the supplied symptom occurs after a retry, compare attempts with and without that retry under comparable conditions; do not invent a retry or a causal explanation when none is supplied. For health, inspect the selected monitor's failing and previously successful observation windows and response evidence; check whether failures persist independently when overlapping checks recover. Verify a bounded change by repeating the affected check and checking previously successful coverage for regression, with comparable observation windows. These are investigation questions, not claims that those observations are already available. Do not repeat identical checks for separate monitors. If the supplied evidence cannot support a distinct useful question, omit a redundant investigation and leave the other factual plans visible; never merge unlinked source groups or invent distinguishing details."
-                : "")
-          }
-        ]
-      },
-      {
-        role: "user",
-        content: [
-          {
-            type: "input_text",
-            text: JSON.stringify(
-              redactReportData(context ? { ...evidence, planning: planningEvidence } : evidence)
-            )
-          }
-        ]
+        text:
+          instructions +
+          (context
+            ? "\nUse the supplied server plans. Each investigation must cite exactly the source_refs of a supplied plan. Configuration decisions and protected-signal safeguards are owned by server templates: investigate evidence only; do not prescribe dropping, demoting, suppression, capture changes, sampling rates or cooldown changes in prose. Configuration is a current snapshot, not proof of historical effectiveness or harmlessness. A quiet period or resolved status does not establish a fix. Missing or changed coverage requires verification. SDK-local settings have not been inspected. Prefer useful specificity over repeating the server plan.\nTurn the permitted symptom into a concrete comparison that could disprove an explanation. If the supplied symptom occurs after a retry, compare attempts with and without that retry under comparable conditions; do not invent a retry or a causal explanation when none is supplied. For health, inspect the selected monitor's failing and previously successful observation windows and response evidence; check whether failures persist independently when overlapping checks recover. Verify a bounded change by repeating the affected check and checking previously successful coverage for regression, with comparable observation windows. These are investigation questions, not claims that those observations are already available. Do not repeat identical checks for separate monitors. If the supplied evidence cannot support a distinct useful question, omit a redundant investigation and leave the other factual plans visible; never merge unlinked source groups or invent distinguishing details."
+            : "")
       }
-    ],
-    reasoning: { effort: "none" },
-    text: {
-      format: { type: "json_schema", name: "debugbundle_improvement_review", strict: true, schema }
-    },
-    tools: [],
-    tool_choice: "none",
-    truncation: "disabled"
+    ]
   };
+  const contents = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: JSON.stringify(
+            redactReportData(context ? { ...evidence, planning: planningEvidence } : evidence)
+          )
+        }
+      ]
+    }
+  ];
   const body = JSON.stringify({
-    ...shared,
-    max_output_tokens: profile.max_output_tokens,
-    service_tier: "default",
-    store: false,
-    prompt_cache_options: { mode: "explicit", ttl: "30m" }
+    systemInstruction,
+    contents,
+    generationConfig: {
+      maxOutputTokens: profile.max_output_tokens,
+      thinkingConfig: { thinkingBudget: 0 },
+      responseMimeType: "application/json",
+      responseJsonSchema: schema
+    }
   });
   if (Buffer.byteLength(body) > 128 * 1024) throw new Error("review_input_limit_exceeded");
+  const counter_body = JSON.stringify({
+    generateContentRequest: {
+      model: `models/${profile.model}`,
+      systemInstruction,
+      contents,
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseJsonSchema: schema
+      }
+    }
+  });
   return {
     body,
-    counter_body: JSON.stringify(shared),
+    counter_body,
     request_hash: createHash("sha256").update(body).digest("hex"),
     profile
   };
@@ -215,82 +216,48 @@ export function createReviewModelClient(input: {
   apiKey: string;
   fetch?: typeof globalThis.fetch;
 }): ReviewModelClient {
-  const post = createReportModelTransport(input);
+  const post = createGeminiModelTransport(input);
   return {
     async prepare(raw) {
       const facts = ReviewFactsSchema.parse(raw.facts),
         context = raw.context ? ReviewContextSchema.parse(raw.context) : null,
         prepared = buildReviewModelRequest(facts, context ?? undefined);
-      const response = await post("/responses/input_tokens", prepared.counter_body, 15000);
-      if (!response.ok) {
-        await response.body?.cancel();
+      let preflight: { counted_tokens: number; estimated_tokens: number };
+      try {
+        preflight = await preflightGeminiInputTokens(post, prepared.counter_body);
+      } catch {
         throw new Error("review_preflight_unavailable");
       }
-      const count = z
-        .object({
-          object: z.literal("response.input_tokens"),
-          input_tokens: z.number().int().positive()
-        })
-        .parse(await boundedJson(response, 8192)).input_tokens;
-      if (count > prepared.profile.max_input_tokens) throw new Error("review_input_limit_exceeded");
+      if (preflight.estimated_tokens > prepared.profile.max_input_tokens)
+        throw new Error("review_input_limit_exceeded");
       const principal = maximumReportRunCost(prepared.profile).attempt_nano_usd;
       let used = false;
       return {
         request_hash: prepared.request_hash,
         profile: prepared.profile,
         maximum_nano_usd: principal,
-        input_tokens: count,
+        input_tokens: preflight.counted_tokens,
         async run(beforeSend) {
           if (used) throw new Error("review_attempt_already_used");
           used = true;
           await beforeSend();
-          const uncertain = (): ReviewModelOutcome => ({
-            state: "uncertain",
+          const attempt = await executeGeminiJsonAttempt(post, {
+            profile: prepared.profile,
+            body: prepared.body,
             maximum_nano_usd: principal
           });
-          let envelope: z.infer<typeof responseSchema>;
+          if (attempt.state === "uncertain")
+            return { state: "uncertain", maximum_nano_usd: principal };
+          const known = {
+            usage: attempt.usage,
+            cost_nano_usd: attempt.cost_nano_usd,
+            provider_response_id: attempt.provider_response_id
+          };
+          if (attempt.state === "rejected") return { ...known, state: "rejected", guidance: null };
           try {
-            const response = await post("/responses", prepared.body, 55000);
-            if (!response.ok) {
-              await response.body?.cancel();
-              return uncertain();
-            }
-            envelope = responseSchema.parse(await boundedJson(response, 256 * 1024));
-          } catch {
-            return uncertain();
-          }
-          const usage = envelope.usage;
-          if (
-            !usage ||
-            envelope.model !== prepared.profile.model ||
-            envelope.service_tier !== "default" ||
-            usage.input_tokens > prepared.profile.max_input_tokens ||
-            usage.output_tokens > prepared.profile.max_output_tokens ||
-            usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens !== 0
-          )
-            return uncertain();
-          const cost = actualReportAttemptCost({
-            model: prepared.profile.model,
-            regional_processing: true,
-            usage
-          });
-          if (cost > principal) return uncertain();
-          const known = { usage, cost_nano_usd: cost, provider_response_id: envelope.id };
-          const message = messageSchema.safeParse(
-            envelope.output.find((item) => item.type === "message")
-          );
-          if (
-            envelope.status !== "completed" ||
-            !message.success ||
-            envelope.output.filter((item) => item.type === "message").length !== 1 ||
-            envelope.output.some((item) => !["message", "reasoning"].includes(item.type))
-          )
-            return { ...known, state: "rejected", guidance: null };
-          try {
-            const output: unknown = JSON.parse(message.data.content[0]!.text);
             const guidance = context
-              ? validatePlannedGuidance(facts, context, output, raw.identities)
-              : validateReviewGuidance(facts, output, raw.identities);
+              ? validatePlannedGuidance(facts, context, attempt.json, raw.identities)
+              : validateReviewGuidance(facts, attempt.json, raw.identities);
             return { ...known, state: "succeeded", guidance };
           } catch {
             return { ...known, state: "rejected", guidance: null };

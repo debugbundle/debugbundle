@@ -49,7 +49,7 @@ runIntegration("report resource isolation", () => {
     });
     const prepare = vi.fn<ReportModelClient["prepare"]>().mockResolvedValue({
       input_tokens: 100,
-      profile: reportModelProfile("gpt-6.1-terra"),
+      profile: reportModelProfile("gemini-helium"),
       request_hash: "c".repeat(64),
       maximum_nano_usd: 24750000,
       run: async (before) => {

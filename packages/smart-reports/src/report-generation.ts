@@ -10,7 +10,7 @@ import {
   type ReportProcessingState,
   type ReportArtifactReference
 } from "./report-processing.js";
-import { maximumReportRunCost } from "./model-cost.js";
+import { ACTIVE_REPORT_MODEL_ID, maximumReportRunCost } from "./model-cost.js";
 import type {
   ReportModelClient,
   ReportModelAttemptOutcome,
@@ -122,12 +122,16 @@ export async function generateSmartReport(
       reason = "model_uncertain";
     } else
       reason = state.attempt.state === "rejected" ? "model_rejected" : "saved_response_unavailable";
-  } else if (state.mode === "ai" && model !== null && state.profile?.model === "gpt-6.1-terra") {
+  } else if (
+    state.mode === "ai" &&
+    model !== null &&
+    state.profile?.model === ACTIVE_REPORT_MODEL_ID
+  ) {
     await ports.check();
     let prepared: PreparedReportModelAttempt | null = null;
     try {
       prepared = await model.prepare({
-        model: "gpt-6.1-terra",
+        model: ACTIVE_REPORT_MODEL_ID,
         facts: report.facts,
         ...(report.security ? { security: report.security } : {}),
         identities: state.identities

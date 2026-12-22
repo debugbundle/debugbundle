@@ -276,4 +276,29 @@ describe("opt-in local dashboard mocks", () => {
       ).status
     ).toBe(404);
   });
+
+  it("serves synthetic project logos and supports upload, refresh, and removal in dev-mock", async () => {
+    const api = createDevMockApi("storefront");
+    const projectId = "00000000-0000-4000-8000-000000000001";
+    const initialIcon = api.handle("GET", `/v1/projects/${projectId}/icon`);
+    expect(initialIcon.status).toBe(200);
+    expect(initialIcon.headers?.["content-type"]).toBe("image/png");
+    expect(initialIcon.body).toBeInstanceOf(Uint8Array);
+
+    const pngHeader = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d
+    ]);
+    const uploaded = api.handle("POST", `/v1/projects/${projectId}/icon`, pngHeader);
+    expect(uploaded.status).toBe(200);
+    expect(uploaded.body).toHaveProperty("project.icon_source", "custom");
+
+    const refreshed = api.handle("POST", `/v1/projects/${projectId}/icon/refresh`);
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body).toMatchObject({ saved: true, project: { icon_source: "favicon" } });
+
+    const removed = api.handle("DELETE", `/v1/projects/${projectId}/icon`);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toMatchObject({ project: { icon_url: null, icon_source: null } });
+    expect(api.handle("GET", `/v1/projects/${projectId}/icon`).status).toBe(404);
+  });
 });

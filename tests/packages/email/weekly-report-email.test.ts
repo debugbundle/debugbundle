@@ -192,4 +192,25 @@ describe("weekly report wording", () => {
     expect(rendered.text).toContain("No project activity was reported this week.");
     expect(rendered.html).toContain(">Projects</td>");
   });
+
+  it("styles the resolved-incidents callout positively even when a separate regression occurred", () => {
+    const rendered = renderWeeklyReportEmail({
+      ...window,
+      projects: [
+        project({
+          newIncidents: 3,
+          resolvedIncidents: 5,
+          openedIncidentsResolved: 3,
+          regressions: 1
+        })
+      ]
+    });
+
+    const calloutStart = rendered.html.lastIndexOf(
+      "You resolved all 3 incidents opened this week."
+    );
+    const calloutChunk = rendered.html.slice(Math.max(0, calloutStart - 350), calloutStart);
+    expect(calloutChunk).toContain("#ecfdf5");
+    expect(calloutChunk).not.toContain("#fef2f2");
+  });
 });

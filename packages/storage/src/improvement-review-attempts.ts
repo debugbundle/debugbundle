@@ -7,6 +7,7 @@ import type {
 } from "../../smart-improvements/src/model-client.js";
 import { type ReviewGuidance } from "../../smart-improvements/src/review.js";
 import {
+  ACTIVE_REPORT_MODEL_ID,
   actualReportAttemptCost,
   maximumReportRunCost,
   ReportAttemptProfileSchema,
@@ -46,7 +47,7 @@ export function createImprovementReviewAttemptStore(db: Queryable): ImprovementR
       const profile = ReportAttemptProfileSchema.parse(prepared.profile),
         principal = maximumReportRunCost(profile).attempt_nano_usd;
       if (
-        JSON.stringify(profile) !== JSON.stringify(reportModelProfile("gpt-6.1-terra")) ||
+        JSON.stringify(profile) !== JSON.stringify(reportModelProfile(ACTIVE_REPORT_MODEL_ID)) ||
         prepared.maximum_nano_usd !== principal
       )
         throw new Error("review_profile_invalid");

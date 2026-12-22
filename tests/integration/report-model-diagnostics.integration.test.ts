@@ -42,7 +42,7 @@ runIntegration("report model diagnostic persistence", () => {
     await pool.end();
   });
 
-  function fixture(content: unknown, status = "completed", failReady = false) {
+  function fixture(text: string | null, finishReason = "STOP", failReady = false) {
     const saved = new Map<string, Buffer>();
     const objects = {
       async putObject(input: { key: string; body: Buffer }) {
@@ -63,89 +63,79 @@ runIntegration("report model diagnostic persistence", () => {
     };
     const request = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ object: "response.input_tokens", input_tokens: 100 }))
-      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ totalTokens: 100 })))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            id: "resp_diagnostic_fixture",
-            model: "gpt-6.1-terra",
-            service_tier: "default",
-            status,
-            usage,
-            output: [
-              { type: "message", role: "assistant", status: "completed", content: [content] }
+            responseId: "diagnostic_fixture",
+            modelVersion: "gemini-helium",
+            usageMetadata: {
+              promptTokenCount: usage.input_tokens,
+              candidatesTokenCount: usage.output_tokens,
+              totalTokenCount: usage.total_tokens,
+              serviceTier: "standard"
+            },
+            candidates: [
+              {
+                finishReason,
+                content: {
+                  role: "model",
+                  parts: text === null ? [] : [{ text }]
+                }
+              }
             ]
           })
         )
       );
-    const model = createReportModelClient({ apiKey: "sk-synthetic-diagnostic", fetch: request });
+    const model = createReportModelClient({
+      apiKey: "AQ.SyntheticDiagnosticGeminiKey123456",
+      fetch: request
+    });
     return { saved, objects, request, model };
   }
 
   it.each([
     [
       "report_unsafe_prose",
-      {
-        type: "output_text",
-        annotations: [],
-        text: JSON.stringify({
-          ...narrative,
-          overview: {
-            text: "Contact private@example.test for the observations.",
-            evidence_refs: ["c1"]
-          }
-        })
-      },
-      "completed"
+      JSON.stringify({
+        ...narrative,
+        overview: {
+          text: "Contact private@example.test for the observations.",
+          evidence_refs: ["c1"]
+        }
+      }),
+      "STOP"
     ],
     [
       "report_claim_not_supported",
-      {
-        type: "output_text",
-        text: JSON.stringify({
-          ...narrative,
-          highlights: [
-            {
-              kind: "outstanding",
-              text: "The linked observation describes active work.",
-              evidence_refs: ["c1"]
-            }
-          ]
-        }),
-        annotations: []
-      },
-      "completed"
+      JSON.stringify({
+        ...narrative,
+        highlights: [
+          {
+            kind: "outstanding",
+            text: "The linked observation describes active work.",
+            evidence_refs: ["c1"]
+          }
+        ]
+      }),
+      "STOP"
     ],
-    [
-      "report_output_incomplete",
-      { type: "output_text", text: "private rejected text", annotations: [] },
-      "incomplete"
-    ],
-    ["report_model_refused", { type: "refusal", refusal: "private rejected text" }, "completed"],
-    [
-      "report_invalid_json",
-      { type: "output_text", text: "private rejected text", annotations: [] },
-      "completed"
-    ],
+    ["report_output_incomplete", "private rejected text", "MAX_TOKENS"],
+    ["report_model_refused", "private rejected text", "SAFETY"],
+    ["report_invalid_json", "private rejected text", "STOP"],
     [
       "report_numeric_prose",
-      {
-        type: "output_text",
-        text: JSON.stringify({
-          ...narrative,
-          overview: { text: "One issue remains.", evidence_refs: ["c1"] }
-        }),
-        annotations: []
-      },
-      "completed"
+      JSON.stringify({
+        ...narrative,
+        overview: { text: "One issue remains.", evidence_refs: ["c1"] }
+      }),
+      "STOP"
     ]
   ])(
     "persists %s through the real worker/client/store and resumes without another paid request",
-    async (reason, content, status) => {
+    async (reason, text, finishReason) => {
       const run = await admit(),
-        f = fixture(content, status, true);
+        f = fixture(text, finishReason, true);
       await expect(
         processNextSmartReportJob({ db, objects: f.objects, model: f.model })
       ).rejects.toThrow("report_generation_unavailable");
@@ -164,7 +154,7 @@ runIntegration("report model diagnostic persistence", () => {
             state: "rejected",
             usage,
             cost_nano_usd: cost,
-            provider_response_id: "resp_diagnostic_fixture"
+            provider_response_id: "resp_gemini_diagnostic_fixture"
           })
         )
         .digest("hex");
@@ -176,7 +166,7 @@ runIntegration("report model diagnostic persistence", () => {
           state: "rejected",
           usage,
           cost_nano_usd: cost,
-          provider_response_id: "resp_diagnostic_fixture",
+          provider_response_id: "resp_gemini_diagnostic_fixture",
           elapsed_ms: 0,
           reason: "secret arbitrary exception text"
         }
@@ -223,12 +213,10 @@ runIntegration("report model diagnostic persistence", () => {
 
   it("preserves the first uncertain diagnostic and its full reservation on crash recovery", async () => {
     await admit();
-    const f = fixture(null, "completed", true);
+    const f = fixture(null, "STOP", true);
     f.request
       .mockReset()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ object: "response.input_tokens", input_tokens: 100 }))
-      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ totalTokens: 100 })))
       .mockResolvedValueOnce(new Response("private provider error", { status: 429 }));
     await expect(
       processNextSmartReportJob({ db, objects: f.objects, model: f.model })
@@ -257,7 +245,7 @@ runIntegration("report model diagnostic persistence", () => {
 
   it("keeps successful narratives and their established receipt projection unchanged", async () => {
     const run = await admit(),
-      f = fixture({ type: "output_text", text: JSON.stringify(narrative), annotations: [] });
+      f = fixture(JSON.stringify(narrative));
     await processNextSmartReportJob({ db, objects: f.objects, model: f.model });
     const attempt = (await pool.query("SELECT * FROM report_model_attempts")).rows[0]!;
     expect(attempt).toMatchObject({
@@ -272,7 +260,7 @@ runIntegration("report model diagnostic persistence", () => {
             state: "succeeded",
             usage,
             cost_nano_usd: cost,
-            provider_response_id: "resp_diagnostic_fixture",
+            provider_response_id: "resp_gemini_diagnostic_fixture",
             narrative
           })
         )
@@ -302,7 +290,7 @@ runIntegration("report model diagnostic persistence", () => {
 
   it("projects unknown rejection text to a fixed code at the storage boundary", async () => {
     await admit();
-    const f = fixture({ type: "output_text", text: "{}", annotations: [] });
+    const f = fixture("{}");
     const model = {
       async prepare(input: Parameters<typeof f.model.prepare>[0]) {
         const prepared = await f.model.prepare(input);
@@ -327,7 +315,7 @@ runIntegration("report model diagnostic persistence", () => {
   it("migrates populated legacy receipts without changing prior checksums or inventing a diagnosis", async () => {
     await migrateStorageSchema(db);
     await admit();
-    const f = fixture({ type: "output_text", text: "{}", annotations: [] });
+    const f = fixture("{}");
     await processNextSmartReportJob({ db, objects: f.objects, model: f.model });
     await pool.query("ALTER TABLE report_model_attempts DROP COLUMN diagnostic_code");
     await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow(
@@ -361,7 +349,7 @@ runIntegration("report model diagnostic persistence", () => {
         state: "rejected",
         usage,
         cost_nano_usd: cost,
-        provider_response_id: "resp_diagnostic_fixture",
+        provider_response_id: "resp_gemini_diagnostic_fixture",
         elapsed_ms: 0,
         reason: "report_invalid_narrative"
       }

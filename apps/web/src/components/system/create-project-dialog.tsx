@@ -5,6 +5,7 @@ import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { normalizeProjectWebsiteUrl } from "../../../../../packages/shared-types/src/index.js";
 import type { ProjectRecord } from "../../lib/api.js";
 import { createProject } from "../../lib/api.js";
 import { showErrorToast } from "../../lib/notify.js";
@@ -26,6 +27,7 @@ import {
 } from "../ui/select.js";
 import { ProjectColorTagPicker } from "./project-color-tag-picker.js";
 import { DialogFormContent } from "./dialog-form-content.js";
+import { useOptionalWorkspaceProjects } from "./workspace-projects-context.js";
 
 export interface CreateProjectDialogProps {
   open?: boolean;
@@ -41,11 +43,14 @@ export function CreateProjectDialog({
   trigger
 }: CreateProjectDialogProps): JSX.Element {
   const navigate = useNavigate();
+  const workspaceProjects = useOptionalWorkspaceProjects();
   const { pending: isCreating, run: runCreate } = usePendingAction();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [isSlugManuallyEdited, setIsSlugManuallyEdited] = useState(false);
+  const [websiteUrl, setWebsiteUrl] = useState("");
+  const [websiteUrlError, setWebsiteUrlError] = useState<string | null>(null);
   const [environmentDefault, setEnvironmentDefault] = useState("production");
   const [customEnvironmentDefault, setCustomEnvironmentDefault] = useState("");
   const [colorTag, setColorTag] = useState<ProjectRecord["color_tag"]>(null);
@@ -69,6 +74,8 @@ export function CreateProjectDialog({
     setName("");
     setSlug("");
     setIsSlugManuallyEdited(false);
+    setWebsiteUrl("");
+    setWebsiteUrlError(null);
     setEnvironmentDefault("production");
     setCustomEnvironmentDefault("");
     setColorTag(null);
@@ -76,6 +83,19 @@ export function CreateProjectDialog({
 
   async function handleCreateProject(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    const trimmedWebsiteUrl = websiteUrl.trim();
+    let normalizedWebsiteUrl: string | undefined;
+
+    if (trimmedWebsiteUrl.length > 0) {
+      const parsed = normalizeProjectWebsiteUrl(trimmedWebsiteUrl);
+      if (parsed === null) {
+        setWebsiteUrlError("Enter a valid public website URL, such as https://example.com.");
+        return;
+      }
+      normalizedWebsiteUrl = parsed;
+    }
+
+    setWebsiteUrlError(null);
 
     await runCreate(async () => {
       try {
@@ -83,8 +103,10 @@ export function CreateProjectDialog({
           name,
           slug,
           environment_default: environmentDefault,
-          color_tag: colorTag
+          color_tag: colorTag,
+          ...(normalizedWebsiteUrl === undefined ? {} : { website_url: normalizedWebsiteUrl })
         });
+        workspaceProjects?.upsertProject(created);
         await onCreated?.(created);
         resetForm();
         handleDialogOpenChange(false);
@@ -170,6 +192,34 @@ export function CreateProjectDialog({
               autoCorrect="off"
               spellCheck={false}
             />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="project-website-url">
+              Website URL <span className="font-normal text-muted-foreground">(optional)</span>
+            </FieldLabel>
+            <Input
+              disabled={isCreating}
+              id="project-website-url"
+              type="text"
+              inputMode="url"
+              placeholder="https://example.com"
+              value={websiteUrl}
+              onChange={(event) => {
+                setWebsiteUrl(event.currentTarget.value);
+                if (websiteUrlError !== null) {
+                  setWebsiteUrlError(null);
+                }
+              }}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+            <FieldDescription>
+              Used to automatically fetch your project&apos;s logo.
+            </FieldDescription>
+            {websiteUrlError === null ? null : (
+              <p className="text-sm text-destructive">{websiteUrlError}</p>
+            )}
           </Field>
           <Field>
             <FieldLabel>Color tag</FieldLabel>

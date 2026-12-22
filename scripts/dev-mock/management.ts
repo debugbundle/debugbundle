@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
+import { ProjectWebsiteUrlSchema } from "../../packages/shared-types/src/index.js";
 import type { createDevMockFixtures, MockRecord } from "./fixtures.js";
 import type { MockResponse } from "./api.js";
 import { base } from "./base.js";
@@ -37,7 +38,10 @@ const webhookInput = z.object({
 });
 
 /** Synthetic management state. Secrets are deliberately unusable and no provider is contacted. */
-export function createManagementMocks(data: ReturnType<typeof createDevMockFixtures>) {
+export function createManagementMocks(
+  data: ReturnType<typeof createDevMockFixtures>,
+  onProjectCreated?: (project: MockRecord) => void
+) {
   const now = new Date().toISOString();
   let sequence = 100;
   let signedIn = true;
@@ -322,11 +326,12 @@ export function createManagementMocks(data: ReturnType<typeof createDevMockFixtu
           name: label,
           slug: z.string().min(1),
           environment_default: z.string().default("production"),
-          color_tag: z.string().nullable().default(null)
+          color_tag: z.string().nullable().default(null),
+          website_url: ProjectWebsiteUrlSchema.nullable().optional().default(null)
         })
         .safeParse(payload);
       if (!input.success) return invalid();
-      const record = {
+      const record: MockRecord = {
         ...structuredClone(base.projects),
         ...input.data,
         project_id: randomUUID(),
@@ -335,7 +340,8 @@ export function createManagementMocks(data: ReturnType<typeof createDevMockFixtu
         updated_at: now
       };
       data.projects.push(record);
-      members.set(record.project_id, [
+      onProjectCreated?.(record);
+      members.set(String(record["project_id"]), [
         {
           user_id: base.session.user_id,
           email: "demo@example.test",
@@ -345,7 +351,10 @@ export function createManagementMocks(data: ReturnType<typeof createDevMockFixtu
           created_at: now
         }
       ]);
-      data.analyticsSettings.set(record.project_id, structuredClone(base.analyticsSettings));
+      data.analyticsSettings.set(
+        String(record["project_id"]),
+        structuredClone(base.analyticsSettings)
+      );
       return reply({ project: record });
     }
     if (projectMatch && /^\/v1\/projects\/[^/]+$/.test(path) && method === "DELETE") {

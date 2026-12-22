@@ -465,7 +465,7 @@ export function ProjectWebhooksPage(): JSX.Element {
         />
       )}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+      <div className="flex flex-col gap-4">
         <Card>
           <CardHeader>
             <CardTitle>Webhook endpoints</CardTitle>

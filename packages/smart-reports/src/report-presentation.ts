@@ -247,3 +247,30 @@ export function reportFactualHighlights(
     return { text: `${project.name} — ${statements.join(". ")}.`, evidence_refs: refs };
   });
 }
+
+export {
+  buildReportCitationIndex,
+  buildReportKpis,
+  groupProjectReportMetrics,
+  reportCadenceLabel,
+  reportCoverageLabel,
+  reportCoverageTone,
+  reportEvidenceTypeLabel,
+  reportHasCoverageAttention,
+  reportHighlightKindLabel,
+  reportHighlightKindTone,
+  reportMetricDeltaPresentation,
+  reportSeverityLabel,
+  reportSeverityTone,
+  reportStatusLabel,
+  reportStatusTone,
+  type ReportCitationEntry,
+  type ReportCitationIndex,
+  type ReportCoverageState,
+  type ReportKpiDelta,
+  type ReportKpiItem,
+  type ReportMetricDeltaPresentation,
+  type ReportMetricGroup,
+  type ReportMetricGroupId,
+  type ReportSemanticTone
+} from "./report-view-model.js";

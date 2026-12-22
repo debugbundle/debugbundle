@@ -10,6 +10,7 @@ import {
   formatAnalyticsLabel
 } from "../components/system/analytics-opportunities-table.js";
 import type { ProjectContext } from "../components/system/project-layout.js";
+import { useRegisterBreadcrumbTitle } from "../components/system/site-header-context.js";
 import { TitleBadgeRow } from "../components/system/title-badge-row.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
@@ -39,6 +40,7 @@ export function ProjectAnalyticsOpportunityDetailPage(): JSX.Element {
   const [opportunity, setOpportunity] = useState<AnalyticsOpportunityRecord | null>(null);
   const [hasError, setHasError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  useRegisterBreadcrumbTitle(opportunity?.title);
 
   useEffect(() => {
     if (opportunityId === undefined) return;

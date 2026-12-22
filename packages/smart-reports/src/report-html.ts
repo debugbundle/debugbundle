@@ -1,120 +1,425 @@
-import {
-  reportMetricLabels,
-  reportMetricComparison,
-  formatReportValue,
-  reportEvidenceSections,
-  reportFactualHighlights,
-  reportAnalysisExplanation,
-  reportPeriodLabel,
-  reportTimeLabel
-} from "./report-presentation.js";
 import { ReportDocumentSchema, type ReportDocument } from "./report-document.js";
 import { reportLinkLocation } from "./report-content.js";
-import type { ReportModelEvidence, ReportModelMetric } from "./model-evidence.js";
-const escape = (value: string): string =>
+import { REPORT_HTML_STYLES } from "./report-html-styles.js";
+import {
+  buildReportCitationIndex,
+  buildReportKpis,
+  formatReportValue,
+  groupProjectReportMetrics,
+  reportAnalysisExplanation,
+  reportCadenceLabel,
+  reportCoverageLabel,
+  reportCoverageTone,
+  reportEvidenceSections,
+  reportEvidenceTypeLabel,
+  reportFactualHighlights,
+  reportHighlightKindLabel,
+  reportHighlightKindTone,
+  reportMetricDeltaPresentation,
+  reportMetricLabels,
+  reportNumber,
+  reportPeriodLabel,
+  reportSeverityLabel,
+  reportSeverityTone,
+  reportStatusLabel,
+  reportStatusTone,
+  reportTimeLabel,
+  type ReportCitationIndex,
+  type ReportSemanticTone
+} from "./report-presentation.js";
+
+const escapeHtml = (value: string): string =>
   value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-const css = `:root{--background:#fff;--foreground:#171717;--muted:#737373;--border:#e5e5e5;--radius:.625rem}*{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--foreground);font:15px/1.6 Arial,Helvetica,sans-serif}main{max-width:1100px;margin:auto;padding:32px 20px}header{border-bottom:1px solid var(--border);margin-bottom:28px;padding-bottom:20px}h1{font-size:28px;line-height:1.2;margin:4px 0 12px}h2{font-size:21px;line-height:1.3;margin:28px 0 12px}h3{font-size:17px;line-height:1.4;margin:20px 0 8px}p{margin:8px 0}.muted,.meta{color:var(--muted)}.notice{padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius);margin:16px 0}.table-scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:36rem;font-size:13px;text-align:left}th,td{vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}th{font-weight:600}th:first-child{width:34%}ul{padding-left:22px}li{margin:10px 0}a{color:inherit;text-decoration:underline;text-underline-offset:3px}a:focus-visible{outline:2px solid currentColor;outline-offset:3px}.source{border-top:1px solid var(--border);padding:12px 0;break-inside:avoid}.context{white-space:pre-wrap;overflow-wrap:anywhere}.refs{font-size:12px}.skip{position:absolute;top:-100px}.skip:focus{top:8px;left:8px;background:white;padding:8px}footer{margin-top:32px;border-top:1px solid var(--border);padding-top:12px;font-size:12px;color:var(--muted)}@media(max-width:600px){main{padding:24px 16px}h1{font-size:24px}}@media print{@page{size:A4;margin:16mm}body{font-size:10pt}main{max-width:none;padding:0}table{min-width:0;table-layout:fixed;font-size:8pt}thead{display:table-header-group}tr,.notice{break-inside:avoid}h2,h3{break-after:avoid}.table-scroll{overflow:visible}a{overflow-wrap:anywhere}.skip{display:none}}`;
-const refs = (items: string[]): string =>
-  `<span class="refs">${items.map((ref) => `<a href="#ref-${escape(ref)}">${escape(ref)}</a>`).join(" · ")}</span>`;
-function metrics(items: ReportModelMetric[]): string {
-  return `<div class="table-scroll" tabindex="0" role="region" aria-label="Period comparison"><table><thead><tr><th scope="col">Metric</th><th scope="col">Report period</th><th scope="col">Previous period</th><th scope="col">Change</th><th scope="col">Daily rate, current / previous</th></tr></thead><tbody>${items
-    .map((item) => {
-      const { change, daily } = reportMetricComparison(item);
-      return `<tr id="ref-${escape(item.ref)}"><th scope="row">${escape(reportMetricLabels[item.key])}${item.notes.length ? `<div class="muted">${item.notes.map(escape).join(" ")}</div>` : ""}</th><td>${escape(formatReportValue(item.current, item.current_complete))}</td><td>${escape(formatReportValue(item.previous, item.previous_complete))}</td><td>${escape(change)}</td><td>${escape(daily)}</td></tr>`;
-    })
-    .join("")}</tbody></table></div>`;
+
+function toneClass(tone: ReportSemanticTone): string {
+  return `tone-${tone}`;
 }
-function evidence(items: ReportModelEvidence[], doc: ReportDocument): string {
-  return items.length === 0
-    ? '<p class="muted">No selected evidence in this category; see coverage before interpreting missing observations.</p>'
-    : `<ul>${items.map((item) => `<li><span class="meta">${escape(doc.report.facts.projects.find((project) => project.ref === item.project_ref)?.name ?? "")} · </span><strong>${escape(item.title)}</strong> <span class="meta">${escape(item.severity)} · ${escape(item.status.replaceAll("_", " "))}</span> ${refs([item.ref])}</li>`).join("")}</ul>`;
+
+function renderCitations(refs: string[], citations: ReportCitationIndex): string {
+  if (refs.length === 0) return "";
+  return `<span class="cites">${refs
+    .map(
+      (ref) =>
+        `<a class="cite" href="#ref-${escapeHtml(ref)}" title="${escapeHtml(citations.labelFor(ref))}" aria-label="Evidence ${escapeHtml(ref)}">${escapeHtml(citations.markerFor(ref))}</a>`
+    )
+    .join("")}</span>`;
 }
-/** Static semantic HTML shares the immutable facts/narrative used by PDF and
- * email. It has no script, remote assets or model-provided URLs/HTML. Source
- * availability is current server-owned state, never inferred from quiet data. */
+
+function renderBadge(label: string, tone: ReportSemanticTone): string {
+  return `<span class="badge ${toneClass(tone)}">${escapeHtml(label)}</span>`;
+}
+
+function renderDeltaPill(
+  label: string,
+  direction: "up" | "down" | "flat" | "none",
+  tone: "positive" | "negative" | "neutral"
+): string {
+  const arrow = direction === "up" ? "↑ " : direction === "down" ? "↓ " : "";
+  const cls =
+    tone === "positive"
+      ? "tone-positive"
+      : tone === "negative"
+        ? "tone-destructive"
+        : "tone-neutral";
+  return `<span class="badge ${cls}">${escapeHtml(`${arrow}${label}`)}</span>`;
+}
+
+/** Static, script-free canonical HTML representation derived strictly from saved facts. */
 export function renderReportHtml(
   raw: ReportDocument,
-  options: { available_source_refs?: readonly string[]; source_base_url?: string } = {}
+  options: { available_source_refs?: string[]; source_base_url?: string } = {}
 ): string {
-  const doc = ReportDocumentSchema.parse(raw),
-    facts = doc.report.facts,
-    narrative = doc.narrative;
+  const doc = ReportDocumentSchema.parse(raw);
+  const facts = doc.report.facts;
   const available = new Set(options.available_source_refs ?? []);
-  const { urgent, focus, solved, coming } = reportEvidenceSections(doc);
-  const period = reportPeriodLabel(facts.period);
-  const overview = narrative
-    ? `<p>${escape(narrative.overview.text)} ${refs(narrative.overview.evidence_refs)}</p>`
-    : `<div class="notice"><strong>Factual report</strong><p>${escape(reportAnalysisExplanation(doc.analysis.reason, doc.analysis.status))}</p></div>${reportFactualHighlights(
-        doc
-      )
-        .map((item) => `<p>${escape(item.text)} ${refs(item.evidence_refs)}</p>`)
-        .join("")}`;
-  const highlights =
-    narrative && narrative.highlights.length
-      ? `<h2>What happened</h2><ul>${narrative.highlights.map((item) => `<li><span class="meta">${escape(item.kind.replaceAll("_", " "))}</span> — ${escape(item.text)} ${refs(item.evidence_refs)}</li>`).join("")}</ul>`
-      : `<h2>What happened</h2>${evidence(
-          facts.evidence.filter((item) =>
-            item.period_events.some((event) => ["new", "regressed", "reopened"].includes(event))
-          ),
-          doc
-        )}`;
-  const priorities =
-    narrative && narrative.priorities.length
-      ? `${urgent.length ? evidence(urgent, doc) : ""}<ol>${narrative.priorities.map((item) => `<li><strong>${escape(item.title)}</strong><p>${escape(item.action)}</p><p class="muted">${escape(item.rationale)} ${refs(item.evidence_refs)}</p></li>`).join("")}</ol>`
-      : focus.length
-        ? `${doc.analysis.status === "not_requested" ? "<p>Review outstanding work in severity order, verify the linked evidence and check for recurrence after a bounded change.</p>" : ""}${evidence(focus, doc)}`
-        : `<p>No selected ${doc.analysis.status === "not_requested" ? "outstanding" : "high or critical"} work is recorded. Incomplete coverage does not establish that no issues exist.</p>`;
-  const projects = facts.projects
+  const sourceHref = (ref: string): string =>
+    reportLinkLocation(
+      `/v1/organizations/${doc.report.organization_id}/reports/${doc.run_id}/sources/${ref}`,
+      options.source_base_url
+    );
+  const citations = buildReportCitationIndex(doc);
+  const kpis = buildReportKpis(doc);
+  const { focus, happened, solved, coming } = reportEvidenceSections(doc);
+  const factualHighlights = reportFactualHighlights(doc);
+  const projectNames = new Map(
+    facts.projects.map((project) => [project.ref, project.name] as const)
+  );
+
+  const modeBadge =
+    doc.narrative !== null
+      ? renderBadge("AI summary", "info")
+      : doc.analysis.status === "not_requested"
+        ? renderBadge("Factual report", "neutral")
+        : renderBadge("Facts only", "warning");
+
+  const kpiHtml = `<section class="kpi-grid" aria-label="Key metrics">${kpis
     .map(
-      (project) =>
-        `<section aria-labelledby="project-${escape(project.ref)}"><h2 id="project-${escape(project.ref)}">${escape(project.name)}</h2><p class="meta" id="ref-${escape(project.coverage_ref)}">Coverage: lifecycle ${escape(project.coverage.lifecycle)} · availability ${escape(project.coverage.availability)} · analytics ${escape(project.coverage.analytics)}</p>${project.notes.map((note) => `<p class="muted">${escape(note)}</p>`).join("")}${metrics(facts.metrics.filter((item) => item.project_ref === project.ref))}</section>`
+      (kpi) =>
+        `<div class="kpi-tile ${toneClass(kpi.tone)}">` +
+        `<span class="kpi-label">${escapeHtml(kpi.label)}</span>` +
+        `<div class="pill-row">` +
+        `<span class="kpi-value">${escapeHtml(kpi.value)}</span>` +
+        `${kpi.partial ? renderBadge("Partial", "warning") : kpi.snapshot ? renderBadge("Snapshot", "neutral") : ""}` +
+        `</div>` +
+        `${
+          kpi.delta
+            ? `<div>${renderDeltaPill(kpi.delta.label, kpi.delta.direction, kpi.delta.tone)}</div>`
+            : `<div class="kpi-detail">${escapeHtml(kpi.detail)}</div>`
+        }` +
+        `${kpi.delta ? `<div class="kpi-detail">${escapeHtml(kpi.detail)}</div>` : ""}` +
+        `</div>`
     )
-    .join("");
-  const sourceDetails = facts.evidence
-    .map((item) => {
-      const source = doc.report.sources.find((source) => source.ref === item.ref);
-      const href = reportLinkLocation(
-        `/v1/organizations/${doc.report.organization_id}/reports/${doc.run_id}/sources/${item.ref}`,
-        options.source_base_url
+    .join("")}</section>`;
+
+  const overviewBody = doc.narrative
+    ? `<div class="callout"><p>${escapeHtml(doc.narrative.overview.text)}${renderCitations(doc.narrative.overview.evidence_refs, citations)}</p></div>`
+    : `<div class="callout ${doc.analysis.status === "unavailable" ? "tone-warning" : "tone-info"}"><p>${escapeHtml(reportAnalysisExplanation(doc.analysis.reason, doc.analysis.status))}</p></div>`;
+
+  const factualDigestHtml =
+    factualHighlights.length > 0
+      ? `<ul class="item-list" style="margin-top:14px">${factualHighlights
+          .map(
+            (item) =>
+              `<li class="item-row"><p>${escapeHtml(item.text)}${renderCitations(item.evidence_refs, citations)}</p></li>`
+          )
+          .join("")}</ul>`
+      : "";
+
+  const priorityCardsHtml = (() => {
+    const blocks: string[] = [];
+    let rank = 0;
+
+    if (doc.narrative?.priorities.length) {
+      for (const item of doc.narrative.priorities) {
+        rank++;
+        blocks.push(
+          `<article class="priority-card">` +
+            `<div class="pill-row">` +
+            `<span class="priority-rank">${rank}</span>` +
+            `<h3>${escapeHtml(item.title)}</h3>` +
+            `</div>` +
+            `<p>${escapeHtml(item.action)}</p>` +
+            `<p class="meta">${escapeHtml(item.rationale)}${renderCitations(item.evidence_refs, citations)}</p>` +
+            `</article>`
+        );
+      }
+    }
+
+    if (focus.length > 0) {
+      if (doc.narrative?.priorities.length) {
+        blocks.push(
+          `<p class="meta" style="margin-top:4px;font-weight:600">Open critical &amp; high items</p>`
+        );
+      } else if (doc.analysis.status === "not_requested") {
+        blocks.push(
+          `<p class="meta">Review outstanding work in severity order, verify the linked evidence and check for recurrence after a bounded change.</p>`
+        );
+      }
+      for (const item of focus) {
+        rank++;
+        const sevTone = reportSeverityTone(item.severity);
+        blocks.push(
+          `<article class="priority-card ${toneClass(sevTone)}">` +
+            `<div class="pill-row">` +
+            `<span class="priority-rank">${rank}</span>` +
+            `${renderBadge(reportSeverityLabel(item.severity), sevTone)}` +
+            `${renderBadge(reportStatusLabel(item.status), reportStatusTone(item.status))}` +
+            `<span class="meta">${escapeHtml(projectNames.get(item.project_ref) ?? item.project_ref)}</span>` +
+            `</div>` +
+            `<h3><a href="#ref-${escapeHtml(item.ref)}">${escapeHtml(item.title)}</a>${renderCitations([item.ref], citations)}</h3>` +
+            `${item.context ? `<p class="meta">${escapeHtml(item.context)}</p>` : ""}` +
+            `</article>`
+        );
+      }
+    }
+
+    if (blocks.length === 0) {
+      return `<p class="meta">No selected ${doc.analysis.status === "not_requested" ? "outstanding" : "high or critical"} work is recorded. Check coverage before interpreting missing observations.</p>`;
+    }
+    return `<div class="stack">${blocks.join("")}</div>`;
+  })();
+
+  const whatHappenedHtml = (() => {
+    if (doc.narrative?.highlights.length) {
+      return `<ul class="item-list">${doc.narrative.highlights
+        .map(
+          (highlight) =>
+            `<li class="item-row">` +
+            `<div class="pill-row">${renderBadge(reportHighlightKindLabel(highlight.kind), reportHighlightKindTone(highlight.kind))}</div>` +
+            `<p>${escapeHtml(highlight.text)}${renderCitations(highlight.evidence_refs, citations)}</p>` +
+            `</li>`
+        )
+        .join("")}</ul>`;
+    }
+    if (happened.length > 0) {
+      return `<ul class="item-list">${happened
+        .map(
+          (item) =>
+            `<li class="item-row">` +
+            `<div class="pill-row">` +
+            `${renderBadge(reportSeverityLabel(item.severity), reportSeverityTone(item.severity))}` +
+            `${renderBadge(reportStatusLabel(item.status), reportStatusTone(item.status))}` +
+            `<span class="meta">${escapeHtml(projectNames.get(item.project_ref) ?? item.project_ref)}</span>` +
+            `</div>` +
+            `<p><a href="#ref-${escapeHtml(item.ref)}">${escapeHtml(item.title)}</a>${renderCitations([item.ref], citations)}</p>` +
+            `</li>`
+        )
+        .join("")}</ul>`;
+    }
+    return `<p class="meta">No new, regressed, or reopened items recorded in this period.</p>`;
+  })();
+
+  const resolutionsHtml =
+    solved.length > 0
+      ? `<ul class="item-list">${solved
+          .map(
+            (item) =>
+              `<li class="item-row">` +
+              `<div class="pill-row">` +
+              `${renderBadge(reportStatusLabel(item.status), "positive")}` +
+              `${renderBadge(reportEvidenceTypeLabel(item.type), "neutral")}` +
+              `<span class="meta">${escapeHtml(projectNames.get(item.project_ref) ?? item.project_ref)}</span>` +
+              `</div>` +
+              `<p><a href="#ref-${escapeHtml(item.ref)}">${escapeHtml(item.title)}</a>${renderCitations([item.ref], citations)}</p>` +
+              `</li>`
+          )
+          .join("")}</ul>`
+      : `<p class="meta">No selected recorded resolutions or observed recoveries in this period.</p>`;
+
+  const projectsHtml = facts.projects
+    .map((project) => {
+      const projectMetrics = facts.metrics.filter((metric) => metric.project_ref === project.ref);
+      const groups = groupProjectReportMetrics(projectMetrics);
+      const rows = groups
+        .flatMap((group) => [
+          `<tr class="group-row"><td colspan="5">${escapeHtml(group.label)}</td></tr>`,
+          ...group.metrics.map((metric) => {
+            const delta = reportMetricDeltaPresentation(metric);
+            const currentVal = formatReportValue(metric.current, metric.current_complete);
+            const prevVal = formatReportValue(metric.previous, metric.previous_complete);
+            return (
+              `<tr id="ref-${escapeHtml(metric.ref)}">` +
+              `<td>` +
+              `<div>${escapeHtml(reportMetricLabels[metric.key])}</div>` +
+              `${metric.notes.length ? `<div class="meta">${escapeHtml(metric.notes.join(" "))}</div>` : ""}` +
+              `</td>` +
+              `<td class="num"><strong>${escapeHtml(currentVal)}</strong></td>` +
+              `<td class="num">${escapeHtml(prevVal)}</td>` +
+              `<td class="num">${renderDeltaPill(delta.label, delta.direction, delta.tone)}</td>` +
+              `<td class="num meta">${escapeHtml(delta.dailyLabel)}</td>` +
+              `</tr>`
+            );
+          })
+        ])
+        .join("");
+
+      return (
+        `<article class="project-card" id="ref-${escapeHtml(project.coverage_ref)}">` +
+        `<div class="project-head">` +
+        `<div class="pill-row"><h3>${escapeHtml(project.name)}</h3><span class="ref-code">${escapeHtml(project.ref)}</span></div>` +
+        `<div class="pill-row">` +
+        `${renderBadge(`Lifecycle: ${reportCoverageLabel(project.coverage.lifecycle)}`, reportCoverageTone(project.coverage.lifecycle))}` +
+        `${renderBadge(`Health: ${reportCoverageLabel(project.coverage.availability)}`, reportCoverageTone(project.coverage.availability))}` +
+        `${renderBadge(`Analytics: ${reportCoverageLabel(project.coverage.analytics)}`, reportCoverageTone(project.coverage.analytics))}` +
+        `</div>` +
+        `</div>` +
+        `<div class="project-body">` +
+        `${project.notes.map((note) => `<p class="meta">${escapeHtml(note)}</p>`).join("")}` +
+        `<div class="table-wrap"><table><thead><tr>` +
+        `<th scope="col">Metric</th>` +
+        `<th scope="col" class="num">Report period</th>` +
+        `<th scope="col" class="num">Previous</th>` +
+        `<th scope="col" class="num">Change</th>` +
+        `<th scope="col" class="num">Daily rate</th>` +
+        `</tr></thead><tbody>${rows || `<tr><td colspan="5" class="meta">No metric observations recorded for this project.</td></tr>`}</tbody></table></div>` +
+        `</div>` +
+        `</article>`
       );
-      return `<article class="source" id="ref-${escape(item.ref)}"><h3>${escape(item.title)}</h3><p class="meta">${escape(facts.projects.find((project) => project.ref === item.project_ref)?.name ?? "")} · ${escape(item.type)} · ${escape(item.severity)} · ${escape(item.status.replaceAll("_", " "))} · ${escape(item.ref)}</p>${item.context === null ? "" : `<p class="context">${escape(item.context)}</p>`}<p>${source && available.has(item.ref) ? `<a href="${escape(href)}">Open source evidence</a>` : "Source evidence unavailable"}</p></article>`;
     })
     .join("");
-  const security = doc.report.security;
-  const securitySection = security
-    ? `<section aria-label="Application security"><h2>Application security</h2><div class="table-scroll" tabindex="0" role="region" aria-label="Security trends"><table><thead><tr><th scope="col">Project</th><th scope="col">New findings</th><th scope="col">Recurring episodes</th><th scope="col">Resolved</th><th scope="col">Open (high/critical)</th></tr></thead><tbody>${security.projects
-        .map((p) => {
-          const name = facts.projects.find((item) => item.ref === p.project_ref)?.name ?? p.project_ref;
-          return `<tr><th scope="row">${escape(name)}</th><td>${p.new_findings.current} (prev ${p.new_findings.previous})</td><td>${p.recurring_episodes.current} (prev ${p.recurring_episodes.previous})</td><td>${p.resolved_findings.current} (prev ${p.resolved_findings.previous})</td><td>${p.open_total} (${p.open_high_or_critical} high/critical)</td></tr>`;
-        })
-        .join("")}</tbody></table></div>${
-        security.findings.length
-          ? `<ul>${security.findings
-              .map((item) => {
-                const name =
-                  facts.projects.find((project) => project.ref === item.project_ref)?.name ?? "";
-                const href = reportLinkLocation(
-                  `/v1/organizations/${doc.report.organization_id}/reports/${doc.run_id}/sources/${item.ref}`,
-                  options.source_base_url
-                );
+
+  const evidenceHtml =
+    facts.evidence.length > 0
+      ? `<div class="stack">${facts.evidence
+          .map((item) => {
+            const citation = citations.byRef.get(item.ref);
+            const hasSource = doc.report.sources.some((source) => source.ref === item.ref);
+            const sourceLink =
+              hasSource && available.has(item.ref)
+                ? `<a href="${escapeHtml(sourceHref(item.ref))}">Open source evidence →</a>`
+                : `<span class="meta">Source evidence unavailable</span>`;
+            return (
+              `<article class="evidence-card" id="ref-${escapeHtml(item.ref)}">` +
+              `<div class="pill-row" style="justify-content:space-between">` +
+              `<div class="pill-row">` +
+              `${citation ? `<span class="cite">[${citation.number}]</span>` : ""}` +
+              `${renderBadge(reportSeverityLabel(item.severity), reportSeverityTone(item.severity))}` +
+              `${renderBadge(reportStatusLabel(item.status), reportStatusTone(item.status))}` +
+              `${renderBadge(reportEvidenceTypeLabel(item.type), "neutral")}` +
+              `<span class="meta">${escapeHtml(projectNames.get(item.project_ref) ?? item.project_ref)}</span>` +
+              `</div>` +
+              `<span class="ref-code">${escapeHtml(item.ref)}</span>` +
+              `</div>` +
+              `<h3>${escapeHtml(item.title)}</h3>` +
+              `${item.context !== null ? `<div class="evidence-context">${escapeHtml(item.context)}</div>` : ""}` +
+              `<div class="meta">${sourceLink}</div>` +
+              `</article>`
+            );
+          })
+          .join("")}</div>`
+      : `<p class="meta">No source details were selected for this report.</p>`;
+
+  const securityHtml = doc.report.security
+    ? `<section class="card"><div class="section-head"><div><h2>Application security</h2><p class="meta">Security findings and episode activity recorded during the report period.</p></div></div>` +
+      `<div class="table-wrap"><table><thead><tr>` +
+      `<th scope="col">Project</th>` +
+      `<th scope="col" class="num">New</th>` +
+      `<th scope="col" class="num">Recurring episodes</th>` +
+      `<th scope="col" class="num">Resolved</th>` +
+      `<th scope="col" class="num">Open (high / critical)</th>` +
+      `</tr></thead><tbody>${doc.report.security.projects
+        .map(
+          (project) =>
+            `<tr>` +
+            `<td><strong>${escapeHtml(projectNames.get(project.project_ref) ?? project.project_ref)}</strong></td>` +
+            `<td class="num">${reportNumber.format(project.new_findings.current)} <span class="meta">(prev ${reportNumber.format(project.new_findings.previous)})</span></td>` +
+            `<td class="num">${reportNumber.format(project.recurring_episodes.current)} <span class="meta">(prev ${reportNumber.format(project.recurring_episodes.previous)})</span></td>` +
+            `<td class="num">${reportNumber.format(project.resolved_findings.current)} <span class="meta">(prev ${reportNumber.format(project.resolved_findings.previous)})</span></td>` +
+            `<td class="num">${reportNumber.format(project.open_total)} ${project.open_high_or_critical > 0 ? renderBadge(`${project.open_high_or_critical} high/crit`, "destructive") : `<span class="meta">(0 high/crit)</span>`}</td>` +
+            `</tr>`
+        )
+        .join("")}</tbody></table></div>` +
+      `${
+        doc.report.security.findings.length > 0
+          ? `<div class="stack" style="margin-top:16px">${doc.report.security.findings
+              .map((finding) => {
                 const scope =
-                  item.service && item.environment
-                    ? ` · ${item.service} (${item.environment})`
+                  finding.service && finding.environment
+                    ? `${finding.service} · ${finding.environment}`
                     : "";
-                return `<li id="ref-${escape(item.ref)}"><span class="meta">${escape(name)}${escape(scope)} · </span><strong>${escape(item.title)}</strong> <span class="meta">${escape(item.severity)} · ${escape(item.status)} · ${item.episode_count} ${item.episode_count === 1 ? "episode" : "episodes"}</span>${available.has(item.ref) ? ` · <a href="${escape(href)}">Open finding</a>` : ""}</li>`;
+                const link = available.has(finding.ref)
+                  ? `<a href="${escapeHtml(sourceHref(finding.ref))}">Open finding →</a>`
+                  : `<span class="meta">Source evidence unavailable</span>`;
+                return (
+                  `<article class="evidence-card" id="ref-${escapeHtml(finding.ref)}">` +
+                  `<div class="pill-row" style="justify-content:space-between">` +
+                  `<div class="pill-row">` +
+                  `${renderBadge(reportSeverityLabel(finding.severity), reportSeverityTone(finding.severity))}` +
+                  `${renderBadge(finding.status, finding.status === "open" ? "warning" : "positive")}` +
+                  `<span class="meta">${escapeHtml(projectNames.get(finding.project_ref) ?? finding.project_ref)}${scope ? ` · ${escapeHtml(scope)}` : ""}</span>` +
+                  `</div>` +
+                  `<span class="meta">${finding.episode_count} ${finding.episode_count === 1 ? "episode" : "episodes"}</span>` +
+                  `</div>` +
+                  `<h3>${escapeHtml(finding.title)}</h3>` +
+                  `<div class="meta">${link}</div>` +
+                  `</article>`
+                );
               })
-              .join("")}</ul>`
+              .join("")}</div>`
           : ""
       }</section>`
     : "";
-  const limitations = [
-    ...facts.selection_notes,
-    ...(narrative?.limitations.map((item) => item.text) ?? [])
-  ];
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(doc.name)} · DebugBundle</title><style>${css}</style></head><body><a class="skip" href="#main">Skip to report</a><main id="main"><header><p class="meta">DebugBundle · ${escape(facts.period.kind)} report · ${escape(facts.privacy_mode)} evidence mode</p><h1>${escape(doc.name)}</h1><p data-period-start="${escape(facts.period.starts_at)}" data-period-end="${escape(facts.period.ends_at)}">${escape(period)}</p><p class="meta">Previous: ${escape(reportPeriodLabel(facts.previous_period))} · Data cutoff: ${escape(reportTimeLabel(facts.cutoff_at))}</p></header><section aria-label="Overview">${overview}</section>${highlights}<section><h2>Focus for the coming ${coming}</h2>${priorities}</section><section><h2>Resolutions and recoveries</h2>${evidence(solved, doc)}</section><section><h2>Period comparison</h2><p class="muted">Period totals can have unequal lengths. Compare daily rates where available; open-issue counts are period-end snapshots. Partial observations are not complete totals, and missing data is unknown.</p>${projects}</section><section><h2>Selected evidence</h2>${sourceDetails || "<p>No source details were selected.</p>"}</section>${securitySection}<section><h2>Coverage and limitations</h2>${limitations.length ? `<ul>${limitations.map((item) => `<li>${escape(item)}</li>`).join("")}</ul>` : "<p>Use the per-project coverage and metric notes when interpreting these observations.</p>"}</section><footer>Recorded resolution is a saved workflow action; observed recovery is a successful monitored response. Neither establishes causation. Source links require current access and retained evidence. This report expires ${escape(reportTimeLabel(doc.report.expires_at))}. Version ${doc.version}, template ${doc.template_version}.</footer></main></body></html>`;
+
+  const methodologyNotes = [
+    ...facts.selection_notes.map((note) => `<li>${escapeHtml(note)}</li>`),
+    ...(doc.narrative?.limitations ?? []).map(
+      (limitation) =>
+        `<li>${escapeHtml(limitation.text)}${renderCitations(limitation.evidence_refs, citations)}</li>`
+    ),
+    `<li>Period totals can have unequal lengths. Compare daily rates where available; open-issue counts are period-end snapshots. Partial observations are not complete totals, and missing data is unknown.</li>`,
+    `<li>Recorded resolution is a saved workflow action; observed recovery is a successful monitored response. Neither establishes causation.</li>`
+  ].join("");
+
+  return (
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<title>${escapeHtml(doc.name)} — DebugBundle Report</title><style>${REPORT_HTML_STYLES}</style></head>` +
+    `<body><a class="skip" href="#main">Skip to report</a><main id="main" class="shell">` +
+    `<header class="card hero">` +
+    `<div class="brand-row">` +
+    `<div class="brand-mark"><span class="brand-dot" aria-hidden="true"></span>DebugBundle Report</div>` +
+    `<div class="pill-row">` +
+    `${modeBadge}` +
+    `${renderBadge(reportCadenceLabel(facts.period.kind), "neutral")}` +
+    `${renderBadge(`${facts.projects.length} ${facts.projects.length === 1 ? "project" : "projects"}`, "neutral")}` +
+    `${renderBadge(facts.privacy_mode === "full" ? "Full evidence" : "Restricted evidence", "neutral")}` +
+    `</div>` +
+    `</div>` +
+    `<h1>${escapeHtml(doc.name)}</h1>` +
+    `<p class="meta"><strong>${escapeHtml(reportPeriodLabel(facts.period))}</strong> · Compared with ${escapeHtml(reportPeriodLabel(facts.previous_period))} · Cutoff ${escapeHtml(reportTimeLabel(facts.cutoff_at))}</p>` +
+    `</header>` +
+    kpiHtml +
+    `<section class="card" aria-label="Overview">` +
+    `<div class="section-head"><div><h2>Executive overview</h2></div></div>` +
+    overviewBody +
+    factualDigestHtml +
+    `</section>` +
+    `<section class="card">` +
+    `<div class="section-head"><div><h2>Focus for the coming ${escapeHtml(coming)}</h2><p class="meta">Highest-priority items and recommended next actions.</p></div></div>` +
+    priorityCardsHtml +
+    `</section>` +
+    `<div class="two-col">` +
+    `<section class="card"><div class="section-head"><div><h2>What happened</h2></div></div>${whatHappenedHtml}</section>` +
+    `<section class="card"><div class="section-head"><div><h2>Resolutions and recoveries</h2></div></div>${resolutionsHtml}</section>` +
+    `</div>` +
+    `<section class="card">` +
+    `<div class="section-head"><div><h2>Project scorecards &amp; period comparison</h2><p class="meta">Metrics grouped by category with previous-period deltas and daily rates.</p></div></div>` +
+    `<div class="stack">${projectsHtml}</div>` +
+    `</section>` +
+    securityHtml +
+    `<section class="card">` +
+    `<div class="section-head"><div><h2>Selected evidence</h2><p class="meta">Supporting items referenced in this report.</p></div></div>` +
+    evidenceHtml +
+    `</section>` +
+    `<footer class="quiet-card">` +
+    `<h3>Data coverage &amp; methodology</h3>` +
+    `<ul class="quiet-list">${methodologyNotes}</ul>` +
+    `<p class="meta" style="margin-top:12px">Exact UTC window: ${escapeHtml(facts.period.starts_at)} to ${escapeHtml(facts.period.ends_at)} (end exclusive) · Previous: ${escapeHtml(facts.previous_period.starts_at)} to ${escapeHtml(facts.previous_period.ends_at)} · Expires ${escapeHtml(reportTimeLabel(doc.report.expires_at))} · Schema v${doc.version}, template ${doc.template_version}</p>` +
+    `</footer>` +
+    `</main></body></html>`
+  );
 }

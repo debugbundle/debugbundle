@@ -58,6 +58,7 @@ export {
   buildAnalyticsBundleObjectKey,
   buildReproductionObjectKey,
   buildUserAvatarObjectKey,
+  buildProjectIconObjectKey,
   buildBundleRegenerationLeaseKey,
   buildImprovementBundleRegenerationLeaseKey,
   deleteProjectObjects,
@@ -97,6 +98,20 @@ export {
   NOISE_SHIELD_TABLES,
   noiseShieldSchemaAvailable
 } from "./noise-shield-schema.js";
+export { PROJECT_ICON_MIGRATION, projectIconSchemaAvailable } from "./project-icon-schema.js";
+export {
+  detectSafeProjectIconFormat,
+  extractFaviconCandidatesFromHtml,
+  fetchDirectSiteFavicon,
+  resolveProjectSiteFavicon,
+  fetchAndSaveProjectFavicon,
+  saveCustomProjectIcon,
+  removeProjectIcon,
+  type ResolvedProjectIcon,
+  type ProjectIconMetadata,
+  type ProjectIconMetadataStore,
+  type FaviconFetchOptions
+} from "./project-icon-service.js";
 export type {
   EvaluateNoiseShieldThresholdInput,
   NoiseShieldStore,

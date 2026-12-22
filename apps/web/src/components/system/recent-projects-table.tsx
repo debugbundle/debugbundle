@@ -93,7 +93,11 @@ export function RecentProjectsTable({
                     }}
                   >
                     <TableCell className="font-medium">
-                      <ProjectNameWithAccessIndicator project={project} showColorTag />
+                      <ProjectNameWithAccessIndicator
+                        project={project}
+                        showAvatar
+                        avatarSize="sm"
+                      />
                     </TableCell>
                     <TableCell className="text-muted-foreground">{project.slug}</TableCell>
                     <TableCell>

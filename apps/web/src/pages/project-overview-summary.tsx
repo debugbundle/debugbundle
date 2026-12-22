@@ -1,6 +1,7 @@
 import { BellRingIcon, HeartPulseIcon, RotateCcwIcon, SirenIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
+import { formatProjectWebsiteHost } from "../components/system/project-avatar.js";
 import { ProjectSetupSummaryGrid } from "../components/system/project-setup-summary-grid.js";
 import type { ProjectContext } from "../components/system/project-layout.js";
 import { CountLineChart } from "../components/system/count-line-chart.js";
@@ -90,7 +91,13 @@ export function ProjectOverviewPage(): JSX.Element {
               <DetailItem label="Owner" value={getProjectOwnerEmail(project)!} />
             ) : null}
             <DetailItem label="Slug" value={project.slug} />
-            <DetailItem label="Project default environment" value={project.environment_default} />
+            {project.website_url ? (
+              <DetailItem
+                label="Website"
+                value={formatProjectWebsiteHost(project.website_url) ?? project.website_url}
+              />
+            ) : null}
+            <DetailItem label="Default environment" value={project.environment_default} />
             <DetailItem label="Created" value={formatDate(project.created_at)} />
           </dl>
 
@@ -137,9 +144,7 @@ function SecuritySummary({
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle>Security</CardTitle>
           {summary && summary !== "error" && summary.high_or_critical_open_count > 0 ? (
-            <Badge variant="destructive">
-              {summary.high_or_critical_open_count} high/critical
-            </Badge>
+            <Badge variant="destructive">{summary.high_or_critical_open_count} high/critical</Badge>
           ) : null}
         </div>
         <CardDescription>

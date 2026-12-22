@@ -1,4 +1,7 @@
-import type { ResendProjectInviteInput, ResendProjectInviteResult } from "../../../packages/storage/src/project-invite-resend.js";
+import type {
+  ResendProjectInviteInput,
+  ResendProjectInviteResult
+} from "../../../packages/storage/src/project-invite-resend.js";
 import type { MemberTokenPolicy } from "../../../packages/shared-types/src/index.js";
 import type { PaidTierName, BillingInterval } from "../../../packages/shared-types/src/index.js";
 import type { StripeOfferUpgradePreviewResult } from "../../../packages/billing/src/stripe-offer-upgrade.js";
@@ -25,6 +28,7 @@ import type {
   DeletedProjectRecord,
   MemberTokenRecord,
   ProjectAccessRecord,
+  ProjectIconMetadataStore,
   ProjectInviteRecord,
   ProjectMemberRecord,
   ProjectTokenRecord,
@@ -87,7 +91,7 @@ export interface ApiManagementDependencies {
     }): Promise<MemberTokenRecord | null>;
   };
   projectManagement?:
-    | {
+    | (Partial<ProjectIconMetadataStore> & {
         resolveProjectAccessForUser?(input: {
           user_id: string;
           project_id: string;
@@ -109,6 +113,7 @@ export interface ApiManagementDependencies {
           slug: string;
           environment_default: string;
           color_tag?: ProjectColorTag | null;
+          website_url?: string | null;
           weekly_report_timezone: string;
           include_organization_grants?: boolean;
         }): Promise<ProjectRecord | null>;
@@ -119,6 +124,7 @@ export interface ApiManagementDependencies {
           slug?: string;
           environment_default?: string;
           color_tag?: ProjectColorTag | null;
+          website_url?: string | null;
           include_organization_grants?: boolean;
         }): Promise<ProjectRecord | "slug_taken" | null>;
         deleteProjectForUser?(input: {
@@ -136,6 +142,7 @@ export interface ApiManagementDependencies {
           slug: string;
           environment_default: string;
           color_tag?: ProjectColorTag | null;
+          website_url?: string | null;
           weekly_report_timezone?: string;
         }): Promise<ProjectRecord | null>;
         updateProjectForOrganization(input: {
@@ -145,12 +152,13 @@ export interface ApiManagementDependencies {
           slug?: string;
           environment_default?: string;
           color_tag?: ProjectColorTag | null;
+          website_url?: string | null;
         }): Promise<ProjectRecord | "slug_taken" | null>;
         deleteProjectForOrganization(input: {
           organization_id: string;
           project_id: string;
         }): Promise<DeletedProjectRecord | null>;
-      }
+      })
     | undefined;
   accountManagement?:
     | {
@@ -410,7 +418,9 @@ export interface ApiManagementDependencies {
           invite_id: string;
           include_organization_grants?: boolean;
         }): Promise<ProjectInviteRecord | null>;
-        resendInviteForProject?(input: ResendProjectInviteInput): Promise<ResendProjectInviteResult>;
+        resendInviteForProject?(
+          input: ResendProjectInviteInput
+        ): Promise<ResendProjectInviteResult>;
         updateProjectMemberRole?(input: {
           project_id: string;
           actor_user_id: string;

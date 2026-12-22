@@ -184,7 +184,9 @@ describe("web app - incident analytics impact", () => {
     installFetch({ impactResponses: [jsonResponse(403, { error: "upgrade_required" })] });
     render(<App initialEntries={[`/projects/${PROJECT_ID}/incidents/${INCIDENT_ID}`]} />);
 
-    expect(await screen.findByText(/typeerror in checkout handler/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /typeerror in checkout handler/i })
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByRole("region", { name: "Analytics impact" })).toBeNull();
     });

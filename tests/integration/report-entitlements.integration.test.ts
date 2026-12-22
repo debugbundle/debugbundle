@@ -63,7 +63,7 @@ runIntegration("factual report entitlements and isolation", () => {
     const authority = JSON.stringify({ version: 1, kind: "browser_session", user_id: owner }),
       scope = JSON.stringify([{ project_id: project, origin_project_ids: [project] }]),
       hash = "a".repeat(64),
-      profile = JSON.stringify(reportModelProfile("gpt-6.1-terra"));
+      profile = JSON.stringify(reportModelProfile("gemini-helium"));
     await pool.query(
       `INSERT INTO report_definitions(id,organization_id,created_by_user_id,initiating_authority,creation_request_id,creation_digest,name,cadence,privacy_mode,source_collection_consent,accepted_scope,recipient_user_ids,enabled)
       VALUES($1,$2,$3,$4,$5,$6,'Legacy monthly','monthly','restricted',false,$7,'{}',false)`,
@@ -100,7 +100,9 @@ runIntegration("factual report entitlements and isolation", () => {
         .rows;
     await expect(assertStorageSchemaMigrationsApplied(db)).rejects.toThrow();
     expect((await migrateStorageSchema(db)).applied).toEqual(
-      POST_PREDECESSOR_MIGRATION_IDS.filter((id) => id >= "202611100001_add_report_identity_snapshots")
+      POST_PREDECESSOR_MIGRATION_IDS.filter(
+        (id) => id >= "202611100001_add_report_identity_snapshots"
+      )
     );
     await expect(assertStorageSchemaMigrationsApplied(db)).resolves.toBeUndefined();
     expect(await snapshot()).toEqual(before);

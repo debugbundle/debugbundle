@@ -353,7 +353,7 @@ describe("web app — improvement details", () => {
     ).not.toBeNull();
 
     unmount();
-    render(
+    const { unmount: unmountUnavailable } = render(
       <App
         initialEntries={[
           `/projects/${unavailableImprovement.project_id}/improvements/${unavailableImprovement.improvement_id}`
@@ -365,7 +365,7 @@ describe("web app — improvement details", () => {
     expect(await screen.findByText(/bundle not generated yet/i)).toBeInTheDocument();
     expect(await screen.findByText(/2 of 10 required signals/i)).toBeInTheDocument();
 
-    unmount();
+    unmountUnavailable();
     render(
       <App
         initialEntries={[
@@ -374,7 +374,7 @@ describe("web app — improvement details", () => {
       />
     );
 
-    expect(await screen.findByText(/warning hotspot/i)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /warning hotspot/i })).toBeInTheDocument();
     expect(await screen.findByText(/bundle generation failed/i)).toBeInTheDocument();
     expect(
       await screen.findByText(/could not finish generating the hosted improvement bundle/i)

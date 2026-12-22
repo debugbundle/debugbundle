@@ -87,4 +87,6 @@ it("renders validated analysis references and active priorities while escaping e
     "href",
     expect.stringContaining(`/reports/${reportRequest}/sources/s1`)
   );
+  expect(screen.getByRole("region", { name: "Report summary metrics" })).toBeVisible();
+  expect(screen.getByText("Data coverage & methodology")).toBeVisible();
 });

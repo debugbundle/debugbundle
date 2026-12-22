@@ -29,6 +29,7 @@ export interface DashboardSetupFacts {
   incident: boolean | null;
   analytics: boolean | null;
   analyticsProjectId: string | null;
+  notifications?: boolean | null;
   notificationProjectId?: string | null;
   notificationSuggestionsHidden?: boolean | undefined;
   offerAnalytics: boolean;
@@ -39,7 +40,14 @@ export interface DashboardSetupFacts {
 }
 
 export interface DashboardSetupStep {
-  id: "access-token" | "project" | "incident" | "analytics" | "improvements" | "reports" | "notifications";
+  id:
+    | "access-token"
+    | "project"
+    | "incident"
+    | "analytics"
+    | "improvements"
+    | "reports"
+    | "notifications";
   title: string;
   description: string;
   href: string;
@@ -86,15 +94,22 @@ export function dashboardSetupProgress(facts: DashboardSetupFacts): {
       status: status(facts.incident)
     }
   ];
-  if (facts.project === true && !facts.notificationSuggestionsHidden && facts.notificationProjectId !== undefined)
+  if (
+    facts.project === true &&
+    !facts.notificationSuggestionsHidden &&
+    facts.notificationProjectId !== undefined
+  )
     steps.push({
       id: "notifications",
       title: "Set up notifications",
       description: "Choose where notifications go when an incident opens or returns.",
-      href: facts.notificationProjectId === null ? "/projects" : `/projects/${facts.notificationProjectId}/alerts`,
+      href:
+        facts.notificationProjectId === null
+          ? "/projects"
+          : `/projects/${facts.notificationProjectId}/alerts`,
       action: facts.notificationProjectId === null ? "Choose a project" : "Review alert rules",
       optional: true,
-      status: "pending"
+      status: facts.notifications === undefined ? "pending" : status(facts.notifications)
     });
   if (facts.offerAnalytics)
     steps.push({

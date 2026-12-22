@@ -391,7 +391,9 @@ describe("web app — project incidents", () => {
       <App initialEntries={[`/projects/${project.project_id}/bundles/${incident.incident_id}`]} />
     );
 
-    expect(await screen.findByText(/typeerror in checkout handler/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /typeerror in checkout handler/i })
+    ).toBeInTheDocument();
     const projectLinks = screen.getAllByRole("link", { name: /main app/i });
     expect(
       projectLinks.some((link) => link.getAttribute("href") === `/projects/${project.project_id}`)
@@ -438,7 +440,9 @@ describe("web app — project incidents", () => {
       <App initialEntries={[`/projects/${project.project_id}/incidents/${incident.incident_id}`]} />
     );
 
-    expect(await screen.findByText(/typeerror in checkout handler/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /typeerror in checkout handler/i })
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /back to incidents/i })).toHaveAttribute(
       "href",
       `/projects/${project.project_id}/incidents`
@@ -475,7 +479,13 @@ describe("web app — project incidents", () => {
 
     render(<App initialEntries={[`/projects/${project.project_id}/incidents`]} />);
 
-    expect(await screen.findByText(/main app/i)).toBeInTheDocument();
+    expect(
+      await within(await screen.findByRole("banner")).findByRole("heading", {
+        name: /^incidents$/i,
+        level: 1
+      })
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /project: main app/i })).toBeInTheDocument();
 
     // Incidents tab should be active and show the incident
     expect(await screen.findByText(/typeerror in checkout handler/i)).toBeInTheDocument();
@@ -556,7 +566,13 @@ describe("web app — project incidents", () => {
 
     render(<App initialEntries={[`/projects/${project.project_id}/incidents`]} />);
 
-    expect(await screen.findByText(/main app/i)).toBeInTheDocument();
+    expect(
+      await within(await screen.findByRole("banner")).findByRole("heading", {
+        name: /^incidents$/i,
+        level: 1
+      })
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /project: main app/i })).toBeInTheDocument();
     expect(
       await screen.findByText(/no incidents need attention for this project/i)
     ).toBeInTheDocument();

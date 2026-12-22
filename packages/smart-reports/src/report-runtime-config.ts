@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isSelfHostMode } from "../../shared-types/src/tier-capabilities.js";
 import {
+  ACTIVE_REPORT_MODEL_ID,
   REPORT_AI_MONTHLY_BUDGET_NANO_USD,
   maximumReportRunCost,
   type ReportAttemptProfile
@@ -28,7 +29,7 @@ export function configureSmartReports(env: NodeJS.ProcessEnv): ReportRuntimeConf
   const budget = parsed.success ? parsed.data : REPORT_AI_MONTHLY_BUDGET_NANO_USD;
   let profile: ReportAttemptProfile | null = null,
     model: ReportModelClient | null = null;
-  const selected = reportModelProfile("gpt-6.1-terra");
+  const selected = reportModelProfile(ACTIVE_REPORT_MODEL_ID);
   if (
     enabled &&
     env["SMART_REPORT_AI_ENABLED"] === "true" &&

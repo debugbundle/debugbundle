@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -289,10 +289,11 @@ describe("web app — improvements", () => {
     render(<App initialEntries={["/projects/proj_123/improvements"]} />);
 
     expect(await screen.findByText(/upgrade to unlock hosted improvements/i)).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /improvements/i })).toHaveAttribute(
-      "data-state",
-      "active"
-    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Project sections" })).getByRole("link", {
+        name: /improvements/i
+      })
+    ).toHaveAttribute("aria-current", "page");
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Post-deploy 404 suggestions" }));
@@ -335,10 +336,11 @@ describe("web app — improvements", () => {
     render(<App initialEntries={["/projects/proj_123/improvements"]} />);
 
     expect(await screen.findByText(/project improvements/i)).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /improvements/i })).toHaveAttribute(
-      "data-state",
-      "active"
-    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Project sections" })).getByRole("link", {
+        name: /improvements/i
+      })
+    ).toHaveAttribute("aria-current", "page");
     expect(
       await screen.findByText(/warning hotspot: payment provider warning/i)
     ).toBeInTheDocument();

@@ -242,9 +242,8 @@ describe("project settings management", () => {
             requestUrl(input).endsWith("/v1/projects/proj_123") && requestInit?.method === "PATCH"
         )
       ).toBe(true);
+      expect(document.querySelector('[data-project-color-tag="rose"]')).toBeNull();
     });
-
-    expect(document.querySelector('[data-project-color-tag="rose"]')).toBeNull();
   });
 
   it("links into project settings from the projects management table", async () => {
@@ -273,12 +272,13 @@ describe("project settings management", () => {
 
     expect(await screen.findByRole("heading", { name: /projects/i, level: 1 })).toBeInTheDocument();
 
-    // Click the project row to navigate to project overview, then use tabs
+    // Click the project row to navigate to project overview, then open Settings from the sidebar
     const mainAppRow = (await screen.findByText(/^main app$/i)).closest("tr");
     expect(mainAppRow).not.toBeNull();
     await user.click(mainAppRow as HTMLTableRowElement);
 
-    await user.click(await screen.findByRole("tab", { name: /settings/i }));
+    const projectNav = await screen.findByRole("navigation", { name: "Project sections" });
+    await user.click(within(projectNav).getByRole("link", { name: /settings/i }));
 
     expect(
       await screen.findByRole("heading", { name: /capture policy/i, level: 3 })

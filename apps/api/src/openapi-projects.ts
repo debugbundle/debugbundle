@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { ProjectRecordSchema } from "../../../packages/project-management-client/src/index.js";
 import {
   CreateProjectTokenBodySchema,
   CreateProjectInviteBodySchema,
@@ -316,6 +318,84 @@ export function projectsOperations(): OperationSpec[] {
           description: "Project was not found or projects are unavailable.",
           schema: apiError
         }
+      }
+    },
+
+    {
+      method: "get",
+      path: "/v1/projects/{id}/icon",
+      operationId: "getProjectIcon",
+      summary: "Get a project logo or website favicon",
+      tags: ["Projects"],
+      security: anyMemberAuth,
+      params: ProjectParamsSchema,
+      responses: {
+        "200": { description: "Project icon image bytes.", schema: avatarImageResponse },
+        "400": { description: "Invalid project id.", schema: apiError },
+        "401": { description: "Authentication is invalid.", schema: apiError },
+        "403": { description: "Shared collaborator access is paused.", schema: apiError },
+        "404": { description: "Project or icon was not found.", schema: apiError }
+      }
+    },
+
+    {
+      method: "post",
+      path: "/v1/projects/{id}/icon",
+      operationId: "uploadProjectIcon",
+      summary: "Upload a custom project logo",
+      tags: ["Projects"],
+      security: anyMemberAuth,
+      params: ProjectParamsSchema,
+      responses: {
+        "200": { description: "Updated project with custom icon.", schema: projectUpdateResponse },
+        "400": { description: "Invalid project id or image payload.", schema: apiError },
+        "401": { description: "Authentication is invalid.", schema: apiError },
+        "403": { description: "Owner or admin access is required.", schema: apiError },
+        "404": { description: "Project was not found.", schema: apiError },
+        "413": { description: "Image exceeds the 2 MB limit.", schema: apiError }
+      }
+    },
+
+    {
+      method: "post",
+      path: "/v1/projects/{id}/icon/refresh",
+      operationId: "refreshProjectIcon",
+      summary: "Fetch a project's favicon from its configured website URL",
+      tags: ["Projects"],
+      security: anyMemberAuth,
+      params: ProjectParamsSchema,
+      responses: {
+        "200": {
+          description: "Favicon refresh result and updated project.",
+          schema: component(
+            "ProjectIconRefreshResponse",
+            z.object({
+              saved: z.boolean(),
+              project: ProjectRecordSchema
+            })
+          )
+        },
+        "400": { description: "Invalid project id or missing website URL.", schema: apiError },
+        "401": { description: "Authentication is invalid.", schema: apiError },
+        "403": { description: "Owner or admin access is required.", schema: apiError },
+        "404": { description: "Project was not found.", schema: apiError }
+      }
+    },
+
+    {
+      method: "delete",
+      path: "/v1/projects/{id}/icon",
+      operationId: "deleteProjectIcon",
+      summary: "Remove a project's stored logo or favicon",
+      tags: ["Projects"],
+      security: anyMemberAuth,
+      params: ProjectParamsSchema,
+      responses: {
+        "200": { description: "Updated project without an icon.", schema: projectUpdateResponse },
+        "400": { description: "Invalid project id.", schema: apiError },
+        "401": { description: "Authentication is invalid.", schema: apiError },
+        "403": { description: "Owner or admin access is required.", schema: apiError },
+        "404": { description: "Project was not found.", schema: apiError }
       }
     },
 

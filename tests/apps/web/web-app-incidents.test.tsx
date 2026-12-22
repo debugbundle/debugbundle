@@ -327,13 +327,16 @@ describe("web app — incidents", () => {
     expect(screen.getByText(/checkout api/i)).toBeInTheDocument();
     expect(screen.queryByText(project.project_id)).toBeNull();
     expect(screen.queryByText(incident.service_id)).toBeNull();
-    // The shell reads workspace/setup inventories independently of incident name rendering.
+    // The shell/digest reads workspace inventories independently of incident name rendering.
     expect(
       fetchMock.mock.calls.filter(
         ([input]) =>
-          !["/v1/organizations", "/v1/projects", "/v1/member/tokens"].includes(
-            new URL(requestUrl(input), "http://localhost").pathname
-          )
+          ![
+            "/v1/organizations",
+            "/v1/projects",
+            "/v1/member/tokens",
+            "/v1/incidents/trends"
+          ].includes(new URL(requestUrl(input), "http://localhost").pathname)
       )
     ).toHaveLength(2);
   });
@@ -437,7 +440,7 @@ describe("web app — incidents", () => {
     await user.click(screen.getByRole("button", { name: /^incident$/i }));
     expectFirstDataRow(/alpha failure/i);
 
-    await user.click(screen.getByRole("button", { name: /project/i }));
+    await user.click(within(screen.getByRole("table")).getByRole("button", { name: /^project$/i }));
     expectFirstDataRow(/alpha app/i);
 
     await user.click(screen.getByRole("button", { name: /service/i }));

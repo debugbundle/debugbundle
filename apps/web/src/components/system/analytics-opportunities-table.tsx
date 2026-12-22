@@ -25,10 +25,10 @@ export function AnalyticsOpportunitiesTable({
   showProject?: boolean;
 }): JSX.Element {
   return (
-    <Table aria-label={ariaLabel} className={showProject ? "min-w-[1180px]" : "min-w-[960px]"}>
+    <Table aria-label={ariaLabel}>
       <TableHeader>
         <TableRow>
-          <TableHead>Opportunity</TableHead>
+          <TableHead className="pl-3">Opportunity</TableHead>
           {showProject ? <TableHead>Project</TableHead> : null}
           <TableHead>Service</TableHead>
           <TableHead>Environment</TableHead>
@@ -37,13 +37,13 @@ export function AnalyticsOpportunitiesTable({
           <TableHead>Status</TableHead>
           <TableHead>Bundle state</TableHead>
           <TableHead className="text-right">Confidence</TableHead>
-          <TableHead className="text-right">Last detected</TableHead>
+          <TableHead className="pr-3 text-right">Last detected</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {opportunities.map((opportunity) => (
           <TableRow key={opportunity.opportunity_id}>
-            <TableCell className="max-w-80 whitespace-normal">
+            <TableCell className="min-w-44 max-w-64 pl-3 whitespace-normal">
               <Link
                 to={opportunityDetailPath(opportunity)}
                 className="font-medium text-foreground hover:underline"
@@ -84,7 +84,7 @@ export function AnalyticsOpportunitiesTable({
             <TableCell className="text-right tabular-nums">
               {PERCENT_FORMAT.format(opportunity.confidence)}
             </TableCell>
-            <TableCell className="text-right whitespace-nowrap">
+            <TableCell className="pr-3 text-right whitespace-nowrap text-muted-foreground tabular-nums">
               {formatAnalyticsDate(opportunity.last_detected_at)}
             </TableCell>
           </TableRow>

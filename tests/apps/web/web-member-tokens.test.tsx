@@ -64,7 +64,9 @@ describe("scoped access token controls", () => {
     render(<App initialEntries={["/access-tokens"]} />);
     await screen.findByText("Legacy broad access");
     expect(screen.getByRole("heading", { name: "Access tokens" })).toBeVisible();
-    expect(screen.getByText(/limited by your account's permissions/i)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /about access tokens/i }));
+    expect(await screen.findByText(/limited by your account's permissions/i)).toBeVisible();
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Create access token" }));
     expect(screen.getByRole("radio", { name: "Current workspace" })).toBeChecked();
     for (const name of ["Read", "Write", "Project settings"])

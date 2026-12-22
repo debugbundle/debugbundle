@@ -50,7 +50,7 @@ runIntegration("restricted report identity and export policy", () => {
     async (timing) => {
       const run = await fixture.admit();
       const prepare = vi.fn().mockResolvedValue({
-        profile: reportModelProfile("gpt-6.1-terra"),
+        profile: reportModelProfile("gemini-helium"),
         input_tokens: 100,
         request_hash: "b".repeat(64),
         maximum_nano_usd: 24750000,

@@ -1,6 +1,7 @@
 import type { AvailabilityIncidentSeverity } from "../../../../packages/shared-types/src/availability-severity.js";
 import type {
   ProjectColorTag,
+  ProjectIconSource,
   MemberTokenPolicy
 } from "../../../../packages/shared-types/src/index.js";
 
@@ -208,6 +209,10 @@ export interface ProjectRecord {
   slug: string;
   environment_default: string;
   color_tag: ProjectColorTag | null;
+  website_url?: string | null;
+  icon_url?: string | null;
+  icon_source?: ProjectIconSource | null;
+  icon_updated_at?: string | null;
   organization_plan: "free" | "solo" | "team" | "business";
   metrics: {
     open_incidents: number;
@@ -237,6 +242,10 @@ export interface DeletedProjectRecord {
   slug: string;
   environment_default: string;
   color_tag: ProjectColorTag | null;
+  website_url?: string | null;
+  icon_url?: string | null;
+  icon_source?: ProjectIconSource | null;
+  icon_updated_at?: string | null;
   organization_plan: "free" | "solo" | "team" | "business";
   created_at: string;
   updated_at: string;

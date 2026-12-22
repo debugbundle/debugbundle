@@ -1,6 +1,7 @@
 import {
   getTierCapabilities,
-  type ProjectColorTag
+  type ProjectColorTag,
+  type ProjectIconSource
 } from "../../../packages/shared-types/src/index.js";
 
 export interface SessionRecord {
@@ -40,6 +41,10 @@ export interface ProjectRecord {
   slug: string;
   environment_default: string;
   color_tag: ProjectColorTag | null;
+  website_url?: string | null;
+  icon_url?: string | null;
+  icon_source?: ProjectIconSource | null;
+  icon_updated_at?: string | null;
   organization_plan: "free" | "solo" | "team" | "business";
   owner_user_id?: string;
   owner_email?: string;

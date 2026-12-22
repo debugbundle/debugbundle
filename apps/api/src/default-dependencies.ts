@@ -449,6 +449,9 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       listProjectsForUser: (input) => metadataStore.listProjectsForUser!(input),
       createProjectForUser: (input) => metadataStore.createProjectForUser!(input),
       updateProjectForUser: (input) => metadataStore.updateProjectForUser!(input),
+      getProjectIconMetadata: (projectId) => metadataStore.getProjectIconMetadata!(projectId),
+      saveProjectIconMetadata: (iconInput) => metadataStore.saveProjectIconMetadata!(iconInput),
+      clearProjectIconMetadata: (iconInput) => metadataStore.clearProjectIconMetadata!(iconInput),
       deleteProjectForUser: async (deleteInput) => {
         const result = await metadataStore.deleteProjectForUser!(deleteInput);
         if (result !== null && input.objectNamespaceCleanupEnabled !== true) {

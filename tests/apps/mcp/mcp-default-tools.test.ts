@@ -17,6 +17,10 @@ const projectRecord = {
   slug: "main-app",
   environment_default: "production",
   color_tag: null,
+  website_url: null,
+  icon_url: null,
+  icon_source: null,
+  icon_updated_at: null,
   organization_plan: "solo",
   metrics: {
     open_incidents: 0,

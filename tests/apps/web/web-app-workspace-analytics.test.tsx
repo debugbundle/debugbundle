@@ -194,7 +194,7 @@ describe("web app - workspace analytics", () => {
     });
     expect(within(inventoryControls).getByRole("button", { name: "Refresh" })).toBeInTheDocument();
     expect(within(inventoryControls).getByRole("button", { name: "Filters" })).toBeInTheDocument();
-    expect(screen.getByText(/generated analytics bundles for this workspace/i)).toBeInTheDocument();
+    expect(screen.queryByText(/generated analytics bundles for this workspace/i)).toBeNull();
     expect(
       screen.getByRole("link", { name: "Checkout completion drops after shipping" })
     ).toHaveAttribute("href", `/projects/${PROJECT_ID}/analytics/opportunities/${OPPORTUNITY_ID}`);
@@ -277,43 +277,18 @@ describe("web app - workspace analytics", () => {
     });
   });
 
-  it("shows generated bundle state and complete bundle columns", async () => {
-    const user = userEvent.setup();
+  it("focuses workspace analytics on opportunities and redirects the legacy bundles route", async () => {
     installWorkspaceAnalyticsFetch();
 
-    render(<App initialEntries={["/analytics/workspace"]} />);
-    const tabs = await screen.findByRole("tablist", { name: "Workspace analytics views" });
-    await user.click(within(tabs).getByRole("tab", { name: "Bundles" }));
+    render(<App initialEntries={["/analytics/workspace/bundles"]} />);
 
-    await user.click(screen.getByRole("button", { name: "Filters" }));
-    expect(await screen.findByText("Filter analytics bundles")).toBeInTheDocument();
-    expect(screen.getByLabelText("Status")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Severity")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Apply filters" }));
-
-    const table = await screen.findByRole("table", { name: "Analytics bundles" });
-    for (const heading of [
-      "Analysis",
-      "Project",
-      "Service",
-      "Environment",
-      "State",
-      "Related opportunity",
-      "Created",
-      "Completed"
-    ]) {
-      expect(within(table).getByRole("columnheader", { name: heading })).toBeInTheDocument();
-    }
-    expect(within(table).getByText("Ready")).toBeInTheDocument();
-    expect(within(table).getByText("Main App")).toBeInTheDocument();
-    expect(within(table).getByRole("link", { name: "Funnel Dropoff" })).toHaveAttribute(
-      "href",
-      `/projects/${PROJECT_ID}/analytics/bundles/${GENERATION_ID}`
-    );
-    expect(within(table).getByRole("link", { name: "View opportunity" })).toHaveAttribute(
-      "href",
-      `/projects/${PROJECT_ID}/analytics/opportunities/${OPPORTUNITY_ID}`
-    );
+    expect(
+      await screen.findByRole("heading", { name: "Analytics opportunities" })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("tablist", { name: "Workspace analytics views" })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Checkout completion drops after shipping" })
+    ).toHaveAttribute("href", `/projects/${PROJECT_ID}/analytics/opportunities/${OPPORTUNITY_ID}`);
   });
 
   it("retries failed opportunity reads and renders an explicit empty state", async () => {

@@ -44,12 +44,13 @@ export function createMetadataUserProjects(
                 slug,
                 environment_default,
                 color_tag,
+                website_url,
                 created_at,
                 updated_at
               )
               SELECT $1::uuid,o.id,
                 (SELECT om.user_id FROM organization_members om WHERE om.organization_id=o.id AND om.role='owner' ORDER BY om.created_at,om.id LIMIT 1),
-                $4,$5,$6,$7,now(),now()
+                $4,$5,$6,$7,$10,now(),now()
               FROM organizations o WHERE o.id=$2::uuid AND o.suspended_at IS NULL AND EXISTS(
                 SELECT 1 FROM organization_members actor WHERE actor.organization_id=o.id AND actor.user_id=$3::uuid
                   AND actor.suspended_at IS NULL AND (actor.role='owner' OR
@@ -62,6 +63,10 @@ export function createMetadataUserProjects(
                 slug,
                 environment_default,
                 color_tag,
+                website_url,
+                icon_object_key,
+                icon_source,
+                icon_updated_at::text AS icon_updated_at,
                 created_at,
                 updated_at
             )
@@ -105,6 +110,10 @@ export function createMetadataUserProjects(
               cp.slug,
               cp.environment_default,
               cp.color_tag,
+              cp.website_url,
+              cp.icon_object_key,
+              cp.icon_source,
+              cp.icon_updated_at,
               COALESCE(o.plan, 'free') AS organization_plan,
               json_build_object(
                 'open_incidents', 0,
@@ -133,7 +142,8 @@ export function createMetadataUserProjects(
               input.environment_default,
               input.color_tag ?? null,
               randomUUID(),
-              input.weekly_report_timezone
+              input.weekly_report_timezone,
+              input.website_url ?? null
             ]
           );
 
@@ -223,6 +233,7 @@ export function createMetadataUserProjects(
                 slug = COALESCE($4, slug),
                 environment_default = COALESCE($5, environment_default),
                 color_tag = CASE WHEN $6::boolean THEN $7::text ELSE color_tag END,
+                website_url = CASE WHEN $12::boolean THEN $13::text ELSE website_url END,
                 updated_at = now()
               WHERE id = $2::uuid
                 AND ${projectActorRoleSql("projects.id", "$1::uuid", input)} IN ('owner','admin')
@@ -234,6 +245,10 @@ export function createMetadataUserProjects(
                 slug,
                 environment_default,
                 color_tag,
+                website_url,
+                icon_object_key,
+                icon_source,
+                icon_updated_at::text AS icon_updated_at,
                 created_at,
                 updated_at
             )
@@ -269,6 +284,10 @@ export function createMetadataUserProjects(
               up.slug,
               up.environment_default,
               up.color_tag,
+              up.website_url,
+              up.icon_object_key,
+              up.icon_source,
+              up.icon_updated_at,
               COALESCE(o.plan, 'free') AS organization_plan,
               ${buildProjectMetricsJsonSql({
                 projectIdSql: "up.project_id",
@@ -296,7 +315,9 @@ export function createMetadataUserProjects(
             usageWindow.starts_at,
             usageWindow.ends_at,
             dayWindow.starts_at,
-            dayWindow.ends_at
+            dayWindow.ends_at,
+            input.website_url !== undefined,
+            input.website_url ?? null
           ]
         );
 
@@ -338,6 +359,10 @@ export function createMetadataUserProjects(
               slug,
               environment_default,
               color_tag,
+              website_url,
+              icon_object_key,
+              icon_source,
+              icon_updated_at::text AS icon_updated_at,
               created_at,
               updated_at
           )
@@ -353,6 +378,10 @@ export function createMetadataUserProjects(
             dp.slug,
             dp.environment_default,
             dp.color_tag,
+            dp.website_url,
+            dp.icon_object_key,
+            dp.icon_source,
+            dp.icon_updated_at,
             COALESCE(o.plan, 'free') AS organization_plan,
             dp.created_at::text AS created_at,
             dp.updated_at::text AS updated_at

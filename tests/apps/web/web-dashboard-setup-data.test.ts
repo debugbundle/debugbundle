@@ -13,6 +13,7 @@ const calls = vi.hoisted(() => ({
   projects: vi.fn(),
   tokens: vi.fn(),
   incidents: vi.fn(),
+  alerts: vi.fn(),
   analytics: vi.fn(),
   improvements: vi.fn<() => Promise<ReviewSettings>>(),
   reports: vi.fn()
@@ -21,6 +22,7 @@ vi.mock("../../../apps/web/src/lib/api.js", () => ({
   listProjects: calls.projects,
   listMemberTokens: calls.tokens,
   listIncidents: calls.incidents,
+  listProjectAlerts: calls.alerts,
   getProjectAnalyticsSettings: calls.analytics
 }));
 vi.mock("../../../apps/web/src/lib/improvement-review-api.js", () => ({
@@ -39,6 +41,7 @@ function setup(
   calls.projects.mockResolvedValue([]);
   calls.tokens.mockResolvedValue([]);
   calls.incidents.mockResolvedValue({ incidents: [], nextCursor: null });
+  calls.alerts.mockResolvedValue([]);
   calls.analytics.mockResolvedValue({
     access_mode: "manage",
     analytics_available: true,
@@ -244,5 +247,37 @@ describe("dashboard setup observations", () => {
       offerAnalytics: false
     });
     expect(calls.analytics).not.toHaveBeenCalled();
+  });
+
+  it("detects live enabled alert rules across projects and keeps disabled or failed checks accurate", async () => {
+    const session = setup("team");
+    const second = "33333333-3333-4333-8333-333333333333";
+    calls.projects.mockResolvedValue([
+      createProject({ organization_id: reportOrg, project_id: reportProject }),
+      createProject({ organization_id: reportOrg, project_id: second })
+    ]);
+    calls.alerts.mockResolvedValue([{ alert_id: "a1", is_enabled: false }]);
+    expect(await loadDashboardSetupFacts(session, false)).toMatchObject({
+      notifications: null
+    });
+    expect(calls.alerts).not.toHaveBeenCalled();
+
+    expect(await loadDashboardSetupFacts(session, false, true)).toMatchObject({
+      notifications: false,
+      notificationProjectId: null
+    });
+
+    calls.alerts.mockImplementation(async (id: string) =>
+      id === second ? [{ alert_id: "a2", is_enabled: true }] : []
+    );
+    expect(await loadDashboardSetupFacts(session, false, true)).toMatchObject({
+      notifications: true,
+      notificationProjectId: second
+    });
+
+    calls.alerts.mockRejectedValue(new Error("offline"));
+    expect(await loadDashboardSetupFacts(session, false, true)).toMatchObject({
+      notifications: null
+    });
   });
 });

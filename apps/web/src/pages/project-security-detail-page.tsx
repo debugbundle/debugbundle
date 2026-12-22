@@ -6,6 +6,7 @@ import {
   type SecurityFinding
 } from "../../../../packages/shared-types/src/security-events.js";
 import { CalloutCard } from "../components/system/callout-card.js";
+import { useRegisterBreadcrumbTitle } from "../components/system/site-header-context.js";
 import { MetadataSeparator } from "../components/system/metadata-separator.js";
 import { PendingButton } from "../components/system/pending-button.js";
 import type { ProjectContext } from "../components/system/project-layout.js";
@@ -35,6 +36,7 @@ export function ProjectSecurityDetailPage(): JSX.Element {
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const showLoading = useDelayedVisibility(finding === undefined);
   const generation = useRef(0);
+  useRegisterBreadcrumbTitle(finding ? findingLabel(finding) : null);
 
   async function refresh(targetId: string, requestGeneration: number): Promise<void> {
     const raw = await sendSecurityOperation(projectId, { op: "detail", id: targetId });

@@ -288,53 +288,22 @@ export function ProjectImprovementsPage(): JSX.Element {
               }
             >
               {() => (
-                <div className="flex flex-col gap-4">
-                  <SelectableTableActions
-                    focusTargetId="project-improvements-title"
-                    className="hidden sm:flex"
-                    itemLabel="improvement"
-                    selectedCount={selection.selectedCount}
-                    isBusy={bulkAction !== null}
-                    primaryActionLabel={
-                      bulkAction === "resolved" ? "Marking resolved..." : "Mark selected resolved"
+                <ImprovementsTable
+                  improvements={sortedImprovements}
+                  sort={sort}
+                  onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                  selectedImprovementIds={selection.selectedIdSet}
+                  onToggleImprovementSelection={selection.toggleId}
+                  onToggleSelectAll={selection.toggleSelectAll}
+                  onImprovementRowClick={(event, improvement) => {
+                    if (shouldIgnoreTableRowActivation(event.target)) {
+                      return;
                     }
-                    secondaryActionLabel={
-                      bulkAction === "unresolved"
-                        ? "Marking unresolved..."
-                        : "Mark selected unresolved"
-                    }
-                    primaryActionDisabled={
-                      selection.selectedCount === 0 ||
-                      selectedImprovements.every((improvement) => improvement.status === "resolved")
-                    }
-                    secondaryActionDisabled={
-                      selection.selectedCount === 0 ||
-                      selectedImprovements.every((improvement) => improvement.status === "open")
-                    }
-                    onPrimaryAction={() => {
-                      void handleBulkImprovementAction("resolved");
-                    }}
-                    onSecondaryAction={() => {
-                      void handleBulkImprovementAction("unresolved");
-                    }}
-                  />
-                  <ImprovementsTable
-                    improvements={sortedImprovements}
-                    sort={sort}
-                    onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                    selectedImprovementIds={selection.selectedIdSet}
-                    onToggleImprovementSelection={selection.toggleId}
-                    onToggleSelectAll={selection.toggleSelectAll}
-                    onImprovementRowClick={(event, improvement) => {
-                      if (shouldIgnoreTableRowActivation(event.target)) {
-                        return;
-                      }
 
-                      void navigate(`${projectPath}/improvements/${improvement.improvement_id}`);
-                    }}
-                    projectScoped
-                  />
-                </div>
+                    void navigate(`${projectPath}/improvements/${improvement.improvement_id}`);
+                  }}
+                  projectScoped
+                />
               )}
             </ResourceListState>
           </CardContent>
@@ -358,6 +327,34 @@ export function ProjectImprovementsPage(): JSX.Element {
           </TableListFooter>
         </Card>
       )}
+      <SelectableTableActions
+        focusTargetId="project-improvements-title"
+        className="hidden sm:flex"
+        itemLabel="improvement"
+        selectedCount={selection.selectedCount}
+        isBusy={bulkAction !== null}
+        primaryActionLabel={
+          bulkAction === "resolved" ? "Marking resolved..." : "Mark selected resolved"
+        }
+        secondaryActionLabel={
+          bulkAction === "unresolved" ? "Marking unresolved..." : "Mark selected unresolved"
+        }
+        primaryActionDisabled={
+          selection.selectedCount === 0 ||
+          selectedImprovements.every((improvement) => improvement.status === "resolved")
+        }
+        secondaryActionDisabled={
+          selection.selectedCount === 0 ||
+          selectedImprovements.every((improvement) => improvement.status === "open")
+        }
+        onClearSelection={selection.clearSelection}
+        onPrimaryAction={() => {
+          void handleBulkImprovementAction("resolved");
+        }}
+        onSecondaryAction={() => {
+          void handleBulkImprovementAction("unresolved");
+        }}
+      />
       <StickyMobileTableActions
         focusTargetId="project-improvements-title"
         selectedCount={selection.selectedCount}

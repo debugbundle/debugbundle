@@ -66,7 +66,6 @@ import {
 } from "../lib/project-sharing-api.js";
 import { ApiRequestError } from "../lib/api-client.js";
 import { useSession } from "../lib/session.js";
-import { cn } from "../lib/utils.js";
 
 const roleIcons = { viewer: EyeIcon, member: UserIcon, admin: ShieldIcon };
 
@@ -328,7 +327,7 @@ export function ProjectMembersPage(): JSX.Element {
         />
       ) : null}
 
-      <div className={cn("grid gap-4", canManage && "xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}>
+      <div className="flex flex-col gap-4">
         <Card>
           <CardHeader>
             <CardTitle>People with access</CardTitle>

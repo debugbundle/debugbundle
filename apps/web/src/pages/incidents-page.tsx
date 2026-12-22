@@ -12,6 +12,7 @@ import {
 import { BoundedTableTitle } from "../components/system/bounded-table-title.js";
 import { ProjectColorTagDot } from "../components/system/project-color-tag-dot.js";
 import { PageHeader } from "../components/system/page-header.js";
+import { WorkspaceIncidentsDigest } from "../components/system/workspace-incidents-digest.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
 import {
   SelectableTableActions,
@@ -72,10 +73,17 @@ export function IncidentsPage(): JSX.Element {
   const statusFilter =
     INCIDENT_STATUS_FILTER_OPTIONS.find((option) => option.value === query.get("status"))?.value ??
     "active";
+  const projectFilter = query.get("project_id");
   function setStatusFilter(status: string): void {
     const next = new URLSearchParams(query);
     if (status === "active") next.delete("status");
     else next.set("status", status);
+    setQuery(next, { replace: true });
+  }
+  function setProjectFilter(projectId: string | null): void {
+    const next = new URLSearchParams(query);
+    if (projectId === null) next.delete("project_id");
+    else next.set("project_id", projectId);
     setQuery(next, { replace: true });
   }
   const [pageSize, setPageSize] = useState(20);
@@ -99,7 +107,8 @@ export function IncidentsPage(): JSX.Element {
       const response = await listIncidents({
         limit: pageSize,
         ...(cursor === null ? {} : { cursor }),
-        ...(statusFilter === "all" ? {} : { status: statusFilter })
+        ...(statusFilter === "all" ? {} : { status: statusFilter }),
+        ...(projectFilter === null ? {} : { projectId: projectFilter })
       });
       return {
         items: response.incidents,
@@ -108,7 +117,7 @@ export function IncidentsPage(): JSX.Element {
         totalCount: response.totalCount
       };
     },
-    [statusFilter, pageSize]
+    [statusFilter, projectFilter, pageSize]
   );
 
   const sortedIncidents = useMemo(() => sortIncidents(incidents, sort), [incidents, sort]);
@@ -156,6 +165,10 @@ export function IncidentsPage(): JSX.Element {
   return (
     <div className="space-y-6">
       <PageHeader description="Grouped incident inventory across this workspace. Open any incident to view its debug bundle and reproduction artifacts." />
+      <WorkspaceIncidentsDigest
+        selectedProjectId={projectFilter}
+        onSelectProjectId={setProjectFilter}
+      />
 
       <Card className="min-w-0">
         <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -233,180 +246,147 @@ export function IncidentsPage(): JSX.Element {
             }
           >
             {() => (
-              <div className="flex flex-col gap-4">
-                <SelectableTableActions
-                  focusTargetId="workspace-incidents-title"
-                  className="hidden sm:flex"
-                  itemLabel="incident"
-                  selectedCount={selection.selectedCount}
-                  isBusy={bulkAction !== null}
-                  primaryActionLabel={
-                    bulkAction === "resolved" ? "Marking resolved..." : "Mark selected resolved"
-                  }
-                  secondaryActionLabel={
-                    bulkAction === "unresolved"
-                      ? "Marking unresolved..."
-                      : "Mark selected unresolved"
-                  }
-                  primaryActionDisabled={
-                    selection.selectedCount === 0 ||
-                    selectedIncidents.every((incident) => incident.status === "resolved")
-                  }
-                  secondaryActionDisabled={
-                    selection.selectedCount === 0 ||
-                    selectedIncidents.every((incident) => incident.status !== "resolved")
-                  }
-                  onPrimaryAction={() => {
-                    void handleBulkIncidentAction("resolved");
-                  }}
-                  onSecondaryAction={() => {
-                    void handleBulkIncidentAction("unresolved");
-                  }}
-                />
-                <Table className="min-w-[980px]">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead
-                        className={tableSelectionCellClassName}
-                        aria-label="Select incidents"
-                      >
-                        <TableSelectAllCheckbox
-                          label="Select all visible incidents"
-                          ids={sortedIncidents.map((incident) => incident.incident_id)}
-                          selectedIds={selection.selectedIdSet}
-                          onToggle={selection.toggleSelectAll}
-                        />
-                      </TableHead>
-                      <SortableTableHead
-                        label="Incident"
-                        field="title"
-                        sort={sort}
-                        onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                        className="w-[28%]"
+              <Table className="min-w-[980px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead
+                      className={tableSelectionCellClassName}
+                      aria-label="Select incidents"
+                    >
+                      <TableSelectAllCheckbox
+                        label="Select all visible incidents"
+                        ids={sortedIncidents.map((incident) => incident.incident_id)}
+                        selectedIds={selection.selectedIdSet}
+                        onToggle={selection.toggleSelectAll}
                       />
-                      <SortableTableHead
-                        label="Project"
-                        field="project_name"
-                        sort={sort}
-                        onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                        className="w-[13%]"
-                      />
-                      <SortableTableHead
-                        label="Service"
-                        field="service_name"
-                        sort={sort}
-                        onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                        className="w-[13%]"
-                      />
-                      <SortableTableHead
-                        label="Environment"
-                        field="environment"
-                        sort={sort}
-                        onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                        className="w-[12%]"
-                      />
-                      <SortableTableHead
-                        label="Severity"
-                        field="severity"
-                        sort={sort}
-                        onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                      />
-                      <SortableTableHead
-                        label="Status"
-                        field="status"
-                        sort={sort}
-                        onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                      />
-                      <SortableTableHead
-                        label="Occurrences"
-                        field="occurrence_count"
-                        sort={sort}
-                        onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                        className="whitespace-nowrap"
-                      />
-                      <SortableTableHead
-                        label="Last seen"
-                        field="last_seen_at"
-                        sort={sort}
-                        onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                        className={tableTimestampHeadClassName}
-                        align="right"
-                      />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {sortedIncidents.map((incident) => (
-                      <TableRow
-                        key={incident.incident_id}
-                        className="cursor-pointer"
-                        data-state={
-                          selection.selectedIdSet.has(incident.incident_id) ? "selected" : undefined
+                    </TableHead>
+                    <SortableTableHead
+                      label="Incident"
+                      field="title"
+                      sort={sort}
+                      onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                      className="w-[28%]"
+                    />
+                    <SortableTableHead
+                      label="Project"
+                      field="project_name"
+                      sort={sort}
+                      onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                      className="w-[13%]"
+                    />
+                    <SortableTableHead
+                      label="Service"
+                      field="service_name"
+                      sort={sort}
+                      onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                      className="w-[13%]"
+                    />
+                    <SortableTableHead
+                      label="Environment"
+                      field="environment"
+                      sort={sort}
+                      onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                      className="w-[12%]"
+                    />
+                    <SortableTableHead
+                      label="Severity"
+                      field="severity"
+                      sort={sort}
+                      onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                    />
+                    <SortableTableHead
+                      label="Status"
+                      field="status"
+                      sort={sort}
+                      onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                    />
+                    <SortableTableHead
+                      label="Occurrences"
+                      field="occurrence_count"
+                      sort={sort}
+                      onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                      className="whitespace-nowrap"
+                    />
+                    <SortableTableHead
+                      label="Last seen"
+                      field="last_seen_at"
+                      sort={sort}
+                      onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                      className={tableTimestampHeadClassName}
+                      align="right"
+                    />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {sortedIncidents.map((incident) => (
+                    <TableRow
+                      key={incident.incident_id}
+                      className="cursor-pointer"
+                      data-state={
+                        selection.selectedIdSet.has(incident.incident_id) ? "selected" : undefined
+                      }
+                      onClick={(event) => {
+                        if (shouldIgnoreTableRowActivation(event.target)) {
+                          return;
                         }
-                        onClick={(event) => {
-                          if (shouldIgnoreTableRowActivation(event.target)) {
-                            return;
-                          }
 
-                          void navigate(`/incidents/${incident.incident_id}`);
-                        }}
+                        void navigate(`/incidents/${incident.incident_id}`);
+                      }}
+                    >
+                      <TableCell
+                        className={tableSelectionCellClassName}
+                        data-row-interactive="true"
                       >
-                        <TableCell
-                          className={tableSelectionCellClassName}
+                        <TableSelectionCheckbox
+                          label={`Select incident ${incident.title}`}
+                          checked={selection.selectedIdSet.has(incident.incident_id)}
+                          onToggle={() => {
+                            selection.toggleId(incident.incident_id);
+                          }}
+                        />
+                      </TableCell>
+                      <TableCell className="align-top whitespace-normal">
+                        <BoundedTableTitle
+                          title={incident.title}
+                          to={`/incidents/${incident.incident_id}`}
+                          rowInteractive
+                        />
+                        <p className="mt-1 text-xs text-muted-foreground whitespace-normal break-words">
+                          {formatIncidentMatchedFields(incident.matched_fields)}
+                        </p>
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground whitespace-normal break-words align-middle">
+                        <Link
+                          to={`/projects/${incident.project_id}`}
+                          className="inline-flex items-center gap-2 hover:underline"
                           data-row-interactive="true"
                         >
-                          <TableSelectionCheckbox
-                            label={`Select incident ${incident.title}`}
-                            checked={selection.selectedIdSet.has(incident.incident_id)}
-                            onToggle={() => {
-                              selection.toggleId(incident.incident_id);
-                            }}
-                          />
-                        </TableCell>
-                        <TableCell className="align-top whitespace-normal">
-                          <BoundedTableTitle
-                            title={incident.title}
-                            to={`/incidents/${incident.incident_id}`}
-                            rowInteractive
-                          />
-                          <p className="mt-1 text-xs text-muted-foreground whitespace-normal break-words">
-                            {formatIncidentMatchedFields(incident.matched_fields)}
-                          </p>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground whitespace-normal break-words align-middle">
-                          <Link
-                            to={`/projects/${incident.project_id}`}
-                            className="inline-flex items-center gap-2 hover:underline"
-                            data-row-interactive="true"
-                          >
-                            <ProjectColorTagDot colorTag={incident.project_color_tag} />
-                            {incident.project_name}
-                          </Link>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground whitespace-normal break-words align-middle">
-                          {formatServiceName(incident.service_name)}
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground whitespace-normal break-words align-middle">
-                          {incident.environment}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={severityVariantMap[incident.severity]}>
-                            {incident.severity}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={statusVariantMap[incident.status]}>
-                            {incident.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {formatOccurrenceSummary(incident.occurrence_count)}
-                        </TableCell>
-                        <TableTimestampCell value={incident.last_seen_at} />
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                          <ProjectColorTagDot colorTag={incident.project_color_tag} />
+                          {incident.project_name}
+                        </Link>
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground whitespace-normal break-words align-middle">
+                        {formatServiceName(incident.service_name)}
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground whitespace-normal break-words align-middle">
+                        {incident.environment}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={severityVariantMap[incident.severity]}>
+                          {incident.severity}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={statusVariantMap[incident.status]}>{incident.status}</Badge>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {formatOccurrenceSummary(incident.occurrence_count)}
+                      </TableCell>
+                      <TableTimestampCell value={incident.last_seen_at} />
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </ResourceListState>
         </CardContent>
@@ -429,6 +409,35 @@ export function IncidentsPage(): JSX.Element {
           />
         </TableListFooter>
       </Card>
+
+      <SelectableTableActions
+        focusTargetId="workspace-incidents-title"
+        className="hidden sm:flex"
+        itemLabel="incident"
+        selectedCount={selection.selectedCount}
+        isBusy={bulkAction !== null}
+        primaryActionLabel={
+          bulkAction === "resolved" ? "Marking resolved..." : "Mark selected resolved"
+        }
+        secondaryActionLabel={
+          bulkAction === "unresolved" ? "Marking unresolved..." : "Mark selected unresolved"
+        }
+        primaryActionDisabled={
+          selection.selectedCount === 0 ||
+          selectedIncidents.every((incident) => incident.status === "resolved")
+        }
+        secondaryActionDisabled={
+          selection.selectedCount === 0 ||
+          selectedIncidents.every((incident) => incident.status !== "resolved")
+        }
+        onClearSelection={selection.clearSelection}
+        onPrimaryAction={() => {
+          void handleBulkIncidentAction("resolved");
+        }}
+        onSecondaryAction={() => {
+          void handleBulkIncidentAction("unresolved");
+        }}
+      />
 
       <StickyMobileTableActions
         focusTargetId="workspace-incidents-title"

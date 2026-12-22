@@ -105,7 +105,6 @@ it.each([`/projects/${source}`, projectPath({ project_id: source, name: "Former 
         projectPath(project) + "/incidents?status=open#details"
       )
     );
-    expect(screen.getByRole("tab", { name: "Incidents" })).toHaveAttribute("aria-selected", "true");
     expect(fetchProject).toHaveBeenCalledTimes(1);
   }
 );
