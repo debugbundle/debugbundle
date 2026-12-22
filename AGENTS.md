@@ -254,4 +254,5 @@ When the product is in production and a task touches Postgres tables, columns, i
 <!-- debugbundle:end -->
 
 ## DebugBundle (Internal)
+- Before running any release train or local MCP ecosystem follow-through, read `.local-repos/debugbundle-cloud/runbooks/release-train-checklist.md` (covers release order, migration checksum & secret checks, ClawHub pin ordering, and local `mcp-publisher` renewal path). Do not look in or store operational release instructions inside `TODO.md`.
 - For every new `@debugbundle/mcp` release or new public MCP/OpenClaw marketplace target, run the local MCP ecosystem release pipeline after npm publish so the official registry, ClawHub skill + OpenClaw plugin, and discovery checks stay synchronized.
