@@ -113,7 +113,7 @@ export const PROJECT_CONFIGURATION_GUARD_STATEMENTS = [
       `CREATE TRIGGER ${table}_consolidation_guard BEFORE INSERT OR UPDATE OR DELETE ON ${table}
       FOR EACH ROW EXECUTE FUNCTION guard_project_configuration('project_id','${columns}','${(PROJECT_SCOPED_RULE_TABLES as readonly string[]).includes(table) || ["availability_checks", "analytics_funnel_definitions", "analytics_flow_definitions", "project_github_repos"].includes(table) ? "origin" : "canonical"}')`
   ),
-  `CREATE TRIGGER projects_consolidation_guard BEFORE UPDATE OF organization_id,owner_user_id,name,slug,environment_default,color_tag,website_url,icon_object_key,icon_content_type,icon_source,
+  `CREATE TRIGGER projects_consolidation_guard BEFORE UPDATE OF organization_id,owner_user_id,name,slug,environment_default,color_tag,
       automated_improvement_bundles_enabled,improvement_bundle_sensitivity ON projects
     FOR EACH ROW EXECUTE FUNCTION guard_project_configuration('id','updated_at')`
 ] as const;

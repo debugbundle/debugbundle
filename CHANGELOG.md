@@ -6,6 +6,12 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.39.1] - 2026-12-22
+
+### Fixed
+
+- Restore `packages/storage/src/project-configuration-guard-schema.ts` to match the applied `202611030002_add_project_consolidation` migration checksum; keep the updated `projects_consolidation_guard` trigger strictly in the new forward migration `202612220001_add_project_website_url_and_icons`.
+
 ## [1.39.0] - 2026-12-22
 
 ### Added
