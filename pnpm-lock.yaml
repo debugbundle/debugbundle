@@ -51,11 +51,11 @@ importers:
         specifier: 2.9.0
         version: 2.9.0
       '@debugbundle/sdk-node':
-        specifier: 3.5.0
-        version: 3.5.0
+        specifier: 3.6.0
+        version: 3.6.0
       '@debugbundle/shared-types':
-        specifier: 3.15.0
-        version: 3.15.0
+        specifier: 3.16.0
+        version: 3.16.0
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
         version: 1.32.1(zod@4.6.7)
@@ -229,8 +229,8 @@ importers:
   apps/web:
     dependencies:
       '@debugbundle/sdk-browser':
-        specifier: 3.5.0
-        version: 3.5.0
+        specifier: 3.6.0
+        version: 3.6.0
       '@fontsource-variable/geist':
         specifier: ^5.2.8
         version: 5.2.8
@@ -692,17 +692,17 @@ packages:
   '@debugbundle/redaction@2.9.0':
     resolution: {integrity: sha512-Ojhf8S2Qg/HX4rsqjsaHKZWCYAy0GoV/+MBDHNoXT0Mo5ieDyhItBqPLg4CxIumGRofV48WnXxnkn87pbh+gCw==}
 
-  '@debugbundle/sdk-browser@3.5.0':
-    resolution: {integrity: sha512-3k6jHYMgw9HFzSbaiK7nQ6ZEr4apNrhNq+kOfwG20Y1ikWtuyqI7F+qjbTHTJ60jyGdv5uFW+8/c0djY7mr4AA==}
+  '@debugbundle/sdk-browser@3.6.0':
+    resolution: {integrity: sha512-K2GBmhcKOahXntP9UwwSuuWaHxGuaCERdXx7bImmrqE+RtyP9kT37QGgoRFCuePdAba6CTKmtWZs6Cn70Xv1jg==}
 
-  '@debugbundle/sdk-node@3.5.0':
-    resolution: {integrity: sha512-oXPC05BDZAul/QMzMtRisVig4o6zv1XWdQ7wr9L4hUc4cmBJa8xlezsbbinAEPvJ430vQP9ehMLTYtdZ3GCjoA==}
+  '@debugbundle/sdk-node@3.6.0':
+    resolution: {integrity: sha512-98WRzSMP1qPcmrXfr+cj83w8ApBUpmaaQQt+2i+bkg5tcxaqpx/cVUKLPjlZKBg+5yDrBUmCr6ArSbtkuQzQcw==}
 
   '@debugbundle/shared-types@3.13.0':
     resolution: {integrity: sha512-aKlFQ/g7eS2DQqAtfo4wdz16YRzz+qdVcSB3oBZ/lDm5ydAos+b2CuXRcHOqqi6ZfNo+xeI2JcwNWcpeircTzQ==}
 
-  '@debugbundle/shared-types@3.15.0':
-    resolution: {integrity: sha512-oisq+SPoacU6qUgYPx9zshppeg83wKaCSA2O9Cg7KfRUOp68QA4IkaV0Vjn3paoLQZ2hl/uJxrB9rY4Mro+pzQ==}
+  '@debugbundle/shared-types@3.16.0':
+    resolution: {integrity: sha512-+gcZpx+8N77Yi7yS7ooXuTCNs/ReFobK7KIzLr4i8/4siPtkfzPhSMGnLcIk0E3Zranco1DqrWABPWlJIS2dnQ==}
 
   '@earendil-works/pi-tui@1.4.0':
     resolution: {integrity: sha512-4obPOjgOD7g4mGSlngIvxyujC1UPdmyI9zdVthbr8GufacFEX+Ce0+scPgHg++k2xj5+QjESM2d5TxvIuzCVmg==}
@@ -6621,12 +6621,12 @@ snapshots:
 
   '@debugbundle/redaction@2.9.0': {}
 
-  '@debugbundle/sdk-browser@3.5.0':
+  '@debugbundle/sdk-browser@3.6.0':
     dependencies:
       '@debugbundle/redaction': 2.9.0
       '@debugbundle/shared-types': 3.13.0
 
-  '@debugbundle/sdk-node@3.5.0':
+  '@debugbundle/sdk-node@3.6.0':
     dependencies:
       '@debugbundle/redaction': 2.9.0
       '@debugbundle/shared-types': 3.13.0
@@ -6636,7 +6636,7 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@debugbundle/shared-types@3.15.0':
+  '@debugbundle/shared-types@3.16.0':
     dependencies:
       zod: 4.6.7
 

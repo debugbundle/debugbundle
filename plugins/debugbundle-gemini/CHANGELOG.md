@@ -1,5 +1,10 @@
 # DebugBundle for Gemini CLI changelog
 
+## [1.14.0] - 2026-12-22
+
+- Adopt additive `unlinked_completions` on `get_analytics_flow_report` from MCP 1.37.0.
+- Use the published MCP 1.37.0.
+
 ## [1.13.0] - 2026-12-22
 
 - Adopt additive project website URL and logo/icon metadata and Gemini Helium report schema enums from MCP 1.36.0.
