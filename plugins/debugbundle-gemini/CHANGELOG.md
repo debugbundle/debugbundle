@@ -1,5 +1,10 @@
 # DebugBundle for Gemini CLI changelog
 
+## [1.15.0] - 2026-12-25
+
+- Adopt additive `compact` incident context brief and upgraded redaction/bundle evidence from MCP 1.38.0.
+- Use the published MCP 1.38.0.
+
 ## [1.14.0] - 2026-12-22
 
 - Adopt additive `unlinked_completions` on `get_analytics_flow_report` from MCP 1.37.0.
