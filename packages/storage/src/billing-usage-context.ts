@@ -43,20 +43,20 @@ export async function readBillingUsageContext(
     `
         SELECT
           COALESCE(plan, 'free') AS plan,
-          to_jsonb(organizations) ->> 'billing_state' AS billing_state,
+          billing_state,
           stripe_customer_id,
-          to_jsonb(organizations) ->> 'stripe_subscription_id' AS stripe_subscription_id,
-          COALESCE((to_jsonb(organizations) ->> 'additional_capacity_units')::int, 0)::int AS additional_capacity_units,
-          to_jsonb(organizations) ->> 'billing_period_starts_at' AS billing_period_starts_at,
-          to_jsonb(organizations) ->> 'billing_period_ends_at' AS billing_period_ends_at,
-          to_jsonb(organizations) ->> 'billing_interval' AS billing_interval,
-          to_jsonb(organizations) ->> 'billing_allowance_anchor_at' AS billing_allowance_anchor_at,
-          to_jsonb(organizations) ->> 'trial_plan' AS trial_plan,
-          to_jsonb(organizations) ->> 'trial_started_at' AS trial_started_at,
-          to_jsonb(organizations) ->> 'trial_ends_at' AS trial_ends_at,
-          to_jsonb(organizations) ->> 'trial_used_at' AS trial_used_at,
-          to_jsonb(organizations) ->> 'trial_converted_at' AS trial_converted_at,
-          to_jsonb(organizations) ->> 'trial_expired_at' AS trial_expired_at
+          stripe_subscription_id,
+          COALESCE(additional_capacity_units, 0)::int AS additional_capacity_units,
+          billing_period_starts_at::text AS billing_period_starts_at,
+          billing_period_ends_at::text AS billing_period_ends_at,
+          billing_interval,
+          billing_allowance_anchor_at::text AS billing_allowance_anchor_at,
+          trial_plan,
+          trial_started_at::text AS trial_started_at,
+          trial_ends_at::text AS trial_ends_at,
+          trial_used_at::text AS trial_used_at,
+          trial_converted_at::text AS trial_converted_at,
+          trial_expired_at::text AS trial_expired_at
         FROM organizations
         WHERE id = $1
         LIMIT 1

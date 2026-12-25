@@ -15,7 +15,14 @@ export interface RedactionOptions {
 }
 
 import { DEFAULT_SENSITIVE_KEYS, isExactSensitiveKey, isSensitiveKey } from "./keys.js";
-export { isExactSensitiveKey } from "./keys.js";
+export {
+  DEFAULT_SENSITIVE_KEYS,
+  isBenignSensitiveMetadataKey,
+  isExactSensitiveKey,
+  isSensitiveKey,
+  splitKeyIntoSegments
+} from "./keys.js";
+export { scrubCredentialText } from "./telemetry-text.js";
 export {
   sanitizeTelemetry,
   TELEMETRY_PRIVACY_POLICY_VERSION,

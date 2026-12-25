@@ -76,13 +76,28 @@ export async function processNextEvaluateAlertsJob(
   let legacyAllowance: AlertMonthlyAllowance | undefined;
   const notificationKey = job.notification_key ?? job.dedupe_key;
   if (!atomicAdmission && dependencies.billingStore !== undefined) {
-    const summary = await dependencies.billingStore.getBillingSummaryForProject({
-      project_id: job.project_id,
-      now: new Date().toISOString()
-    });
-    const allowance = summary?.allowances.monthly_alert_deliveries;
-    if (summary != null && allowance !== undefined) {
-      legacyAllowance = { ...summary.usage_window, ...allowance };
+    const singleMeter =
+      dependencies.billingStore.getAlertAllowanceForProject !== undefined
+        ? await dependencies.billingStore.getAlertAllowanceForProject({
+            project_id: job.project_id,
+            now: new Date().toISOString()
+          })
+        : null;
+    if (singleMeter !== null) {
+      legacyAllowance = {
+        ...singleMeter.usage_window,
+        used: singleMeter.used,
+        limit: singleMeter.limit
+      };
+    } else {
+      const summary = await dependencies.billingStore.getBillingSummaryForProject({
+        project_id: job.project_id,
+        now: new Date().toISOString()
+      });
+      const allowance = summary?.allowances.monthly_alert_deliveries;
+      if (summary != null && allowance !== undefined) {
+        legacyAllowance = { ...summary.usage_window, ...allowance };
+      }
     }
   }
 
@@ -131,6 +146,17 @@ export async function processNextEvaluateAlertsJob(
       job.coalescing_key === undefined
         ? undefined
         : createHash("sha256").update(`${job.coalescing_key}:${job.severity}`).digest("hex");
+    // Escalate alert cooldown on flapping incidents (3+ regressions in 24h -> 2x, 6+ -> 4x, capped at 24h).
+    const flappingMultiplier =
+      typeof job.regression_count_24h === "number" && job.regression_count_24h >= 6
+        ? 4
+        : typeof job.regression_count_24h === "number" && job.regression_count_24h >= 3
+          ? 2
+          : 1;
+    const effectiveCooldownSeconds =
+      flappingMultiplier > 1
+        ? Math.min(86_400, Math.max(alert.cooldown_seconds, 60) * flappingMultiplier)
+        : alert.cooldown_seconds;
     const noisePolicy = resolveAlertNoisePolicy({
       channel: alert.channel,
       config: alert.config,
@@ -139,7 +165,7 @@ export async function processNextEvaluateAlertsJob(
       environment: job.environment,
       severity: job.severity,
       notificationKey,
-      cooldownSeconds: alert.cooldown_seconds,
+      cooldownSeconds: effectiveCooldownSeconds,
       ...(coalescingKey === undefined ? {} : { coalescingKey }),
       ...(job.coalescing_window_seconds === undefined
         ? {}

@@ -56,7 +56,8 @@ type RedisJobPayload =
 const DEFAULT_PROCESSING_TIMEOUT_MS = 5 * 60 * 1000;
 
 export function createRedisQueueClient(input: CreateRedisQueueClientInput): RedisQueueClient {
-  const redis = new Redis(input.redisUrl);
+  const ownsRedis = input.redisClient === undefined;
+  const redis = input.redisClient ?? new Redis(input.redisUrl);
 
   function pendingQueueKey(jobName: RedisJobName): string {
     return `jobs:${jobName}`;
@@ -275,7 +276,9 @@ export function createRedisQueueClient(input: CreateRedisQueueClientInput): Redi
     reclaimStaleProcessingJobs,
 
     async close(): Promise<void> {
-      await redis.quit();
+      if (ownsRedis) {
+        await redis.quit();
+      }
     }
   };
 }

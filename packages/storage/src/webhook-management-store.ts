@@ -1,6 +1,7 @@
 import { runInTransaction } from "./transaction.js";
 import { randomUUID } from "node:crypto";
 import { ruleActorAllowedSql } from "./project-rule-access.js";
+import { sealSigningSecret, unsealSigningSecret } from "./signing-secret-crypto.js";
 import { reserveWebhookDelivery } from "./webhook-delivery-admission.js";
 import type {
   CreateWebhookTestDeliveryResult,
@@ -115,6 +116,7 @@ export function createWebhookManagementStore(
         return null;
       }
 
+      const sealed = sealSigningSecret(input.signing_secret);
       const result = await db.query<{
         webhook_id: string;
         project_id: string;
@@ -134,13 +136,14 @@ export function createWebhookManagementStore(
             created_by_user_id,
             url,
             secret_hash,
+            signing_secret_ciphertext,
             events,
             filters,
             is_enabled,
             created_at,
             updated_at
           )
-          SELECT $1::uuid, $2::uuid, $3::uuid, $4, $5, $6::text[], $7::jsonb, $8, now(), now() FROM management_scope
+          SELECT $1::uuid, $2::uuid, $3::uuid, $4, $5, $9, $6::text[], $7::jsonb, $8, now(), now() FROM management_scope
           WHERE ${ruleActorAllowedSql("$2::uuid", "$3::uuid", "$3::uuid")}
           RETURNING
             id AS webhook_id,
@@ -158,10 +161,11 @@ export function createWebhookManagementStore(
           input.project_id,
           input.created_by_user_id,
           input.url,
-          input.signing_secret,
+          sealed.legacyValue,
           input.events,
           JSON.stringify(input.filters),
-          input.is_enabled
+          input.is_enabled,
+          sealed.ciphertext
         ]
       );
 
@@ -305,13 +309,15 @@ export function createWebhookManagementStore(
           project_id: string;
           target_url: string;
           signing_secret: string;
+          signing_secret_ciphertext?: string | null;
         }>(
           `
           SELECT
             aw.id AS webhook_id,
             aw.project_id,
             aw.url AS target_url,
-            aw.secret_hash AS signing_secret
+            aw.secret_hash AS signing_secret,
+            aw.signing_secret_ciphertext
           FROM agent_webhooks aw
           JOIN projects p ON p.id = debugbundle_canonical_project(aw.project_id)
           WHERE aw.id = $1
@@ -333,6 +339,10 @@ export function createWebhookManagementStore(
         if (webhook === undefined) {
           return null;
         }
+        const resolvedTestSecret =
+          webhook.signing_secret_ciphertext != null
+            ? ""
+            : (unsealSigningSecret(webhook) ?? webhook.signing_secret);
 
         const deliveryId = randomUUID();
         const payloadIncidentId = randomUUID();
@@ -401,7 +411,7 @@ export function createWebhookManagementStore(
             null,
             input.event_type,
             webhook.target_url,
-            webhook.signing_secret,
+            resolvedTestSecret,
             occurredAt,
             JSON.stringify(payload),
             reservation?.admittedAt ?? null

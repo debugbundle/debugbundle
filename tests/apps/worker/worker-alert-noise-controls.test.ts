@@ -144,3 +144,51 @@ it.each([
   expect(keyAt(0)).toBe(keyAt(1));
   expect(keyAt(2)).not.toBe(keyAt(0));
 });
+
+it("escalates alert cooldown 2x at 3 regressions/24h and 4x at 6 regressions/24h for flapping incidents", async () => {
+  const createAlertDeliveryIntent = vi
+    .fn()
+    .mockResolvedValue({ created: false, delivery_id: null });
+  const run = async (regressionCount24h: number) =>
+    processNextEvaluateAlertsJob({
+      queue: {
+        dequeue: vi.fn().mockResolvedValue({
+          project_id: "project",
+          incident_id: "inc-flap",
+          condition_type: "incident_regressed",
+          dedupe_key: `incident_regressed:${regressionCount24h}`,
+          notification_key: "inc-flap",
+          occurred_at: "2026-12-25T10:00:00.000Z",
+          service_name: "api",
+          environment: "production",
+          severity: "high",
+          regression_count_24h: regressionCount24h
+        })
+      },
+      alertStore: {
+        listMatchingAlerts: vi.fn().mockResolvedValue([
+          {
+            alert_id: "alert-1",
+            channel: "webhook",
+            config: { target_url: "https://example.com/alerts" },
+            cooldown_seconds: 300
+          }
+        ]),
+        createAlertDeliveryIntent
+      }
+    } as unknown as EvaluateAlertsWorkerDependencies);
+
+  await run(2);
+  await run(3);
+  await run(6);
+
+  expect(
+    (createAlertDeliveryIntent.mock.calls[0]?.[0] as { cooldown_seconds: number }).cooldown_seconds
+  ).toBe(300);
+  expect(
+    (createAlertDeliveryIntent.mock.calls[1]?.[0] as { cooldown_seconds: number }).cooldown_seconds
+  ).toBe(600);
+  expect(
+    (createAlertDeliveryIntent.mock.calls[2]?.[0] as { cooldown_seconds: number }).cooldown_seconds
+  ).toBe(1200);
+});

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type ReportContentView } from "./report-content.js";
 import { ReportPdfRenderInputSchema } from "./report-pdf-input.js";
@@ -21,21 +22,34 @@ export async function renderReportPdfInChild(
   const input = Buffer.from(JSON.stringify(parsed.data));
   if (input.length > MAX_INPUT_BYTES) throw new Error("report_pdf_input_limit_exceeded");
   return new Promise<Buffer>((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      [
-        "--max-old-space-size=128",
-        "--import",
-        "tsx",
-        fileURLToPath(new URL("./report-pdf-child.ts", import.meta.url))
-      ],
-      {
-        cwd: fileURLToPath(new URL("../../../", import.meta.url)),
-        stdio: ["pipe", "pipe", "pipe"],
-        windowsHide: true,
-        env: { NODE_ENV: "production", TZ: "UTC", PATH: process.env["PATH"] ?? "/usr/bin:/bin" }
-      }
+    const compiledSibling = fileURLToPath(new URL("./report-pdf-child.mjs", import.meta.url));
+    const compiledDist = fileURLToPath(
+      new URL("../../../dist/runtime/report-pdf-child.mjs", import.meta.url)
     );
+    const compiledEntry = existsSync(compiledSibling)
+      ? compiledSibling
+      : process.env["NODE_ENV"] === "production" && existsSync(compiledDist)
+        ? compiledDist
+        : null;
+    const childArgs =
+      compiledEntry !== null
+        ? ["--max-old-space-size=128", compiledEntry]
+        : [
+            "--max-old-space-size=128",
+            "--import",
+            "tsx",
+            fileURLToPath(new URL("./report-pdf-child.ts", import.meta.url))
+          ];
+    const childCwd =
+      compiledEntry === compiledSibling
+        ? fileURLToPath(new URL("../../", import.meta.url))
+        : fileURLToPath(new URL("../../../", import.meta.url));
+    const child = spawn(process.execPath, childArgs, {
+      cwd: childCwd,
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+      env: { NODE_ENV: "production", TZ: "UTC", PATH: process.env["PATH"] ?? "/usr/bin:/bin" }
+    });
     let settled = false,
       length = 0,
       stderrBytes = 0;

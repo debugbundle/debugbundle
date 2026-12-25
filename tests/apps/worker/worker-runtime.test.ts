@@ -250,9 +250,11 @@ describe("worker runtime", () => {
     });
 
     expect(redisPingMock).toHaveBeenCalledOnce();
-    expect(redisQuitMock).toHaveBeenCalledOnce();
+    expect(redisQuitMock).toHaveBeenCalledTimes(2);
     expect(s3SendMock).toHaveBeenCalledOnce();
-    expect(redisFactoryMock).toHaveBeenCalledWith({ redisUrl: "redis://localhost:6379" });
+    expect(redisFactoryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ redisUrl: "redis://localhost:6379" })
+    );
     expect(s3FactoryMock).toHaveBeenCalledWith({
       endpoint: "http://localhost:4566",
       region: "us-east-1",

@@ -1,4 +1,5 @@
 import { pruneOfferTransientState } from "./offer-transient-retention.js";
+import { pruneExpiredOperationalRecords } from "./operational-retention.js";
 import { pruneRequestRouteEvidence } from "./request-route-evidence-store.js";
 import { createPostgresCaptureRuleThresholdStore } from "./capture-rule-threshold-store.js";
 import { createPostgresNoiseShieldStore } from "./noise-shield-store.js";
@@ -148,6 +149,7 @@ export function createPostgresRetentionStore(db: Queryable): RetentionStore {
       );
     },
     pruneExpiredOrganizationCredentials: (input) => pruneExpiredOrganizationCredentials(db, input),
+    pruneExpiredOperationalRecords: (input) => pruneExpiredOperationalRecords(db, input),
     async pruneExpiredBrowserRecoveryEvents(input) {
       const result = await db.query(
         `DELETE FROM browser_recovery_events WHERE event_id IN (
@@ -512,8 +514,8 @@ export function createPostgresRetentionStore(db: Queryable): RetentionStore {
           FROM incidents i
           JOIN projects p ON p.id = i.project_id
           LEFT JOIN organizations o ON o.id = p.organization_id
-          WHERE COALESCE(i.bundle_updated_at, i.bundle_created_at) IS NOT NULL
-            AND COALESCE(i.bundle_updated_at, i.bundle_created_at) < (
+          WHERE COALESCE(i.bundle_updated_at, i.bundle_created_at, i.last_seen_at) IS NOT NULL
+            AND COALESCE(i.bundle_updated_at, i.bundle_created_at, i.last_seen_at) < (
               $1::timestamptz - CASE COALESCE(o.plan, 'free')
                 WHEN 'solo' THEN make_interval(days => $2::int)
                 WHEN 'team' THEN make_interval(days => $3::int)
@@ -521,7 +523,7 @@ export function createPostgresRetentionStore(db: Queryable): RetentionStore {
                 ELSE make_interval(days => $4::int)
               END
             )
-          ORDER BY COALESCE(i.bundle_updated_at, i.bundle_created_at) ASC, i.id ASC
+          ORDER BY COALESCE(i.bundle_updated_at, i.bundle_created_at, i.last_seen_at) ASC, i.id ASC
           LIMIT $5
         `,
         [
@@ -583,7 +585,8 @@ export function createRetentionCleanupService(input: {
         "pruneExpiredReportLifecycleFacts",
         "pruneExpiredReportAvailability",
         "pruneExpiredReportSourceText",
-        "pruneOfferTransientState"
+        "pruneOfferTransientState",
+        "pruneExpiredOperationalRecords"
       ] as const) {
         if (input.retentionStore[method] === undefined) continue;
         let hasMore = false;

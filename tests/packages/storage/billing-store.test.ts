@@ -127,7 +127,7 @@ describe("billing store – event_class filter", () => {
     expect(summary?.allowances.monthly_webhook_deliveries).toEqual({ used: 12, limit: 100 });
   });
 
-  it("reads optional billing fields via row JSON so older local schemas do not break summary reads", async () => {
+  it("reads direct billing columns on organizations without full-row to_jsonb serialization", async () => {
     const calls: Array<{ sql: string; params: unknown[] }> = [];
     const query = vi.fn().mockImplementation((sql: string, params: unknown[]) => {
       calls.push({ sql, params });
@@ -152,13 +152,10 @@ describe("billing store – event_class filter", () => {
     const organizationCall = calls.find((call) => call.sql.includes("FROM organizations"));
 
     expect(organizationCall).toBeDefined();
-    expect(organizationCall!.sql).toContain(
-      "to_jsonb(organizations) ->> 'additional_capacity_units'"
-    );
-    expect(organizationCall!.sql).toContain(
-      "to_jsonb(organizations) ->> 'billing_period_starts_at'"
-    );
-    expect(organizationCall!.sql).toContain("to_jsonb(organizations) ->> 'billing_period_ends_at'");
+    expect(organizationCall!.sql).not.toContain("to_jsonb(organizations)");
+    expect(organizationCall!.sql).toContain("additional_capacity_units");
+    expect(organizationCall!.sql).toContain("billing_period_starts_at");
+    expect(organizationCall!.sql).toContain("billing_period_ends_at");
     expect(summary).toMatchObject({
       plan: "free",
       capacity_units: {

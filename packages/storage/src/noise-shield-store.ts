@@ -152,14 +152,18 @@ export interface EvaluateNoiseShieldThresholdInput {
   acquire_locks?: boolean;
 }
 
+export interface RecordNoiseShieldEventInput {
+  project_id: string;
+  shield_key: NoiseShieldKey;
+  outcome: NoiseShieldOutcome;
+  sample_title: string;
+  matched_at: string;
+  count?: number;
+}
+
 export interface NoiseShieldStore {
-  recordNoiseShieldEvent(input: {
-    project_id: string;
-    shield_key: NoiseShieldKey;
-    outcome: NoiseShieldOutcome;
-    sample_title: string;
-    matched_at: string;
-  }): Promise<void>;
+  recordNoiseShieldEvent(input: RecordNoiseShieldEventInput): Promise<void>;
+  recordNoiseShieldEventsBatch?(items: readonly RecordNoiseShieldEventInput[]): Promise<void>;
   getNoiseShieldStats(input: {
     project_id: string;
     window_days?: number;
@@ -188,6 +192,7 @@ export function createPostgresNoiseShieldStore(db: Queryable): NoiseShieldStore 
   return {
     async recordNoiseShieldEvent(input): Promise<void> {
       const bucketDate = toUtcDateString(input.matched_at);
+      const count = Math.max(1, Math.trunc(input.count ?? 1));
       await db.query(
         `
           INSERT INTO noise_shield_daily_stats (
@@ -199,10 +204,10 @@ export function createPostgresNoiseShieldStore(db: Queryable): NoiseShieldStore 
             last_sample_title,
             last_matched_at
           )
-          VALUES ($1, $2::date, $3, $4, 1, $5, $6::timestamptz)
+          VALUES ($1, $2::date, $3, $4, $7::int, $5, $6::timestamptz)
           ON CONFLICT (project_id, bucket_date, shield_key, outcome)
           DO UPDATE SET
-            event_count = noise_shield_daily_stats.event_count + 1,
+            event_count = noise_shield_daily_stats.event_count + EXCLUDED.event_count,
             last_sample_title = EXCLUDED.last_sample_title,
             last_matched_at = GREATEST(noise_shield_daily_stats.last_matched_at, EXCLUDED.last_matched_at)
         `,
@@ -212,7 +217,87 @@ export function createPostgresNoiseShieldStore(db: Queryable): NoiseShieldStore 
           input.shield_key,
           input.outcome,
           input.sample_title.slice(0, 200),
-          input.matched_at
+          input.matched_at,
+          count
+        ]
+      );
+    },
+
+    async recordNoiseShieldEventsBatch(items): Promise<void> {
+      if (items.length === 0) {
+        return;
+      }
+      const aggregated = new Map<
+        string,
+        {
+          project_id: string;
+          bucket_date: string;
+          shield_key: NoiseShieldKey;
+          outcome: NoiseShieldOutcome;
+          count: number;
+          sample_title: string;
+          matched_at: string;
+        }
+      >();
+      for (const item of items) {
+        const bucketDate = toUtcDateString(item.matched_at);
+        const key = `${item.project_id}\0${bucketDate}\0${item.shield_key}\0${item.outcome}`;
+        const addCount = Math.max(1, Math.trunc(item.count ?? 1));
+        const existing = aggregated.get(key);
+        if (existing === undefined) {
+          aggregated.set(key, {
+            project_id: item.project_id,
+            bucket_date: bucketDate,
+            shield_key: item.shield_key,
+            outcome: item.outcome,
+            count: addCount,
+            sample_title: item.sample_title.slice(0, 200),
+            matched_at: item.matched_at
+          });
+        } else {
+          existing.count += addCount;
+          if (item.matched_at >= existing.matched_at) {
+            existing.matched_at = item.matched_at;
+            existing.sample_title = item.sample_title.slice(0, 200);
+          }
+        }
+      }
+      const rows = [...aggregated.values()];
+      await db.query(
+        `
+          INSERT INTO noise_shield_daily_stats (
+            project_id,
+            bucket_date,
+            shield_key,
+            outcome,
+            event_count,
+            last_sample_title,
+            last_matched_at
+          )
+          SELECT *
+          FROM unnest(
+            $1::uuid[],
+            $2::date[],
+            $3::text[],
+            $4::text[],
+            $5::int[],
+            $6::text[],
+            $7::timestamptz[]
+          )
+          ON CONFLICT (project_id, bucket_date, shield_key, outcome)
+          DO UPDATE SET
+            event_count = noise_shield_daily_stats.event_count + EXCLUDED.event_count,
+            last_sample_title = EXCLUDED.last_sample_title,
+            last_matched_at = GREATEST(noise_shield_daily_stats.last_matched_at, EXCLUDED.last_matched_at)
+        `,
+        [
+          rows.map((r) => r.project_id),
+          rows.map((r) => r.bucket_date),
+          rows.map((r) => r.shield_key),
+          rows.map((r) => r.outcome),
+          rows.map((r) => r.count),
+          rows.map((r) => r.sample_title),
+          rows.map((r) => r.matched_at)
         ]
       );
     },

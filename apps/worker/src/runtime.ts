@@ -78,7 +78,6 @@ import {
 } from "./analytics-aggregation.js";
 import {
   processNextEvaluateAnalyticsOpportunitiesJob,
-  scheduleAnalyticsOpportunityEvaluation,
   type AnalyticsOpportunityEvaluationQueue
 } from "./analytics-opportunity-evaluation.js";
 import { processAvailabilityCheckBatch } from "./availability-checks.js";
@@ -90,10 +89,10 @@ import {
   type ImprovementBundleJobQueue
 } from "./improvement-bundle-processor.js";
 import { processNextBuildAnalyticsBundleJob } from "./analytics-bundle-processor.js";
-import { scheduleTrialLifecycleEmails } from "./trial-lifecycle-scheduler.js";
 import { registerWorkerDogfooding } from "./dogfooding.js";
 import { createOpenAiOAuthMaintenance } from "./openai-oauth-maintenance.js";
 import {
+  buildLightweightWorkerReadinessCheck,
   buildWorkerReadinessCheck,
   createPoolQueryable,
   createWorkerShutdownState,
@@ -114,13 +113,9 @@ import {
   createLifecycleWebhookPublisher,
   createLifecycleWebhookTransport,
   createWeeklyReportTransport,
-  createWorkerHealthServer,
-  scheduleDueAlertEmailDigests,
-  scheduleDueGitHubDispatches,
-  scheduleDueWebhookDeliveries,
-  scheduleRetentionCleanup,
-  scheduleWeeklyReports
+  createWorkerHealthServer
 } from "./worker-notifications.js";
+import { createDeliverySchedulerRunner } from "./worker-schedulers.js";
 import {
   createJobMaintenance,
   deliveryStepBudget,
@@ -217,10 +212,16 @@ export async function runWorkerFromEnv(
     user: env.DB_USER,
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
+    max: env.WORKER_DB_POOL_MAX,
     ...(dbSsl === undefined ? {} : { ssl: dbSsl })
   });
 
   const queryable = createPoolQueryable(pool);
+  const sharedRedis = new Redis(env.REDIS_URL, { lazyConnect: true });
+  if (typeof sharedRedis.on === "function") {
+    sharedRedis.on("error", () => undefined);
+  }
+
   let openAiOAuthMaintenance: ReturnType<typeof createOpenAiOAuthMaintenance> | null = null;
   if (env.OPENAI_OAUTH_ENABLED === "true" || env.OPENAI_OAUTH_ENABLED === "1") {
     const encryptionKey = env.OPENAI_OAUTH_ADAPTER_ENCRYPTION_KEY;
@@ -242,9 +243,13 @@ export async function runWorkerFromEnv(
   }
   const shutdownState = createWorkerShutdownState();
   const activationState = createWorkerActivationState(env.WORKER_START_PAUSED === "1");
-  const readinessCheck = buildWorkerReadinessCheck({ env, queryable });
+  const lightweightReadiness = buildLightweightWorkerReadinessCheck({
+    env,
+    queryable,
+    redisClient: sharedRedis
+  });
   const drainingReadinessCheck = async (): Promise<void> => {
-    await shutdownState.readinessCheck(readinessCheck);
+    await shutdownState.readinessCheck(lightweightReadiness.check);
   };
   const healthServer =
     env.WORKER_HEALTH_PORT > 0
@@ -258,11 +263,27 @@ export async function runWorkerFromEnv(
         })
       : null;
 
-  const redisQueue = createRedisQueueClient({ redisUrl: env.REDIS_URL });
+  const redisQueue = createRedisQueueClient({ redisUrl: env.REDIS_URL, redisClient: sharedRedis });
   const queue = createDurableWorkerQueue(queryable, redisQueue);
   const deliveryQueue = createDurableWorkerQueue(queryable, redisQueue, false);
   const durableJobs = createWorkerJobStore(queryable);
   const rawAdmission = createPostgresRawIngestionAdmissionStore(queryable);
+
+  // Subscribe to lightweight API wakeup notifications in long-running mode so idle
+  // polls can safely back off while active ingestion wakes up in <20ms.
+  let wakeupSubRedis: Redis | null = null;
+  if (env.WORKER_RUN_ONCE !== "1" && process.env["NODE_ENV"] !== "test") {
+    wakeupSubRedis = new Redis(env.REDIS_URL, { lazyConnect: true });
+    if (typeof wakeupSubRedis.on === "function") {
+      wakeupSubRedis.on("error", () => undefined);
+      wakeupSubRedis.on("message", () => {
+        shutdownState.wakeUp?.();
+      });
+    }
+    if (typeof wakeupSubRedis.subscribe === "function") {
+      void wakeupSubRedis.subscribe("debugbundle:worker:wakeup").catch(() => undefined);
+    }
+  }
   // Background availability producers must not inherit an unrelated lane's active job identity.
   const producerQueue = {
     ...redisQueue,
@@ -334,10 +355,12 @@ export async function runWorkerFromEnv(
   const weeklyReportDeliveryStore = createPostgresWeeklyReportDeliveryStore(queryable);
   const frequencyCounter = createRedisIncidentFrequencyCounter({
     redisUrl: env.REDIS_URL,
+    redisClient: sharedRedis,
     snapshotStore: queryable
   });
   const requestAnomalyCounter = createRedisRequestAnomalyCounter({
-    redisUrl: env.REDIS_URL
+    redisUrl: env.REDIS_URL,
+    redisClient: sharedRedis
   });
   const resolveOrganizationIdForProject = (projectId: string): Promise<string | null> =>
     getProjectOrganizationId(queryable, projectId);
@@ -358,24 +381,18 @@ export async function runWorkerFromEnv(
   const lifecycleWebhookTransport = createLifecycleWebhookTransport({
     timeoutMs: env.WEBHOOK_DELIVERY_TIMEOUT_MS
   });
-  const githubTokenRedis =
-    env.GITHUB_APP_ID !== undefined && env.GITHUB_APP_PRIVATE_KEY !== undefined
-      ? new Redis(env.REDIS_URL)
-      : null;
   const githubDispatchTransport =
-    env.GITHUB_APP_ID !== undefined &&
-    env.GITHUB_APP_PRIVATE_KEY !== undefined &&
-    githubTokenRedis !== null
+    env.GITHUB_APP_ID !== undefined && env.GITHUB_APP_PRIVATE_KEY !== undefined
       ? createGitHubDispatchTransport({
           appId: env.GITHUB_APP_ID,
           privateKey: env.GITHUB_APP_PRIVATE_KEY,
           tokenCache: {
             async get(key) {
-              const value = await githubTokenRedis.get(key);
+              const value = await sharedRedis.get(key);
               return value;
             },
             async set(key, value, ttlSeconds) {
-              await githubTokenRedis.set(key, value, "EX", ttlSeconds);
+              await sharedRedis.set(key, value, "EX", ttlSeconds);
             }
           }
         })
@@ -488,7 +505,25 @@ export async function runWorkerFromEnv(
   });
 
   let passDidWork = false;
-  let lastSchedulingAt = 0;
+  const runDeliverySchedulers = createDeliverySchedulerRunner({
+    logger,
+    queue: deliveryQueue,
+    pollIntervalMs: env.WORKER_POLL_INTERVAL_MS,
+    deliveryBatchSize: env.WEBHOOK_DELIVERY_SCHEDULER_BATCH_SIZE,
+    weeklyReportBatchSize: env.WEEKLY_REPORT_SCHEDULER_BATCH_SIZE,
+    retentionIntervalMs: env.RETENTION_CLEANUP_INTERVAL_MS,
+    analyticsOpportunityIntervalMs: env.ANALYTICS_OPPORTUNITY_EVALUATION_INTERVAL_MS,
+    alertDeliveryStore,
+    webhookDeliveryStore,
+    githubStore,
+    weeklyReportingStore: incidentStore,
+    weeklyReportChannelStore,
+    weeklyReportDeliveryStore,
+    billingStore,
+    operationalEmailDeliveryStore,
+    processCreatorEmails,
+    runOnce: env.WORKER_RUN_ONCE === "1"
+  });
   const maintainJobs = createJobMaintenance(logger, durableJobs, () =>
     maintainIngestion(queryable, rawAdmission, objectStore)
   );
@@ -585,62 +620,7 @@ export async function runWorkerFromEnv(
       })
     );
 
-    if (Date.now() - lastSchedulingAt >= env.WORKER_POLL_INTERVAL_MS) {
-      lastSchedulingAt = Date.now();
-      await runWorkerStep(logger, "schedule-alert-email-digests", async () => {
-        await scheduleDueAlertEmailDigests({
-          queue,
-          alertStore: alertDeliveryStore,
-          batchSize: env.WEBHOOK_DELIVERY_SCHEDULER_BATCH_SIZE
-        });
-      });
-      await runWorkerStep(logger, "schedule-webhook-deliveries", async () => {
-        await scheduleDueWebhookDeliveries({
-          queue,
-          webhookDeliveryStore,
-          batchSize: env.WEBHOOK_DELIVERY_SCHEDULER_BATCH_SIZE
-        });
-      });
-      await runWorkerStep(logger, "schedule-github-dispatches", async () => {
-        await scheduleDueGitHubDispatches({
-          queue,
-          githubStore,
-          batchSize: env.WEBHOOK_DELIVERY_SCHEDULER_BATCH_SIZE
-        });
-      });
-      await runWorkerStep(logger, "schedule-weekly-reports", async () => {
-        await scheduleWeeklyReports({
-          queue,
-          weeklyReportingStore: incidentStore,
-          weeklyReportChannelStore,
-          weeklyReportDeliveryStore,
-          batchSize: env.WEEKLY_REPORT_SCHEDULER_BATCH_SIZE
-        });
-      });
-      await runWorkerStep(logger, "schedule-retention-cleanup", async () => {
-        await scheduleRetentionCleanup({
-          queue,
-          intervalMs: env.RETENTION_CLEANUP_INTERVAL_MS
-        });
-      });
-      await runWorkerStep(logger, "schedule-analytics-opportunities", async () => {
-        await scheduleAnalyticsOpportunityEvaluation({
-          queue: queue as unknown as AnalyticsOpportunityEvaluationQueue,
-          intervalMs: env.ANALYTICS_OPPORTUNITY_EVALUATION_INTERVAL_MS
-        });
-      });
-      await runWorkerStep(logger, "schedule-trial-lifecycle-emails", async () => {
-        await scheduleTrialLifecycleEmails({
-          batchSize: env.WEEKLY_REPORT_SCHEDULER_BATCH_SIZE,
-          billingStore,
-          operationalEmailDeliveryStore
-        });
-      });
-    }
-    if (processCreatorEmails)
-      await runWorkerStep(logger, "creator-referral-emails", async () => {
-        await processCreatorEmails();
-      });
+    await runDeliverySchedulers();
     await runDeliveryProcessStep("deliver-alert-email-digest", async () =>
       processNextDeliverAlertEmailDigestJob({
         queue,
@@ -797,7 +777,7 @@ export async function runWorkerFromEnv(
           logger,
           name: "daily-email-lane",
           shutdown: shutdownState,
-          idleIntervalMs: env.WORKER_POLL_INTERVAL_MS,
+          idleIntervalMs: Math.max(env.WORKER_POLL_INTERVAL_MS, 10_000),
           processPass: processDailyPass
         });
       }
@@ -806,21 +786,21 @@ export async function runWorkerFromEnv(
           logger,
           name: "referral-reconciliation-lane",
           shutdown: shutdownState,
-          idleIntervalMs: env.WORKER_POLL_INTERVAL_MS,
+          idleIntervalMs: Math.max(env.WORKER_POLL_INTERVAL_MS, 5_000),
           processPass: processReferralReceipts
         });
       reportLoopPromise = runWorkerLane({
         logger,
         name: "smart-report-lane",
         shutdown: shutdownState,
-        idleIntervalMs: env.WORKER_POLL_INTERVAL_MS,
+        idleIntervalMs: Math.max(env.WORKER_POLL_INTERVAL_MS, 5_000),
         processPass: processSmartReports
       });
       deliveryLoopPromise = runWorkerLane({
         logger,
         name: "delivery-lane",
         shutdown: shutdownState,
-        idleIntervalMs: env.WORKER_POLL_INTERVAL_MS,
+        idleIntervalMs: Math.max(env.WORKER_POLL_INTERVAL_MS, 2_000),
         processPass: processDeliveryPass
       });
     }
@@ -975,12 +955,14 @@ export async function runWorkerFromEnv(
     if (healthServer !== null) {
       healthServer.close();
     }
-    if (githubTokenRedis !== null) {
-      await githubTokenRedis.quit();
+    lightweightReadiness.close();
+    if (wakeupSubRedis !== null) {
+      await wakeupSubRedis.quit().catch(() => undefined);
     }
     await frequencyCounter.close();
     await requestAnomalyCounter.close();
     await queue.close();
+    await sharedRedis.quit().catch(() => undefined);
     await pool.end();
     if (workerForceExitTimer !== null) {
       clearTimeout(workerForceExitTimer);

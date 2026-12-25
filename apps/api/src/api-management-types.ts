@@ -191,6 +191,15 @@ export interface ApiManagementDependencies {
           organization_id: string;
           now: string;
         }): Promise<BillingSummaryRecord | null>;
+        getRawIngestionAllowanceForOrganization?(input: {
+          organization_id: string;
+          now: string;
+        }): Promise<{
+          plan: string;
+          usage_window: { starts_at: string; ends_at: string };
+          used: number;
+          limit: number;
+        } | null>;
         getBillingSummaryForProject?(input: {
           project_id: string;
           now: string;

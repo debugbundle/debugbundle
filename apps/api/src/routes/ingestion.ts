@@ -8,6 +8,11 @@ import type {
   RawEventPersistenceOptions
 } from "../../../../packages/storage/src/types.js";
 import { completeIngestion } from "./ingestion-completion.js";
+import {
+  decompressBoundedGzipBody,
+  dedupeCaptureRuleMatches,
+  runWithBoundedConcurrency
+} from "./ingestion-helpers.js";
 import { resolveIngestionProjectScopes } from "../ingestion-project-scopes.js";
 import type { FastifyInstance } from "fastify";
 
@@ -83,8 +88,17 @@ import {
 
 type ValidDebugEvent = { index: number; event: ReturnType<typeof redactEvent> };
 
+const DEFAULT_INGESTION_PERSIST_CONCURRENCY = 6;
+
 export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiDependencies): void {
-  app.post("/v1/events", { bodyLimit: EVENT_INGESTION_MAX_BODY_BYTES }, async (request, reply) => {
+  app.post(
+    "/v1/events",
+    {
+      bodyLimit: EVENT_INGESTION_MAX_BODY_BYTES,
+      preParsing: async (request, reply, payload) =>
+        decompressBoundedGzipBody(request, reply, payload, EVENT_INGESTION_MAX_BODY_BYTES)
+    },
+    async (request, reply) => {
     const projectAuth = await requireProjectToken({
       authorizationHeader: request.headers.authorization,
       resolveByTokenHash: (tokenHash) =>
@@ -408,7 +422,31 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
       eventClass: EventClass;
     }> = [];
 
+    let clientNoiseShieldAcceptedCount = 0;
+
     for (const entry of validEvents) {
+      // Client-side Noise Shield rollup reports record filtered counts directly into
+      // noise_shield_daily_stats without creating incidents or persisting raw S3 payloads.
+      if (
+        entry.event.event_type === "error_suppressed" &&
+        entry.event.payload.reason === "client_noise_shield" &&
+        entry.event.payload.shield_key !== undefined
+      ) {
+        noiseShieldHits.push({
+          event_index: entry.index,
+          project_id: originFor(entry.index),
+          shield_key: entry.event.payload.shield_key,
+          outcome: "dropped",
+          sample_title:
+            entry.event.payload.sample_title ??
+            `Client Noise Shield (${entry.event.payload.shield_key})`,
+          matched_at: now.toISOString(),
+          count: Math.max(1, entry.event.payload.suppressed_count)
+        });
+        clientNoiseShieldAcceptedCount += 1;
+        continue;
+      }
+
       const activeCaptureRules = rulesByOrigin.get(originFor(entry.index)) ?? [];
       const captureRulesNeedFingerprint = activeCaptureRules.some(
         (rule) => rule.matcher.fingerprint !== undefined
@@ -541,7 +579,9 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
           captureRule
         });
 
-        if (noiseShield !== null) {
+        // Only record immediately dropped/demoted hits at ingestion; thresholded events
+        // are counted by the worker only if they remain below threshold (not when crossing).
+        if (noiseShield !== null && noiseShield.outcome !== "thresholded") {
           noiseShieldHits.push({
             event_index: entry.index,
             project_id: originFor(entry.index),
@@ -639,15 +679,22 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
       atomic !== undefined &&
       acceptedEvents.length > 0
     ) {
-      const prepared = [];
-      for (const entry of acceptedEvents) {
-        const raw = await atomic.prepare(
-          entry.event,
-          originFor(entry.index),
-          persistenceOptions(entry.captureRule, entry.noiseShield, entry.event.event_type)
-        );
-        prepared.push({ entry, raw });
-      }
+      const prepared = new Array<{
+        entry: (typeof acceptedEvents)[number];
+        raw: PreparedRawEvent;
+      }>(acceptedEvents.length);
+      await runWithBoundedConcurrency(
+        acceptedEvents,
+        DEFAULT_INGESTION_PERSIST_CONCURRENCY,
+        async (entry, offset) => {
+          const raw = await atomic.prepare(
+            entry.event,
+            originFor(entry.index),
+            persistenceOptions(entry.captureRule, entry.noiseShield, entry.event.event_type)
+          );
+          prepared[offset] = { entry, raw };
+        }
+      );
       const admitted = await atomic.reserve(
         project.organization_id,
         prepared.map(({ entry, raw }) => ({
@@ -676,17 +723,37 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
       billingCountedEventsCount = countedEvents.length;
 
       if (countedEvents.length > 0) {
-        const summary = await dependencies.billingManagement.getBillingSummaryForOrganization({
-          organization_id: project.organization_id,
-          now: now.toISOString()
-        });
-        const meter = summary?.allowances.monthly_raw_ingested_events;
-        if (summary !== null && meter !== undefined) {
-          allowance = { ...summary.usage_window, ...meter };
-          const remaining = Math.max(0, meter.limit - meter.used);
+        const singleMeter =
+          dependencies.billingManagement.getRawIngestionAllowanceForOrganization !== undefined
+            ? await dependencies.billingManagement.getRawIngestionAllowanceForOrganization({
+                organization_id: project.organization_id,
+                now: now.toISOString()
+              })
+            : null;
+        if (singleMeter !== null) {
+          allowance = {
+            ...singleMeter.usage_window,
+            used: singleMeter.used,
+            limit: singleMeter.limit
+          };
+          const remaining = Math.max(0, singleMeter.limit - singleMeter.used);
           billingCountedEventsCount = Math.min(countedEvents.length, remaining);
           for (const { index } of countedEvents.slice(remaining)) {
             rejections.set(index, "monthly_quota_exceeded");
+          }
+        } else {
+          const summary = await dependencies.billingManagement.getBillingSummaryForOrganization({
+            organization_id: project.organization_id,
+            now: now.toISOString()
+          });
+          const meter = summary?.allowances.monthly_raw_ingested_events;
+          if (summary !== null && meter !== undefined) {
+            allowance = { ...summary.usage_window, ...meter };
+            const remaining = Math.max(0, meter.limit - meter.used);
+            billingCountedEventsCount = Math.min(countedEvents.length, remaining);
+            for (const { index } of countedEvents.slice(remaining)) {
+              rejections.set(index, "monthly_quota_exceeded");
+            }
           }
         }
       }
@@ -753,25 +820,73 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
       }
     }
 
-    let accepted = 0;
-    for (const { index, event, captureRule, noiseShield } of debugEventsToPersist) {
-      const prepared = preparedEvents.get(index);
-      if (prepared !== undefined && atomic !== undefined) {
-        const { decision } = prepared;
-        if (decision.kind === "held") {
-          const charged = await atomic.persist(prepared.prepared, decision.admission);
-          if (charged && decision.new_reservation) billingCountedEventsCount += 1;
-        } else if (decision.kind === "unmetered") {
-          await atomic.persist(prepared.prepared);
-        }
-      } else {
-        await dependencies.ingestionPersistence.persistAndEnqueue(
+    let accepted = clientNoiseShieldAcceptedCount;
+    if (
+      debugEventsToPersist.length > 1 &&
+      atomic === undefined &&
+      dependencies.ingestionPersistence.persistAndEnqueueBatch !== undefined
+    ) {
+      const byOrigin = new Map<
+        string,
+        Array<{ event: ReturnType<typeof redactEvent>; options: RawEventPersistenceOptions }>
+      >();
+      for (const { index, event, captureRule, noiseShield } of debugEventsToPersist) {
+        const origin = originFor(index);
+        const list = byOrigin.get(origin) ?? [];
+        list.push({
           event,
-          originFor(index),
-          persistenceOptions(captureRule, noiseShield, event.event_type)
-        );
+          options: persistenceOptions(captureRule, noiseShield, event.event_type)
+        });
+        byOrigin.set(origin, list);
       }
-      accepted += 1;
+      for (const [origin, items] of byOrigin) {
+        await dependencies.ingestionPersistence.persistAndEnqueueBatch(items, origin);
+      }
+      accepted += debugEventsToPersist.length;
+    } else if (atomic !== undefined && debugEventsToPersist.length > 1) {
+      await runWithBoundedConcurrency(
+        debugEventsToPersist,
+        DEFAULT_INGESTION_PERSIST_CONCURRENCY,
+        async ({ index, event, captureRule, noiseShield }) => {
+          const prepared = preparedEvents.get(index);
+          if (prepared !== undefined) {
+            const { decision } = prepared;
+            if (decision.kind === "held") {
+              const charged = await atomic.persist(prepared.prepared, decision.admission);
+              if (charged && decision.new_reservation) billingCountedEventsCount += 1;
+            } else if (decision.kind === "unmetered") {
+              await atomic.persist(prepared.prepared);
+            }
+          } else {
+            await dependencies.ingestionPersistence.persistAndEnqueue(
+              event,
+              originFor(index),
+              persistenceOptions(captureRule, noiseShield, event.event_type)
+            );
+          }
+          accepted += 1;
+        }
+      );
+    } else {
+      for (const { index, event, captureRule, noiseShield } of debugEventsToPersist) {
+        const prepared = preparedEvents.get(index);
+        if (prepared !== undefined && atomic !== undefined) {
+          const { decision } = prepared;
+          if (decision.kind === "held") {
+            const charged = await atomic.persist(prepared.prepared, decision.admission);
+            if (charged && decision.new_reservation) billingCountedEventsCount += 1;
+          } else if (decision.kind === "unmetered") {
+            await atomic.persist(prepared.prepared);
+          }
+        } else {
+          await dependencies.ingestionPersistence.persistAndEnqueue(
+            event,
+            originFor(index),
+            persistenceOptions(captureRule, noiseShield, event.event_type)
+          );
+        }
+        accepted += 1;
+      }
     }
     const persistAnalyticsAndEnqueue = dependencies.ingestionPersistence.persistAnalyticsAndEnqueue;
     if (persistAnalyticsAndEnqueue !== undefined) {
@@ -836,15 +951,8 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
     ) {
       const recordCaptureRuleMatch =
         captureRuleManagement.recordCaptureRuleMatch.bind(captureRuleManagement);
-      await Promise.allSettled(
-        matchedRuleHits.map((match) =>
-          recordCaptureRuleMatch({
-            project_id: originFor(match.event_index),
-            rule_id: match.rule_id,
-            matched_at: match.matched_at
-          })
-        )
-      );
+      const dedupedMatches = dedupeCaptureRuleMatches(matchedRuleHits, originFor);
+      await Promise.allSettled(dedupedMatches.map((match) => recordCaptureRuleMatch(match)));
     }
 
     await recordNoiseShieldHitsBestEffort({

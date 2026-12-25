@@ -43,7 +43,8 @@ function addOptionalNoiseShieldPolicy(schema: PolicySchema): void {
           filter_browser_extensions: nullableBoolean,
           filter_browser_quirks_and_legacy: nullableBoolean,
           filter_opaque_script_errors: nullableBoolean,
-          smart_resource_filtering: nullableBoolean
+          smart_resource_filtering: nullableBoolean,
+          threshold_transient_network_and_chunks: nullableBoolean
         },
         type: "object"
       },
@@ -81,6 +82,7 @@ function addOptionalProjectInputs(name: string, schema: unknown): void {
     create_health_check: { incidentSeverity },
     update_health_check: { incidentSeverity },
     get_usage_summary: { includeSeries: { type: "boolean" } },
+    get_incident_context: { compact: { type: "boolean" } },
     // FR-ALT-03 / AC-ALT-SCOPE: opt-in read metadata leaves every old call and
     // default response unchanged. Keep the frozen fixture itself intact.
     list_alerts: {

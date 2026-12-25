@@ -1,4 +1,5 @@
-import { gunzipSync } from "node:zlib";
+import { gunzip, gunzipSync } from "node:zlib";
+import { promisify } from "node:util";
 import { sanitizeTelemetry, type JsonValue } from "../../redaction/src/index.js";
 import {
   AnalyticsJourneySampleArtifactSchema,
@@ -7,6 +8,7 @@ import {
   type AnalyticsJourneySampleMetadata
 } from "../../shared-types/src/index.js";
 
+const gunzipAsync = promisify(gunzip);
 const MAX_ARTIFACT_BYTES = 512 * 1024;
 
 /** Read-time protection for retained artifacts; never rewrites historical storage. */
@@ -16,9 +18,25 @@ function decodeBoundedArtifact(compressed: Buffer): unknown {
   return JSON.parse(inflated.toString("utf8"));
 }
 
+async function decodeBoundedArtifactAsync(compressed: Buffer): Promise<unknown> {
+  if (compressed.byteLength > MAX_ARTIFACT_BYTES) throw new Error("artifact_unavailable");
+  const inflated = await gunzipAsync(compressed, { maxOutputLength: MAX_ARTIFACT_BYTES });
+  return JSON.parse(inflated.toString("utf8"));
+}
+
 export function readSanitizedArtifact(compressed: Buffer): JsonValue | null {
   try {
     const parsed = decodeBoundedArtifact(compressed);
+    const sanitized = sanitizeTelemetry(parsed, { maxTotalBytes: MAX_ARTIFACT_BYTES });
+    return sanitized.ok ? sanitized.value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function readSanitizedArtifactAsync(compressed: Buffer): Promise<JsonValue | null> {
+  try {
+    const parsed = await decodeBoundedArtifactAsync(compressed);
     const sanitized = sanitizeTelemetry(parsed, { maxTotalBytes: MAX_ARTIFACT_BYTES });
     return sanitized.ok ? sanitized.value : null;
   } catch {

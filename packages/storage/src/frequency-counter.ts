@@ -23,8 +23,11 @@ function toUnixSeconds(isoTimestamp: string): number {
   return Math.floor(new Date(isoTimestamp).getTime() / 1000);
 }
 
-function computeBaselinePerFiveMinutes(occurrences1h: number): number {
-  return occurrences1h / 12;
+function computeBaselinePerFiveMinutes(occurrences1h: number, occurrences5m: number): number {
+  // Exclude the current 5-minute spike window from the preceding 55-minute baseline (11 five-minute buckets)
+  // so brand-new incidents never self-trigger a bogus spike alert on initial burst.
+  const prior55m = Math.max(0, occurrences1h - occurrences5m);
+  return prior55m / 11;
 }
 
 async function recordFrequencyOccurrence(input: {
@@ -52,9 +55,11 @@ async function recordFrequencyOccurrence(input: {
   const occurrences5m = Number(counts[4]?.[1] ?? 0);
   const occurrences1h = Number(counts[5]?.[1] ?? 0);
   const occurrences24h = Number(counts[6]?.[1] ?? 0);
-  const baseline1hPer5m = computeBaselinePerFiveMinutes(occurrences1h);
+  const prior55m = Math.max(0, occurrences1h - occurrences5m);
+  const baseline1hPer5m = computeBaselinePerFiveMinutes(occurrences1h, occurrences5m);
   const spikeRatio = occurrences5m / Math.max(baseline1hPer5m, 1);
-  const hasSufficientBaseline = occurrences1h >= MIN_BASELINE_1H_OCCURRENCES_FOR_SPIKE;
+  const hasSufficientBaseline =
+    prior55m > 0 && occurrences1h >= MIN_BASELINE_1H_OCCURRENCES_FOR_SPIKE;
   const isSpiking = hasSufficientBaseline && spikeRatio >= SPIKE_THRESHOLD;
 
   return {
@@ -111,9 +116,10 @@ function createFrequencySnapshotStore(
 }
 
 export function createRedisIncidentFrequencyCounter(
-  input: CreateRedisQueueClientInput
+  input: CreateRedisQueueClientInput & { redisClient?: Redis }
 ): IncidentFrequencyCounter & { close(): Promise<void> } {
-  const redis = new Redis(input.redisUrl);
+  const ownsRedis = input.redisClient === undefined;
+  const redis = input.redisClient ?? new Redis(input.redisUrl);
   const snapshotIntervalSeconds =
     input.frequencySnapshotIntervalSeconds ?? DEFAULT_FREQUENCY_SNAPSHOT_INTERVAL_SECONDS;
   const lastSnapshotByIncidentId = new Map<string, number>();
@@ -172,15 +178,18 @@ export function createRedisIncidentFrequencyCounter(
 
     async close(): Promise<void> {
       lastSnapshotByIncidentId.clear();
-      await redis.quit();
+      if (ownsRedis) {
+        await redis.quit();
+      }
     }
   };
 }
 
 export function createRedisRequestAnomalyCounter(
-  input: CreateRedisQueueClientInput
+  input: CreateRedisQueueClientInput & { redisClient?: Redis }
 ): RequestAnomalyCounter & { close(): Promise<void> } {
-  const redis = new Redis(input.redisUrl);
+  const ownsRedis = input.redisClient === undefined;
+  const redis = input.redisClient ?? new Redis(input.redisUrl);
 
   return {
     async recordObservation(event): Promise<IncidentFrequencySnapshot> {
@@ -193,7 +202,9 @@ export function createRedisRequestAnomalyCounter(
     },
 
     async close(): Promise<void> {
-      await redis.quit();
+      if (ownsRedis) {
+        await redis.quit();
+      }
     }
   };
 }

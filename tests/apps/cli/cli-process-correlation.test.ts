@@ -297,7 +297,7 @@ describe("local trace correlation scope", () => {
         service_name: "checkout-api",
         source_event_types: ["backend_exception", "frontend_exception"],
         occurrence_count: 2,
-        title: "Order {dynamic} failed during checkout"
+        title: "TypeError: Order {dynamic} failed during checkout"
       })
     );
   });

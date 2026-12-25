@@ -11,9 +11,10 @@ import {
 import { sanitizeEvent } from "../../../packages/event-normalizer/src/index.js";
 import { isSelfHostMode } from "../../../packages/shared-types/src/index.js";
 import type { EventEnvelope } from "../../../packages/shared-types/src/index.js";
-import type {
-  ProjectAccessRecord,
-  ResolveMemberResult
+import {
+  markEventSanitized,
+  type ProjectAccessRecord,
+  type ResolveMemberResult
 } from "../../../packages/storage/src/index.js";
 import { z } from "zod";
 import type { ApiDependencies } from "./api-types.js";
@@ -64,7 +65,7 @@ function toRetryAfterSeconds(retryAfterMs: number): string {
 }
 
 export function redactEvent(event: EventEnvelope): EventEnvelope {
-  return sanitizeEvent(event);
+  return markEventSanitized(sanitizeEvent(event));
 }
 
 export function isObjectNotFoundError(error: unknown): boolean {

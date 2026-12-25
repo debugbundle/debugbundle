@@ -298,9 +298,9 @@ export async function startApiServerFromEnv(
       ? {}
       : { version: process.env["npm_package_version"] })
   });
-  const readinessState = createDrainingReadinessState(buildApiReadinessCheck(env));
-
-  await readinessState.readinessCheck();
+  // Run full fail-closed schema/migration + Redis + S3 verification once at startup.
+  const startupReadinessCheck = buildApiReadinessCheck(env);
+  await startupReadinessCheck();
 
   const dependencies = createApiDependenciesFromEnv({
     ...envInput,
@@ -322,18 +322,34 @@ export async function startApiServerFromEnv(
     AWS_SECRET_ACCESS_KEY: env.AWS_SECRET_ACCESS_KEY
   });
 
+  // Runtime /ready probes reuse existing pools and 60s-cached S3 health instead of
+  // opening ephemeral Postgres/Redis/S3 clients or re-scanning 62 migrations every probe.
+  const runtimeReadiness =
+    "runtimeReadinessCheck" in dependencies &&
+    typeof dependencies.runtimeReadinessCheck === "function"
+      ? () => dependencies.runtimeReadinessCheck()
+      : startupReadinessCheck;
+  const readinessState = createDrainingReadinessState(runtimeReadiness);
+
   const serverOptions: ApiServerOptions = {
     trustedProxyIps: envInput["API_TRUSTED_PROXY_IPS"] ?? ""
   };
   const webhookPools: Pool[] = [];
+  const sharedPrimaryDb = dependencies.openAiRuntime?.db;
   const stripeConfig = createStripeConfig(envInput);
   if (stripeConfig) {
-    const syncPool = createApiPool(env);
-    webhookPools.push(syncPool);
-    const billingSyncStore = createPostgresBillingSyncStore(createPoolQueryable(syncPool));
+    let syncDb: Queryable;
+    if (sharedPrimaryDb !== undefined) {
+      syncDb = sharedPrimaryDb;
+    } else {
+      const syncPool = createApiPool(env);
+      webhookPools.push(syncPool);
+      syncDb = createPoolQueryable(syncPool);
+    }
+    const billingSyncStore = createPostgresBillingSyncStore(syncDb);
     const referralSecret = z.string().min(32).max(4096).safeParse(envInput["REFERRAL_SECRET"]);
     const referralReceipts = createReferralReconciliationStore(
-      createPoolQueryable(syncPool),
+      syncDb,
       referralSecret.success ? { identityHashSecret: referralSecret.data } : {}
     );
     serverOptions.stripeWebhook = {
@@ -343,7 +359,7 @@ export async function startApiServerFromEnv(
         const receipt = referralEventFromStripe(event);
         if (receipt) await referralReceipts.capture(receipt);
       },
-      eventTransaction: createBillingWebhookTransaction(createPoolQueryable(syncPool)),
+      eventTransaction: createBillingWebhookTransaction(syncDb),
       ...(dependencies.auditLogging === undefined
         ? {}
         : { auditLogging: dependencies.auditLogging }),
@@ -361,14 +377,17 @@ export async function startApiServerFromEnv(
     "GITHUB_MARKETPLACE_WEBHOOK_SECRET"
   );
   if (githubMarketplaceWebhookSecret !== undefined) {
-    const marketplacePool = createApiPool(env);
-    webhookPools.push(marketplacePool);
+    let marketplaceDb: Queryable;
+    if (sharedPrimaryDb !== undefined) {
+      marketplaceDb = sharedPrimaryDb;
+    } else {
+      const marketplacePool = createApiPool(env);
+      webhookPools.push(marketplacePool);
+      marketplaceDb = createPoolQueryable(marketplacePool);
+    }
     serverOptions.githubMarketplaceWebhook = {
       webhookSecret: githubMarketplaceWebhookSecret,
-      githubMarketplaceStore: createPostgresGitHubMarketplaceStore({
-        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) =>
-          marketplacePool.query<Row>(sql, params)
-      }),
+      githubMarketplaceStore: createPostgresGitHubMarketplaceStore(marketplaceDb),
       ...(dependencies.auditLogging === undefined
         ? {}
         : { auditLogging: dependencies.auditLogging })

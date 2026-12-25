@@ -2,6 +2,7 @@ import { createAuthenticatedRetrievalApi, runAuthenticatedCliCommand } from "./a
 import { cacheCloudBundleArtifact, cacheCloudReproductionArtifact, syncCloudIncidentMutationCache } from "./cloud-artifact-cache.js";
 import { getLocalBundle, getLocalReproduction, reopenLocalIncident, resolveLocalIncident } from "./local-retrieval-store.js";
 import { attachSourceToRecord, isNotFoundRetrievalError, type RetrievalSource } from "./retrieval-source.js";
+import { resolveLocalSourceMapsInPayload } from "./local-source-maps.js";
 import type { CliCommandResult } from "./token-commands.js";
 import {
   type IncidentLike, type LogLike, type AuthenticatedRetrievalDependencies,
@@ -410,12 +411,32 @@ export async function reopenIncidentWithAuthCommand(
   });
 }
 
+async function maybeResolveBundleSourceMaps(
+  bundle: unknown,
+  sourceMaps?: boolean | string,
+  cwd?: () => string
+): Promise<unknown> {
+  if (sourceMaps === undefined || sourceMaps === false) return bundle;
+  return resolveLocalSourceMapsInPayload(bundle, {
+    ...(cwd === undefined ? {} : { cwd: cwd() }),
+    ...(typeof sourceMaps === "string" && sourceMaps.length > 0
+      ? { sourceMapsDir: sourceMaps }
+      : {})
+  });
+}
+
 export async function getBundleCommand(
-  input: { bearerToken: string; incidentId: string; json?: boolean },
+  input: {
+    bearerToken: string;
+    incidentId: string;
+    sourceMaps?: boolean | string;
+    json?: boolean;
+  },
   api: { getBundle(input: { bearerToken: string; incidentId: string }): Promise<unknown> }
 ): Promise<CliCommandResult> {
   try {
-    const bundle = await api.getBundle(input);
+    const rawBundle = await api.getBundle(input);
+    const bundle = await maybeResolveBundleSourceMaps(rawBundle, input.sourceMaps);
     return {
       exitCode: 0,
       output: input.json ? safeJsonStringify(bundle) : formatObjectOutput(bundle)
@@ -426,12 +447,19 @@ export async function getBundleCommand(
 }
 
 export async function getBundleWithAuthCommand(
-  input: { authFilePath?: string; incidentId: string; source?: RetrievalSource; json?: boolean },
+  input: {
+    authFilePath?: string;
+    incidentId: string;
+    source?: RetrievalSource;
+    sourceMaps?: boolean | string;
+    json?: boolean;
+  },
   dependencies?: AuthenticatedRetrievalDependencies
 ): Promise<CliCommandResult> {
   if (await shouldUseLocalRetrieval(input.source, dependencies)) {
     try {
-      const bundle = await getLocalBundle({ incidentId: input.incidentId }, dependencies);
+      const rawBundle = await getLocalBundle({ incidentId: input.incidentId }, dependencies);
+      const bundle = await maybeResolveBundleSourceMaps(rawBundle, input.sourceMaps, dependencies?.cwd);
       return {
         exitCode: 0,
         output: input.json ? safeJsonStringify(bundle) : formatObjectOutput(bundle)
@@ -443,7 +471,8 @@ export async function getBundleWithAuthCommand(
 
   if (await shouldCombineLocalAndCloudRetrieval(input.source, dependencies)) {
     try {
-      const bundle = await getLocalBundle({ incidentId: input.incidentId }, dependencies);
+      const rawBundle = await getLocalBundle({ incidentId: input.incidentId }, dependencies);
+      const bundle = await maybeResolveBundleSourceMaps(rawBundle, input.sourceMaps, dependencies?.cwd);
       return {
         exitCode: 0,
         output: input.json ? safeJsonStringify(bundle) : formatObjectOutput(bundle)
@@ -459,11 +488,19 @@ export async function getBundleWithAuthCommand(
     createApi: createAuthenticatedRetrievalApi,
     dependencies,
     runCommand: (authState, api) => {
-      const commandInput: { bearerToken: string; incidentId: string; json?: boolean } = {
+      const commandInput: {
+        bearerToken: string;
+        incidentId: string;
+        sourceMaps?: boolean | string;
+        json?: boolean;
+      } = {
         bearerToken: authState.bearer_token,
         incidentId: input.incidentId
       };
 
+      if (input.sourceMaps !== undefined) {
+        commandInput.sourceMaps = input.sourceMaps;
+      }
       if (input.json !== undefined) {
         commandInput.json = input.json;
       }

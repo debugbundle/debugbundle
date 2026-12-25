@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createApiServer } from "../../../apps/api/src/server.ts";
 import {
+  CROSS_RUNTIME_FINGERPRINT_VERSION,
   FINGERPRINT_VERSION,
   fingerprint,
   normalizeEvent
@@ -743,7 +744,9 @@ describe("ingestion capture policy enforcement", () => {
     );
   });
 
-  it.each(["v1", FINGERPRINT_VERSION])("should evaluate %s exact-fingerprint demotion rules during ingestion", async (version): Promise<void> => {
+  it.each(["v1", FINGERPRINT_VERSION, CROSS_RUNTIME_FINGERPRINT_VERSION] as const)(
+    "should evaluate %s exact-fingerprint demotion rules during ingestion",
+    async (version): Promise<void> => {
     const persistAndEnqueue = vi.fn().mockResolvedValue({ object_key: "raw-events/p/k.json.gz" });
     const event = createEventEnvelope({
       event_type: "backend_exception",
@@ -773,7 +776,7 @@ describe("ingestion capture policy enforcement", () => {
           event_types: ["backend_exception"],
           fingerprint: {
             version,
-            value: fingerprint(normalizeEvent(event))
+            value: fingerprint(normalizeEvent(event, version))
           }
         },
         sample_rate: null,

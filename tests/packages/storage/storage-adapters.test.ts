@@ -675,8 +675,9 @@ describe("storage adapters", () => {
     });
 
     expect(result.occurrences_5m).toBe(36);
-    expect(result.baseline_1h_per_5m).toBe(5);
-    expect(result.spike_ratio_5m_to_1h).toBe(7.2);
+    // Prior 55m baseline excludes the current 5m spike bucket: (60 - 36) / 11 = 24 / 11
+    expect(result.baseline_1h_per_5m).toBeCloseTo(24 / 11, 6);
+    expect(result.spike_ratio_5m_to_1h).toBeCloseTo(36 / (24 / 11), 6);
     expect(result.has_sufficient_baseline).toBe(true);
     expect(result.is_spiking).toBe(true);
     expect(multiMock).toHaveBeenCalledOnce();

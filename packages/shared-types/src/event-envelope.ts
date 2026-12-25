@@ -7,6 +7,7 @@ import {
   ExecutionContextSchema,
   ResourceObservationsSchema
 } from "./diagnostic-context.js";
+import { NoiseShieldKeySchema } from "./noise-shield-schemas.js";
 
 /** Existing ingestion/relay body ceiling, including the compact JSON wrapper.
  * Batch size is a count ceiling; senders must also bound actual UTF-8 wire bytes. */
@@ -120,6 +121,7 @@ const BackendExceptionPayloadSchema = z
     request: z.object({
       method: z.string().min(1),
       path: z.string().min(1),
+      route_template: z.string().min(1).nullable().optional(),
       query: z.record(z.string(), z.unknown()),
       headers: z.record(z.string(), z.unknown()),
       body: z.unknown().nullable().optional()
@@ -284,7 +286,8 @@ const BrowserExceptionEventSchema = z
       })
       .strict()
       .optional(),
-    opaque: z.boolean()
+    opaque: z.boolean(),
+    failure_hint: z.string().min(1).max(64).optional()
   })
   .strict();
 
@@ -344,9 +347,11 @@ const ErrorSuppressedPayloadFields = {
   window_seconds: z.number().int().positive(),
   first_seen: z.string().datetime(),
   last_seen: z.string().datetime(),
-  // Released SDKs already distinguish queue pressure from duplicate suppression.
-  reason: z.literal("queue_pressure").optional(),
-  level: z.string().min(1).optional()
+  // Released SDKs distinguish queue pressure and client-side Noise Shield rollups from duplicate suppression.
+  reason: z.enum(["queue_pressure", "client_noise_shield"]).optional(),
+  level: z.string().min(1).optional(),
+  shield_key: NoiseShieldKeySchema.optional(),
+  sample_title: z.string().min(1).max(160).optional()
 };
 
 const ErrorSuppressedPayloadSchema = z.union([

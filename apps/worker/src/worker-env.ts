@@ -22,6 +22,7 @@ const WorkerEnvSchema = z.object({
   DB_PASSWORD: z.string().min(1).default("debugbundle"),
   DB_NAME: z.string().min(1).default("debugbundle"),
   DB_SSL_MODE: z.string().optional(),
+  WORKER_DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(5),
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
   S3_ENDPOINT: z.string().min(1).default("http://localhost:4566"),
   S3_REGION: z.string().min(1).default("us-east-1"),
@@ -93,6 +94,7 @@ export function readOptionalEnv(value: string | undefined): string | undefined {
 export interface WorkerShutdownState {
   isShuttingDown(): boolean;
   requestShutdown(): void;
+  wakeUp?(): void;
   waitForShutdown(): Promise<void>;
   waitForNextPoll(ms: number): Promise<void>;
   readinessCheck(readinessCheck: () => Promise<void>): Promise<void>;
@@ -118,6 +120,14 @@ export function createWorkerShutdownState(): WorkerShutdownState {
       shuttingDown = true;
       resolveShutdown?.();
       for (const finishPoll of pendingPolls) {
+        finishPoll();
+      }
+    },
+    wakeUp() {
+      if (shuttingDown) {
+        return;
+      }
+      for (const finishPoll of [...pendingPolls]) {
         finishPoll();
       }
     },
@@ -296,6 +306,7 @@ export function parseWorkerEnv(env: Record<string, string | undefined>): WorkerE
     DB_PASSWORD: env["DB_PASSWORD"],
     DB_NAME: env["DB_NAME"],
     DB_SSL_MODE: env["DB_SSL_MODE"],
+    WORKER_DB_POOL_MAX: env["WORKER_DB_POOL_MAX"],
     REDIS_URL: env["REDIS_URL"],
     S3_ENDPOINT: env["S3_ENDPOINT"],
     S3_REGION: env["S3_REGION"],
@@ -493,6 +504,66 @@ export function buildWorkerReadinessCheck(input: {
       throw new Error(
         `worker_s3_bucket_unreachable: ${error instanceof Error ? error.message : String(error)}`
       );
+    }
+  };
+}
+
+export function buildLightweightWorkerReadinessCheck(input: {
+  env: WorkerEnv;
+  queryable: Queryable;
+  redisClient: Pick<Redis, "ping">;
+  s3CacheTtlMs?: number;
+}): { check: () => Promise<void>; close: () => void } {
+  const s3 = new S3Client({
+    endpoint: input.env.S3_ENDPOINT,
+    region: input.env.S3_REGION,
+    forcePathStyle: true,
+    credentials: {
+      accessKeyId: input.env.AWS_ACCESS_KEY_ID,
+      secretAccessKey: input.env.AWS_SECRET_ACCESS_KEY
+    }
+  });
+  const s3CacheTtlMs = input.s3CacheTtlMs ?? 60_000;
+  let lastS3OkAt = 0;
+
+  return {
+    async check(): Promise<void> {
+      try {
+        await input.queryable.query("SELECT 1", []);
+      } catch (error) {
+        throw new Error(
+          `worker_database_unreachable: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+
+      try {
+        const pong = await input.redisClient.ping();
+        if (pong !== "PONG") {
+          throw new Error("worker_redis_not_ready");
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message === "worker_redis_not_ready") {
+          throw error;
+        }
+        throw new Error(
+          `worker_redis_unreachable: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+
+      const nowMs = Date.now();
+      if (nowMs - lastS3OkAt >= s3CacheTtlMs) {
+        try {
+          await s3.send(new HeadBucketCommand({ Bucket: input.env.S3_BUCKET }));
+          lastS3OkAt = nowMs;
+        } catch (error) {
+          throw new Error(
+            `worker_s3_bucket_unreachable: ${error instanceof Error ? error.message : String(error)}`
+          );
+        }
+      }
+    },
+    close(): void {
+      s3.destroy();
     }
   };
 }

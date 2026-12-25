@@ -413,7 +413,8 @@ export type NoiseShieldKey =
   | "filter_opaque_script_errors"
   | "filter_browser_quirks_and_legacy"
   | "smart_resource_filtering"
-  | "demote_rate_limit_429";
+  | "demote_rate_limit_429"
+  | "threshold_transient_network_and_chunks";
 
 export type NoiseShieldOutcome = "dropped" | "demoted" | "thresholded";
 
@@ -424,6 +425,7 @@ export interface NoiseShieldSettings {
   filter_browser_quirks_and_legacy: boolean;
   smart_resource_filtering: boolean;
   demote_rate_limit_429: boolean;
+  threshold_transient_network_and_chunks: boolean;
 }
 
 export interface NoiseShieldOverrides {
@@ -433,6 +435,7 @@ export interface NoiseShieldOverrides {
   filter_browser_quirks_and_legacy?: boolean | null;
   smart_resource_filtering?: boolean | null;
   demote_rate_limit_429?: boolean | null;
+  threshold_transient_network_and_chunks?: boolean | null;
 }
 
 export interface NoiseShieldStatItem {

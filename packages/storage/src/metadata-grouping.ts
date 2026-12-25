@@ -20,6 +20,15 @@ import {
   getRegressionDeployCorrelation
 } from "./metadata-incident-shared.js";
 
+const GENERIC_PLACEHOLDER_TITLES = [
+  "Backend exception",
+  "Frontend exception",
+  "Browser error",
+  "Request failure",
+  "Log event",
+  "Unknown error"
+] as const;
+
 export function createMetadataGrouping(
   db: Queryable
 ): Pick<
@@ -57,9 +66,18 @@ export function createMetadataGrouping(
         id: string;
         severity: UpsertIncidentInput["severity"];
         status: "open" | "resolved" | "regressed";
+        fingerprint?: string;
+        resolved_at?: string | null;
+        last_resolved_deploy_version?: string | null;
       }>(
         `
-          SELECT id, status, severity
+          SELECT
+            id,
+            status,
+            severity,
+            fingerprint,
+            resolved_at::text AS resolved_at,
+            last_resolved_deploy_version
           FROM incidents
           WHERE project_id = $1
             AND environment = $2
@@ -70,7 +88,69 @@ export function createMetadataGrouping(
         [input.project_id, input.environment, serviceId, input.fingerprint]
       );
 
-      const existingIncident = existingIncidentResult.rows[0] ?? null;
+      let existingIncident = existingIncidentResult.rows[0] ?? null;
+      let effectiveFingerprint = input.fingerprint;
+
+      // Cross-version alias continuity: when a newer fingerprint version rolls out,
+      // attach to an existing incident matching a legacy fingerprint alias instead
+      // of splitting an ongoing incident across deploy boundaries.
+      if (
+        existingIncident === null &&
+        input.fingerprint_aliases !== undefined &&
+        input.fingerprint_aliases.length > 0
+      ) {
+        const aliases = input.fingerprint_aliases.filter(
+          (alias) => typeof alias === "string" && alias.length > 0 && alias !== input.fingerprint
+        );
+        if (aliases.length > 0) {
+          const aliasResult = await db.query<{
+            id: string;
+            severity: UpsertIncidentInput["severity"];
+            status: "open" | "resolved" | "regressed";
+            fingerprint: string;
+            resolved_at?: string | null;
+            last_resolved_deploy_version?: string | null;
+          }>(
+            `
+              SELECT
+                id,
+                status,
+                severity,
+                fingerprint,
+                resolved_at::text AS resolved_at,
+                last_resolved_deploy_version
+              FROM incidents
+              WHERE project_id = $1
+                AND environment = $2
+                AND service_id = $3
+                AND fingerprint = ANY($4::text[])
+              ORDER BY last_seen_at DESC, id DESC
+              LIMIT 1
+            `,
+            [input.project_id, input.environment, serviceId, aliases]
+          );
+          if (aliasResult.rows[0] !== undefined) {
+            existingIncident = aliasResult.rows[0];
+            effectiveFingerprint = aliasResult.rows[0].fingerprint;
+          }
+        }
+      }
+
+      // Standalone deploy_metadata records the deployment without creating a fake incident.
+      // When a deploy_metadata event explicitly targets an existing incident's fingerprint,
+      // keep enriching that incident so deploy-triggered bundle refreshes continue to work.
+      if (input.event_type === "deploy_metadata" && existingIncident === null) {
+        return {
+          incident_id: "",
+          matched_fields: matchedFields,
+          status: "open",
+          created_now: false,
+          regressed_now: false,
+          occurrence_count: 0,
+          duplicate_event: false,
+          deploy_only: true
+        };
+      }
       let duplicateEvent = false;
       let hasEventType = false;
       let hasRequestEvent = false;
@@ -132,11 +212,49 @@ export function createMetadataGrouping(
         !duplicateEvent &&
         !hasRequestEvent;
 
+      let staleClientSuppressed = false;
+      if (
+        existingIncident !== null &&
+        existingIncident.id !== undefined &&
+        existingIncident.status === "resolved" &&
+        !duplicateEvent &&
+        typeof existingIncident.last_resolved_deploy_version === "string" &&
+        existingIncident.last_resolved_deploy_version.length > 0 &&
+        typeof input.event_release_version === "string" &&
+        input.event_release_version.length > 0 &&
+        input.event_release_version !== existingIncident.last_resolved_deploy_version &&
+        typeof existingIncident.resolved_at === "string" &&
+        existingIncident.resolved_at.length > 0
+      ) {
+        const staleCheck = await db.query<{ is_older_release: boolean }>(
+          `
+            SELECT EXISTS(
+              SELECT 1
+              FROM deployments d
+              WHERE d.project_id = $1
+                AND d.service_id = $2
+                AND d.environment = $3
+                AND d.version = $4
+                AND d.deployed_at < $5::timestamptz
+            ) AS is_older_release
+          `,
+          [
+            input.project_id,
+            serviceId,
+            input.environment,
+            input.event_release_version,
+            existingIncident.resolved_at
+          ]
+        );
+        staleClientSuppressed = Boolean(staleCheck.rows[0]?.is_older_release);
+      }
+
       const regressedNow =
         existingIncident !== null &&
         existingIncident.id !== undefined &&
         existingIncident.status === "resolved" &&
-        !duplicateEvent;
+        !duplicateEvent &&
+        !staleClientSuppressed;
 
       const regressionDeploy = regressedNow
         ? await getRegressionDeployCorrelation({
@@ -165,6 +283,7 @@ export function createMetadataGrouping(
         matched_fields: string[] | null;
         status: "open" | "resolved" | "regressed";
         occurrence_count: number;
+        regression_count_24h?: number;
         created_now?: boolean;
       }>(
         `
@@ -206,6 +325,11 @@ export function createMetadataGrouping(
           )
           ON CONFLICT (project_id, environment, service_id, fingerprint)
           DO UPDATE SET
+            title = CASE
+              WHEN incidents.title = ANY($16::text[]) AND NOT (EXCLUDED.title = ANY($16::text[]))
+                THEN EXCLUDED.title
+              ELSE incidents.title
+            END,
             first_seen_at = LEAST(incidents.first_seen_at, EXCLUDED.first_seen_at),
             last_seen_at = CASE
               WHEN $12::boolean THEN incidents.last_seen_at
@@ -216,20 +340,38 @@ export function createMetadataGrouping(
               ELSE 1
             END,
             severity = CASE
-              WHEN $13::boolean OR ($14::boolean AND incidents.status = 'resolved' AND NOT $12::boolean)
+              WHEN $13::boolean OR ($14::boolean AND incidents.status = 'resolved' AND NOT $12::boolean AND NOT $15::boolean)
                 THEN EXCLUDED.severity
               ELSE incidents.severity
             END,
             status = CASE
-              WHEN incidents.status = 'resolved' AND NOT $12::boolean THEN 'regressed'
+              WHEN incidents.status = 'resolved' AND NOT $12::boolean AND NOT $15::boolean THEN 'regressed'
               ELSE incidents.status
             END,
             regressed_at = CASE
-              WHEN incidents.status = 'resolved' AND NOT $12::boolean THEN EXCLUDED.last_seen_at
+              WHEN incidents.status = 'resolved' AND NOT $12::boolean AND NOT $15::boolean THEN EXCLUDED.last_seen_at
               ELSE incidents.regressed_at
             END,
+            spike_detected_at = CASE
+              WHEN incidents.status = 'resolved' AND NOT $12::boolean AND NOT $15::boolean THEN NULL
+              ELSE incidents.spike_detected_at
+            END,
+            regression_count_24h = CASE
+              WHEN incidents.status = 'resolved' AND NOT $12::boolean AND NOT $15::boolean THEN
+                CASE
+                  WHEN incidents.last_regression_at IS NOT NULL
+                    AND incidents.last_regression_at >= EXCLUDED.last_seen_at - interval '24 hours'
+                    THEN incidents.regression_count_24h + 1
+                  ELSE 1
+                END
+              ELSE incidents.regression_count_24h
+            END,
+            last_regression_at = CASE
+              WHEN incidents.status = 'resolved' AND NOT $12::boolean AND NOT $15::boolean THEN EXCLUDED.last_seen_at
+              ELSE incidents.last_regression_at
+            END,
             latest_deployment_id = CASE
-              WHEN incidents.status = 'resolved' AND NOT $12::boolean AND $10::uuid IS NOT NULL THEN $10::uuid
+              WHEN incidents.status = 'resolved' AND NOT $12::boolean AND NOT $15::boolean AND $10::uuid IS NOT NULL THEN $10::uuid
               ELSE incidents.latest_deployment_id
             END,
             matched_fields = EXCLUDED.matched_fields,
@@ -241,6 +383,7 @@ export function createMetadataGrouping(
             matched_fields,
             status,
             occurrence_count,
+            regression_count_24h,
             (xmax = 0) AS created_now
         `,
         [
@@ -248,7 +391,7 @@ export function createMetadataGrouping(
           input.project_id,
           serviceId,
           input.environment,
-          input.fingerprint,
+          effectiveFingerprint,
           input.fingerprint_version,
           input.title,
           input.severity,
@@ -257,7 +400,9 @@ export function createMetadataGrouping(
           matchedFields,
           duplicateEvent,
           severityEscalated,
-          availabilityEpisode
+          availabilityEpisode,
+          staleClientSuppressed,
+          [...GENERIC_PLACEHOLDER_TITLES]
         ]
       );
 
@@ -346,6 +491,10 @@ export function createMetadataGrouping(
         created_now: createdNow,
         regressed_now: regressedNow,
         occurrence_count: occurrenceCount,
+        ...(typeof row.regression_count_24h === "number"
+          ? { regression_count_24h: row.regression_count_24h }
+          : {}),
+        ...(staleClientSuppressed ? { stale_client_suppressed: true } : {}),
         ...(availabilityEpisode
           ? { availability_episode_severity: row.availability_episode_severity }
           : {}),

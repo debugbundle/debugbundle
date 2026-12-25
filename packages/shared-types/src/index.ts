@@ -128,6 +128,7 @@ const BundleSummarySchema = z.object({
 const BundleImpactSchema = z.object({
   affected_users_estimate: z.number().int().nonnegative().nullable(),
   affected_requests_estimate: z.number().int().nonnegative().nullable(),
+  affected_routes: z.array(z.string()).optional(),
   business_criticality: SeveritySchema,
   customer_visible: z.boolean(),
   regression_suspected: z.boolean()
@@ -307,6 +308,56 @@ const ContextDeviceSchema = z.object({
   color_scheme_preference: z.enum(["light", "dark", "no-preference"]).nullable()
 });
 
+const TimelineItemSchema = z.object({
+  timestamp: z.string().datetime(),
+  service: z.string().min(1),
+  kind: z.enum([
+    "route_change",
+    "click",
+    "form_submit",
+    "network_request",
+    "request",
+    "log",
+    "probe",
+    "exception",
+    "recovery"
+  ]),
+  summary: z.string().min(1),
+  status_code: z.number().int().nullable().optional(),
+  level: z.string().nullable().optional(),
+  trace_id: z.string().nullable().optional(),
+  event_id: z.string().nullable().optional()
+});
+
+const ContextTimelineSchema = z.object({
+  version: z.literal(1),
+  items: z.array(TimelineItemSchema)
+});
+
+const ContextOccurrenceDeltaSchema = z.object({
+  version: z.literal(1),
+  sampled_count: z.number().int().nonnegative(),
+  distinct_routes: z.array(z.string()),
+  distinct_browsers: z.array(z.string()),
+  distinct_os: z.array(z.string()),
+  distinct_deploy_versions: z.array(z.string()),
+  first_seen_at: z.string().datetime().nullable(),
+  latest_seen_at: z.string().datetime().nullable()
+});
+
+const ContextSuspectDeploySchema = z.object({
+  version: z.literal(1),
+  commit_sha: z.string().nullable(),
+  previous_commit_sha: z.string().nullable(),
+  deploy_version: z.string().nullable(),
+  branch: z.string().nullable(),
+  repo: z.string().nullable(),
+  compare_url: z.string().nullable(),
+  deployed_at: z.string().datetime().nullable(),
+  minutes_since_deploy: z.number().int().nonnegative().nullable(),
+  correlation_kind: z.enum(["new_incident_after_deploy", "regression_after_deploy", "active_deploy"])
+});
+
 const BundleContextSchema = z.object({
   evidence: BundleEvidenceSchema.optional(),
   recovery: BundleRecoverySchema.optional(),
@@ -320,11 +371,15 @@ const BundleContextSchema = z.object({
   frontend: ContextFrontendSchema.nullable().optional(),
   environment: ContextEnvironmentSchema.nullable().optional(),
   deploy: ContextDeploySchema.nullable().optional(),
+  suspect_deploy: ContextSuspectDeploySchema.nullable().optional(),
   runtime: ContextRuntimeSchema.nullable().optional(),
   git: ContextGitSchema.nullable().optional(),
   dependencies: ContextDependenciesSchema.nullable().optional(),
   probe_data: ContextProbeDataSchema.nullable().optional(),
-  device: ContextDeviceSchema.nullable().optional()
+  device: ContextDeviceSchema.nullable().optional(),
+  application_context: z.record(z.string(), z.unknown()).nullable().optional(),
+  timeline: ContextTimelineSchema.nullable().optional(),
+  occurrence_delta: ContextOccurrenceDeltaSchema.nullable().optional()
 });
 
 const ReproductionArtifactsSchema = z.object({
@@ -338,7 +393,10 @@ const ReproductionArtifactsSchema = z.object({
       query: z.record(z.string(), z.unknown()).optional(),
       body: z.unknown().nullable()
     })
-    .nullable()
+    .nullable(),
+  playwright: z.string().nullable().optional(),
+  steps: z.array(z.string()).nullable().optional(),
+  job_hint: z.record(z.string(), z.unknown()).nullable().optional()
 });
 
 const FeasibilityReferenceSchema = z.object({
@@ -352,7 +410,10 @@ const FeasibilityReferenceSchema = z.object({
 const BundleReproductionSchema = z.object({
   possible: z.boolean(),
   confidence: z.number().min(0).max(1),
+  confidence_level: z.enum(["high", "medium", "low"]).optional(),
   reason: z.string(),
+  is_mutating: z.boolean().optional(),
+  required_placeholders: z.array(z.string()).optional(),
   artifacts: ReproductionArtifactsSchema.nullable(),
   feasibility_reference: FeasibilityReferenceSchema.nullable().optional()
 });

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   FINGERPRINT_VERSION,
+  buildEventFingerprintContext,
   fingerprintVersion,
   classifyEvent,
   extractVerifiedOccurrenceContext,
@@ -39,17 +40,26 @@ export async function processNextNormalizeEventsJob(
   }
 
   let rawBody: Buffer;
-  try {
-    rawBody = await dependencies.objectStore.getObject({ key: job.object_key });
-  } catch (error) {
-    // Retention can remove the raw object after normalization and its follow-ups commit.
-    if (
-      isObjectMissing(error) &&
-      (await dependencies.processedEventStore.hasProcessedEvent?.(job.project_id, job.event_id))
-    ) {
+  if (dependencies.prefetchedRawBody !== undefined) {
+    rawBody = dependencies.prefetchedRawBody;
+  } else if (dependencies.prefetchedObjectMissing === true) {
+    if (await dependencies.processedEventStore.hasProcessedEvent?.(job.project_id, job.event_id)) {
       return { processed: true };
     }
-    throw error;
+    throw new Error("s3_object_not_found");
+  } else {
+    try {
+      rawBody = await dependencies.objectStore.getObject({ key: job.object_key });
+    } catch (error) {
+      // Retention can remove the raw object after normalization and its follow-ups commit.
+      if (
+        isObjectMissing(error) &&
+        (await dependencies.processedEventStore.hasProcessedEvent?.(job.project_id, job.event_id))
+      ) {
+        return { processed: true };
+      }
+      throw error;
+    }
   }
   const event = parseStoredEvent(rawBody);
   if (event === null) {
@@ -241,6 +251,30 @@ export async function processNextNormalizeEventsJob(
     job.received_at ?? event.occurred_at,
     eventClass
   );
+  // Index contextual telemetry (logs, probes, breadcrumbs, and contextual requests/traces)
+  // in incident_context_events so build-bundle can correlate them without inflating incidents.
+  if (
+    dependencies.recordIncidentContextEvent !== undefined &&
+    (event.event_type === "log_event" ||
+      event.event_type === "probe_event" ||
+      event.event_type === "frontend_breadcrumb" ||
+      (event.event_type === "request_event" &&
+        (eventClass !== "incident_signal" ||
+          (typeof event.correlation?.trace_id === "string" &&
+            event.correlation.trace_id.length > 0))))
+  ) {
+    await dependencies.recordIncidentContextEvent({
+      event_id: event.event_id,
+      project_id: job.project_id,
+      environment: event.service.environment,
+      service_name: event.service.name,
+      event_type: event.event_type,
+      trace_id: event.correlation?.trace_id ?? null,
+      request_id: event.correlation?.request_id ?? null,
+      object_key: job.object_key,
+      occurred_at: event.occurred_at
+    });
+  }
   if (
     event.event_type === "request_event" &&
     job.received_at &&
@@ -306,6 +340,26 @@ export async function processNextNormalizeEventsJob(
     fingerprint: computedFingerprint
   });
 
+  const computedVersion = fingerprintVersion(effectiveNormalized);
+  const legacyFingerprintAliases =
+    computedVersion === "v5"
+      ? Array.from(
+          new Set(
+            buildEventFingerprintContext(event, ["v2", "v3", "v4"])
+              .fingerprint_aliases.map((alias) => alias.value)
+              .filter((value) => value !== computedFingerprint)
+          )
+        )
+      : [];
+  const rawRelease =
+    (typeof event.context?.["release"] === "string" && event.context["release"].trim().length > 0
+      ? event.context["release"].trim()
+      : null) ??
+    (typeof event.context?.["version"] === "string" && event.context["version"].trim().length > 0
+      ? event.context["version"].trim()
+      : null);
+  const logLevel = event.event_type === "log_event" ? event.payload.level : null;
+
   await dependencies.queue.enqueue("group-incident", {
     project_id: job.project_id,
     event_id: event.event_id,
@@ -316,6 +370,9 @@ export async function processNextNormalizeEventsJob(
     service_name: event.service.name,
     environment: event.service.environment,
     fingerprint: computedFingerprint,
+    ...(legacyFingerprintAliases.length > 0 ? { fingerprint_aliases: legacyFingerprintAliases } : {}),
+    ...(rawRelease !== null ? { event_release_version: rawRelease } : {}),
+    ...(logLevel !== null ? { log_level: logLevel } : {}),
     alert_notification_key: alertNotification.notification_key,
     ...(alertNotification.coalescing_window_seconds === undefined
       ? {}
@@ -323,7 +380,7 @@ export async function processNextNormalizeEventsJob(
     ...(alertNotification.coalescing_key === undefined
       ? {}
       : { alert_coalescing_key: alertNotification.coalescing_key }),
-    fingerprint_version: fingerprintVersion(effectiveNormalized),
+    fingerprint_version: computedVersion,
     normalized_message: effectiveNormalized.normalized_message,
     ...(effectiveNormalized.incident_title === undefined
       ? {}

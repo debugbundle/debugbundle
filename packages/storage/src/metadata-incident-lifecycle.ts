@@ -36,6 +36,19 @@ export function createMetadataIncidentLifecycle(
                   ELSE COALESCE(i.resolved_by_member_id, $3::uuid)
                 END,
                 regressed_at = NULL,
+                spike_detected_at = NULL,
+                last_resolved_deploy_version = COALESCE(
+                  (
+                    SELECT d.version
+                    FROM deployments d
+                    WHERE d.project_id = i.project_id
+                      AND d.service_id = i.service_id
+                      AND d.environment = i.environment
+                    ORDER BY d.deployed_at DESC, d.source_event_id DESC
+                    LIMIT 1
+                  ),
+                  i.last_resolved_deploy_version
+                ),
                 updated_at = now()
             FROM projects p
             WHERE debugbundle_canonical_project(i.project_id) = p.id
@@ -169,6 +182,19 @@ export function createMetadataIncidentLifecycle(
                   ELSE COALESCE(i.resolved_by_member_id, $3::uuid)
                 END,
                 regressed_at = NULL,
+                spike_detected_at = NULL,
+                last_resolved_deploy_version = COALESCE(
+                  (
+                    SELECT d.version
+                    FROM deployments d
+                    WHERE d.project_id = i.project_id
+                      AND d.service_id = i.service_id
+                      AND d.environment = i.environment
+                    ORDER BY d.deployed_at DESC, d.source_event_id DESC
+                    LIMIT 1
+                  ),
+                  i.last_resolved_deploy_version
+                ),
                 updated_at = now()
             FROM accessible a, counts c
             WHERE c.requested_count = c.accessible_count
@@ -253,6 +279,7 @@ export function createMetadataIncidentLifecycle(
                 resolved_at = NULL,
                 resolved_by_member_id = NULL,
                 regressed_at = NULL,
+                spike_detected_at = NULL,
                 updated_at = now()
             FROM projects p
             WHERE debugbundle_canonical_project(i.project_id) = p.id
@@ -374,6 +401,7 @@ export function createMetadataIncidentLifecycle(
                 resolved_at = NULL,
                 resolved_by_member_id = NULL,
                 regressed_at = NULL,
+                spike_detected_at = NULL,
                 updated_at = now()
             FROM accessible a, counts c
             WHERE c.requested_count = c.accessible_count

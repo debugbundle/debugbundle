@@ -1,5 +1,10 @@
 import type { JsonValue } from "./index.js";
-import { DEFAULT_SENSITIVE_KEYS, isExactSensitiveKey, isSensitiveKey } from "./keys.js";
+import {
+  DEFAULT_SENSITIVE_KEYS,
+  isBenignSensitiveMetadataKey,
+  isExactSensitiveKey,
+  isSensitiveKey
+} from "./keys.js";
 import { scrubCredentialText } from "./telemetry-text.js";
 
 const REDACTED = "[REDACTED]";
@@ -9,6 +14,8 @@ const MAX_NODES = 4096;
 const MAX_ENTRIES = 256;
 const MAX_STRING_BYTES = 16 * 1024;
 const MAX_TOTAL_BYTES = 256 * 1024;
+const TEXT_ENCODER = new TextEncoder();
+const FORM_ENCODED_PAIR = /^[A-Za-z0-9_.[\]%+-]{1,128}=/;
 
 export interface TelemetrySanitizationOptions {
   additionalKeys?: readonly string[];
@@ -25,7 +32,7 @@ interface WorkState {
   textBytes: number;
   redactionCount: number;
   seen: WeakSet<object>;
-  keys: string[];
+  keys: readonly string[];
   extra: readonly string[];
   exact: readonly string[];
   maxTotalBytes: number;
@@ -34,12 +41,81 @@ interface WorkState {
 class BudgetExceeded extends Error {}
 
 function byteLength(value: string): number {
-  return new TextEncoder().encode(value).length;
+  return TEXT_ENCODER.encode(value).length;
 }
 
 function mask(state: WorkState): string {
   state.redactionCount += 1;
   return REDACTED;
+}
+
+function looksFormEncoded(value: string): boolean {
+  if (
+    value.length < 5 ||
+    /[\s<>"']/.test(value) ||
+    !value.includes("=") ||
+    !value.includes("&") ||
+    /^[a-z][a-z0-9+.-]*:\/\//i.test(value)
+  ) {
+    return false;
+  }
+  const parts = value.split("&");
+  if (parts.length < 2 || parts.length > MAX_ENTRIES) {
+    return false;
+  }
+  return parts.every((part) => FORM_ENCODED_PAIR.test(part));
+}
+
+function sanitizeFormEncodedString(value: string, state: WorkState): string {
+  const parts = value.split("&");
+  const out: string[] = [];
+  for (const part of parts) {
+    const eqIndex = part.indexOf("=");
+    const rawKey = part.slice(0, eqIndex);
+    const rawVal = part.slice(eqIndex + 1);
+    let decodedKey: string;
+    try {
+      decodedKey = decodeURIComponent(rawKey.replace(/\+/g, " "));
+    } catch {
+      state.redactionCount += 1;
+      continue;
+    }
+    if (
+      decodedKey.length > 128 ||
+      scrubCredentialText(decodedKey, state.extra, false, state.exact) !== decodedKey
+    ) {
+      state.redactionCount += 1;
+      continue;
+    }
+    let decodedVal: string;
+    try {
+      decodedVal = decodeURIComponent(rawVal.replace(/\+/g, " "));
+    } catch {
+      state.redactionCount += 1;
+      out.push(`${rawKey}=${REDACTED}`);
+      continue;
+    }
+    const explicitCustom =
+      (state.extra.length > 0 && isSensitiveKey(decodedKey, state.extra)) ||
+      isExactSensitiveKey(decodedKey, state.exact);
+    const isSensitive =
+      explicitCustom ||
+      (isSensitiveKey(decodedKey, state.keys) &&
+        !isBenignSensitiveMetadataKey(decodedKey, decodedVal));
+    if (isSensitive) {
+      state.redactionCount += 1;
+      out.push(`${rawKey}=${REDACTED}`);
+      continue;
+    }
+    const scrubbedVal = scrubCredentialText(decodedVal, state.extra, true, state.exact);
+    if (scrubbedVal !== decodedVal) {
+      state.redactionCount += 1;
+      out.push(`${rawKey}=${encodeURIComponent(scrubbedVal)}`);
+      continue;
+    }
+    out.push(part);
+  }
+  return out.join("&");
 }
 
 function sanitizeString(value: string, state: WorkState, allowStructured: boolean): JsonValue {
@@ -49,9 +125,10 @@ function sanitizeString(value: string, state: WorkState, allowStructured: boolea
   state.textBytes += length;
   if (state.textBytes > state.maxTotalBytes) throw new BudgetExceeded();
 
-  if (allowStructured && (value.startsWith("{") || value.startsWith("["))) {
+  const trimmed = value.trimStart();
+  if (allowStructured && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
     try {
-      const parsed: unknown = JSON.parse(value);
+      const parsed: unknown = JSON.parse(trimmed);
       if (typeof parsed === "object" && parsed !== null) {
         const nested = sanitizeValue(parsed, state, 0, false);
         const encoded = JSON.stringify(nested);
@@ -64,10 +141,17 @@ function sanitizeString(value: string, state: WorkState, allowStructured: boolea
     }
   }
 
+  if (allowStructured && looksFormEncoded(value)) {
+    return sanitizeFormEncodedString(value, state);
+  }
+
   const result = scrubCredentialText(value, state.extra, true, state.exact);
   if (result !== value) state.redactionCount += 1;
-  if ((value.startsWith("{") || value.startsWith("[")) && result === value &&
-      /(?:password|token|secret|authorization|cookie)["']?\s*[:=]/i.test(value)) {
+  if (
+    (trimmed.startsWith("{") || trimmed.startsWith("[")) &&
+    result === value &&
+    /(?:password|token|secret|authorization|cookie|api_key|apikey)["']?\s*[:=]/i.test(trimmed)
+  ) {
     return mask(state);
   }
   return result;
@@ -113,8 +197,15 @@ function sanitizeValue(value: unknown, state: WorkState, depth: number, allowStr
       }
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (descriptor === undefined || !("value" in descriptor)) throw new TypeError("unsafe_input");
+      const explicitCustom =
+        (state.extra.length > 0 && isSensitiveKey(key, state.extra)) ||
+        isExactSensitiveKey(key, state.exact);
+      const isDefaultSensitive =
+        !explicitCustom &&
+        isSensitiveKey(key, state.keys) &&
+        !isBenignSensitiveMetadataKey(key, descriptor.value);
       const safeValue =
-        isSensitiveKey(key, state.keys) || isExactSensitiveKey(key, state.exact)
+        explicitCustom || isDefaultSensitive
           ? mask(state)
           : sanitizeValue(descriptor.value, state, depth + 1, allowStructured);
       Object.defineProperty(result, key, {
@@ -151,7 +242,7 @@ export function sanitizeTelemetry(value: unknown, options: TelemetrySanitization
       textBytes: 0,
       redactionCount: 0,
       seen: new WeakSet<object>(),
-      keys: [...DEFAULT_SENSITIVE_KEYS, ...extra],
+      keys: extra.length === 0 ? DEFAULT_SENSITIVE_KEYS : [...DEFAULT_SENSITIVE_KEYS, ...extra],
       extra,
       exact,
       maxTotalBytes

@@ -13,9 +13,10 @@ export interface DurableWorkerQueue extends ClaimTrackingWorkerQueue {
   enqueueInternal(name: string, payload: unknown, options?: WorkerJobOptions): Promise<void>;
   dequeueInternal(name: string): Promise<Record<string, unknown> | null>;
   failClaimedJobs(): Promise<void>;
-  transaction<Result>(
+  transaction<Result, Prefetched = undefined>(
     name: string,
-    work: (db: Queryable, queue: DurableWorkerQueue) => Promise<Result>
+    work: (db: Queryable, queue: DurableWorkerQueue, prefetched: Prefetched) => Promise<Result>,
+    prefetch?: (payload: Record<string, unknown>) => Promise<Prefetched>
   ): Promise<Result>;
 }
 
@@ -36,10 +37,14 @@ function skippedReason(result: unknown): (typeof processorSkipReasons)[number] |
 export function createDurableWorkerQueue(
   db: Queryable,
   redis: RedisQueueClient,
-  ownsRedis = true
+  ownsRedis = true,
+  options?: { redisFallbackIntervalMs?: number }
 ): DurableWorkerQueue {
   if (!db.transaction) throw new Error("worker_transactions_required");
   const store = createWorkerJobStore(db);
+  const redisFallbackIntervalMs =
+    options?.redisFallbackIntervalMs ?? (process.env["NODE_ENV"] === "test" ? 0 : 20_000);
+  const lastRedisProbeByQueue = new Map<string, number>();
   let pending: WorkerJobClaim | null = null;
   let heartbeat: NodeJS.Timeout | null = null;
   let renewal: Promise<void> | null = null;
@@ -55,7 +60,8 @@ export function createDurableWorkerQueue(
   async function dequeue(name: string): Promise<Record<string, unknown> | null> {
     if (pending) throw new Error("worker_claim_overlap");
     let claim = await store.claim(name);
-    if (
+    const nowMs = Date.now();
+    const shouldProbeLegacyRedis =
       !claim &&
       ![
         "sync-billing-contact",
@@ -67,8 +73,12 @@ export function createDurableWorkerQueue(
         "evaluate-incident-improvement",
         "publish-incident-lifecycle",
         "delete-retained-object"
-      ].includes(name)
-    ) {
+      ].includes(name) &&
+      (redisFallbackIntervalMs <= 0 ||
+        nowMs - (lastRedisProbeByQueue.get(name) ?? 0) >= redisFallbackIntervalMs);
+
+    if (shouldProbeLegacyRedis) {
+      lastRedisProbeByQueue.set(name, nowMs);
       const ingress = await (
         redis.claim as (name: string) => Promise<{
           claim_id?: string;
@@ -77,6 +87,8 @@ export function createDurableWorkerQueue(
         } | null>
       )(name);
       if (ingress) {
+        // Keep draining immediately while legacy Redis items exist.
+        lastRedisProbeByQueue.delete(name);
         // An explicit regeneration is a new request even if its source event is unchanged.
         // A recovered legacy Redis claim may repeat that build; generation/accounting remain idempotent.
         await store.enqueue(
@@ -148,7 +160,11 @@ export function createDurableWorkerQueue(
       }
     },
     dropClaimedJobs: clearClaim,
-    async transaction(name, work) {
+    async transaction<Result, Prefetched = undefined>(
+      name: string,
+      work: (db: Queryable, queue: DurableWorkerQueue, prefetched: Prefetched) => Promise<Result>,
+      prefetch?: (payload: Record<string, unknown>) => Promise<Prefetched>
+    ): Promise<Result> {
       // Claim before acquiring the transaction connection: this also works with a one-slot pool.
       const payload = await dequeue(name);
       let consumed = false;
@@ -159,12 +175,21 @@ export function createDurableWorkerQueue(
         return Promise.resolve(payload);
       };
       if (pending === null) {
-        return work(db, {
-          ...queue,
-          dequeue: takeClaim as WorkerQueue["dequeue"],
-          dequeueInternal: takeClaim
-        });
+        return work(
+          db,
+          {
+            ...queue,
+            dequeue: takeClaim as WorkerQueue["dequeue"],
+            dequeueInternal: takeClaim
+          },
+          undefined as Prefetched
+        );
       }
+      // Run slow network I/O (e.g. S3 object fetch + decompression) BEFORE opening a DB transaction.
+      const prefetched =
+        prefetch !== undefined && payload !== null
+          ? await prefetch(payload)
+          : (undefined as Prefetched);
       const active = pending;
       const result = await db.transaction!(async (connection) => {
         await connection.query("SET LOCAL statement_timeout = '30s'", []);
@@ -183,7 +208,7 @@ export function createDurableWorkerQueue(
             await txStore.enqueue(jobName, input, { dedupeKey: active.id, ...options });
           }
         };
-        const value = await work(tx, scoped);
+        const value = await work(tx, scoped, prefetched);
         await txStore.complete(active, skippedReason(value));
         return value;
       });

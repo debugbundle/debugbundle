@@ -68,12 +68,17 @@ export function createS3ObjectStoreClient(
         request.timeoutMs === undefined
           ? undefined
           : AbortSignal.timeout(z.number().int().min(100).max(60000).parse(request.timeoutMs));
+      const isCustomLocalEndpoint =
+        typeof input.endpoint === "string" &&
+        input.endpoint.trim().length > 0 &&
+        !/amazonaws\.com/i.test(input.endpoint);
       const command = new PutObjectCommand({
         Bucket: input.bucket,
         Key: request.key,
         Body: request.body,
         ContentType: request.contentType,
-        ContentEncoding: request.contentEncoding
+        ContentEncoding: request.contentEncoding,
+        ...(isCustomLocalEndpoint ? {} : { ServerSideEncryption: "AES256" })
       });
       if (signal === undefined) await s3.send(command);
       else await s3.send(command, { abortSignal: signal });

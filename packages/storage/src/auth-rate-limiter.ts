@@ -50,7 +50,8 @@ function normalizeRetryAfterMs(value: number | null, fallbackMs: number): number
 export function createRedisAuthRateLimiter(
   input: CreateRedisQueueClientInput
 ): OpenAiCoordinationService & { close(): Promise<void> } {
-  const redis = new Redis(input.redisUrl);
+  const ownsRedis = input.redisClient === undefined;
+  const redis = input.redisClient ?? new Redis(input.redisUrl);
   const windowMs = DEFAULT_WINDOW_MS;
   const script = `
 local key = KEYS[1]
@@ -238,7 +239,9 @@ return {1, 0}
     },
 
     async close(): Promise<void> {
-      await redis.quit();
+      if (ownsRedis) {
+        await redis.quit();
+      }
     }
   };
 }

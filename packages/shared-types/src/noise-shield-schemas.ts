@@ -10,7 +10,8 @@ export const NOISE_SHIELD_KEYS = [
   "filter_opaque_script_errors",
   "filter_browser_quirks_and_legacy",
   "smart_resource_filtering",
-  "demote_rate_limit_429"
+  "demote_rate_limit_429",
+  "threshold_transient_network_and_chunks"
 ] as const;
 
 export const NoiseShieldKeySchema = z.enum(NOISE_SHIELD_KEYS);
@@ -27,6 +28,7 @@ export interface NoiseShieldSettings {
   filter_browser_quirks_and_legacy: boolean;
   smart_resource_filtering: boolean;
   demote_rate_limit_429: boolean;
+  threshold_transient_network_and_chunks: boolean;
 }
 
 export const NoiseShieldSettingsSchema = z.object({
@@ -35,7 +37,8 @@ export const NoiseShieldSettingsSchema = z.object({
   filter_opaque_script_errors: z.boolean(),
   filter_browser_quirks_and_legacy: z.boolean(),
   smart_resource_filtering: z.boolean(),
-  demote_rate_limit_429: z.boolean()
+  demote_rate_limit_429: z.boolean(),
+  threshold_transient_network_and_chunks: z.boolean().default(true)
 });
 
 export const DEFAULT_NOISE_SHIELD: NoiseShieldSettings = {
@@ -44,8 +47,30 @@ export const DEFAULT_NOISE_SHIELD: NoiseShieldSettings = {
   filter_opaque_script_errors: true,
   filter_browser_quirks_and_legacy: true,
   smart_resource_filtering: true,
-  demote_rate_limit_429: true
+  demote_rate_limit_429: true,
+  threshold_transient_network_and_chunks: true
 };
+
+/**
+ * Browser-safe subset of Noise Shield published via `/v1/sdk/config` and relays.
+ * Never suppresses server 4xx/429 (Project Security retains full server visibility)
+ * and automatically disables any category covered by an explicit `allow` rule.
+ */
+export interface ClientNoiseShieldSettings {
+  filter_bots_and_crawlers: boolean;
+  filter_browser_extensions: boolean;
+  filter_opaque_script_errors: boolean;
+  filter_browser_quirks_and_legacy: boolean;
+  drop_hidden_resources: boolean;
+}
+
+export const ClientNoiseShieldSettingsSchema = z.object({
+  filter_bots_and_crawlers: z.boolean(),
+  filter_browser_extensions: z.boolean(),
+  filter_opaque_script_errors: z.boolean(),
+  filter_browser_quirks_and_legacy: z.boolean(),
+  drop_hidden_resources: z.boolean()
+});
 
 export interface NoiseShieldOverrides {
   filter_bots_and_crawlers?: boolean | null | undefined;
@@ -54,6 +79,7 @@ export interface NoiseShieldOverrides {
   filter_browser_quirks_and_legacy?: boolean | null | undefined;
   smart_resource_filtering?: boolean | null | undefined;
   demote_rate_limit_429?: boolean | null | undefined;
+  threshold_transient_network_and_chunks?: boolean | null | undefined;
 }
 
 export const NoiseShieldOverridesSchema = z
@@ -63,7 +89,8 @@ export const NoiseShieldOverridesSchema = z
     filter_opaque_script_errors: z.boolean().nullable().optional(),
     filter_browser_quirks_and_legacy: z.boolean().nullable().optional(),
     smart_resource_filtering: z.boolean().nullable().optional(),
-    demote_rate_limit_429: z.boolean().nullable().optional()
+    demote_rate_limit_429: z.boolean().nullable().optional(),
+    threshold_transient_network_and_chunks: z.boolean().nullable().optional()
   })
   .strict();
 
@@ -148,6 +175,9 @@ export function resolveNoiseShield(
     smart_resource_filtering:
       overrides?.smart_resource_filtering ?? DEFAULT_NOISE_SHIELD.smart_resource_filtering,
     demote_rate_limit_429:
-      overrides?.demote_rate_limit_429 ?? DEFAULT_NOISE_SHIELD.demote_rate_limit_429
+      overrides?.demote_rate_limit_429 ?? DEFAULT_NOISE_SHIELD.demote_rate_limit_429,
+    threshold_transient_network_and_chunks:
+      overrides?.threshold_transient_network_and_chunks ??
+      DEFAULT_NOISE_SHIELD.threshold_transient_network_and_chunks
   };
 }

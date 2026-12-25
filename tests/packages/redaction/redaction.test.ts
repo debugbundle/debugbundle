@@ -152,6 +152,107 @@ describe("mandatory telemetry sanitization", () => {
     const urlResult = sanitizeTelemetry(`https://example.test/?${hostileKey}=value&route=checkout`);
     expect(urlResult).toMatchObject({ ok: true, value: "https://example.test/?route=checkout" });
   });
+
+  it("redacts acronym-prefixed camelCase keys, underscored text labels, DB URLs, JWTs, provider tokens, webhook secrets, SSNs, leading-whitespace JSON, and form bodies", () => {
+    const fakeJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyXzEyMyJ9.signature_abcdef12345";
+    const fakeGh = `ghp_${"A".repeat(36)}`;
+    const fakeAws = "AKIAIOSFODNN7EXAMPLE";
+    const fakeStripe = ["sk", "live", "51AbCdEfGhIjKlMnOpQrStUv"].join("_");
+    const fakeOpenAi = `sk-proj-${"x".repeat(24)}`;
+    const fakeGoogle = `AIza${"B".repeat(35)}`;
+    const fakeWhsec = `dbundle_whsec_${"c".repeat(32)}`;
+    const fakeAsec = `dbundle_asec_${"d".repeat(32)}`;
+    const result = sanitizeTelemetry({
+      DBPassword: "secret",
+      JWTToken: "secret",
+      HTTPAuthorization: "secret",
+      SSLPrivateKey: "secret",
+      SSNNumber: "secret",
+      OTPCode: "123456",
+      CVVCode: "999",
+      PINCode: "0000",
+      text: `user_password=hunter2 db_secret=topsecret ${fakeWhsec} ${fakeAsec} ${fakeJwt} ${fakeGh} ${fakeAws} ${fakeStripe} ${fakeOpenAi} ${fakeGoogle}`,
+      dbEndpoint: "postgres://admin:SuperSecretPass@prod-db.internal:5432/app?sslmode=require",
+      cacheEndpoint: "redis://:myRedisSecret@cache.internal:6379/0",
+      mongoEndpoint: "mongodb+srv://root:mongoPass123@cluster0.example.mongodb.net/prod",
+      redisUrl: "redis://:secret@cache.internal:6379/0",
+      slackWebhook: ["https://hooks.slack.com", "services", "T00000000", "B00000000", "XXXXXXXXXXXXXXXXXXXXXXXX"].join("/"),
+      discordWebhook: "https://discord.com/api/webhooks/1234567890/super_secret_token_xyz",
+      customerNote: "Customer ID is 123-45-6789 on 2026-12-25",
+      authLine: "Basic dXNlcjpwYXNz== and Basic YTpi",
+      encryptedPem: "-----BEGIN ENCRYPTED PRIVATE KEY-----\nabc\n-----END ENCRYPTED PRIVATE KEY-----",
+      paddedJson: '  {"user_password": "hunter2", "route": "/checkout"}',
+      formBody: "grant_type=password&username=alice&user_password=hunter2&scope=read",
+      percentWithLiteral: "token%3Dabc 100% done api_key%3Dmysecret123"
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toEqual({
+      DBPassword: "[REDACTED]",
+      JWTToken: "[REDACTED]",
+      HTTPAuthorization: "[REDACTED]",
+      SSLPrivateKey: "[REDACTED]",
+      SSNNumber: "[REDACTED]",
+      OTPCode: "[REDACTED]",
+      CVVCode: "[REDACTED]",
+      PINCode: "[REDACTED]",
+      text: "user_password=[REDACTED] db_secret=[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]",
+      dbEndpoint: "postgres://REDACTED@prod-db.internal:5432/app?sslmode=require",
+      cacheEndpoint: "redis://REDACTED@cache.internal:6379/0",
+      mongoEndpoint: "mongodb+srv://REDACTED@cluster0.example.mongodb.net/prod",
+      redisUrl: "[REDACTED]",
+      slackWebhook: "https://hooks.slack.com/services/[REDACTED]",
+      discordWebhook: "https://discord.com/api/webhooks/1234567890/[REDACTED]",
+      customerNote: "Customer ID is [REDACTED] on 2026-12-25",
+      authLine: "Basic [REDACTED] and Basic [REDACTED]",
+      encryptedPem: "[REDACTED]",
+      paddedJson: '{"user_password":"[REDACTED]","route":"/checkout"}',
+      formBody: "grant_type=password&username=alice&user_password=[REDACTED]&scope=read",
+      percentWithLiteral: "token=[REDACTED] 100% done api_key=[REDACTED]"
+    });
+  });
+
+  it("preserves benign non-secret scalar metadata while still redacting actual secrets", () => {
+    const result = sanitizeTelemetry({
+      token_count: 1520,
+      prompt_token_count: 420,
+      has_password: true,
+      password_reset_required: true,
+      password_length: 14,
+      phone_verified: false,
+      cookie_consent: true,
+      cookie_samesite: "lax",
+      authorization_status: "denied",
+      token_type: "bearer",
+      cache_expiry: 3600,
+      cert_expiry: "2027-01-01T00:00:00Z",
+      // Must STILL redact:
+      expiry: "01/30",
+      card_expiry: "01/30",
+      token_count_leak: ["sk", "live", "51AbCdEfGhIjKlMnOpQrStUv"].join("_"),
+      token_count_str: "arbitrary-secret-value"
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toEqual({
+      token_count: 1520,
+      prompt_token_count: 420,
+      has_password: true,
+      password_reset_required: true,
+      password_length: 14,
+      phone_verified: false,
+      cookie_consent: true,
+      cookie_samesite: "lax",
+      authorization_status: "denied",
+      token_type: "bearer",
+      cache_expiry: 3600,
+      cert_expiry: "2027-01-01T00:00:00Z",
+      expiry: "[REDACTED]",
+      card_expiry: "[REDACTED]",
+      token_count_leak: "[REDACTED]",
+      token_count_str: "[REDACTED]"
+    });
+  });
 });
 
 describe("redaction", () => {

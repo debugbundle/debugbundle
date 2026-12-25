@@ -27,6 +27,7 @@ export function createMetadataBundles(
   | "listProbeEventCandidatesForServiceWindow"
   | "listLogEventCandidatesForServiceWindow"
   | "listRequestEventCandidatesForServiceWindow"
+  | "listCrossServiceTraceCandidates"
   | "listEvidenceContextCandidates"
 > {
   return {
@@ -37,9 +38,43 @@ export function createMetadataBundles(
         deploy_version: string;
         branch: string;
         deployed_at: string;
+        previous_commit_sha?: string | null;
+        previous_deploy_version?: string | null;
+        github_repo_full_name?: string | null;
       }>(
         `
-        SELECT d.commit_sha, d.version AS deploy_version, d.branch, d.deployed_at::text AS deployed_at
+        SELECT
+          d.commit_sha,
+          d.version AS deploy_version,
+          d.branch,
+          d.deployed_at::text AS deployed_at,
+          (
+            SELECT prev.commit_sha
+            FROM deployments prev
+            WHERE prev.project_id = d.project_id
+              AND prev.service_id = d.service_id
+              AND prev.environment = d.environment
+              AND (prev.deployed_at < d.deployed_at OR (prev.deployed_at = d.deployed_at AND prev.source_event_id < d.source_event_id))
+            ORDER BY prev.deployed_at DESC, prev.source_event_id DESC
+            LIMIT 1
+          ) AS previous_commit_sha,
+          (
+            SELECT prev.version
+            FROM deployments prev
+            WHERE prev.project_id = d.project_id
+              AND prev.service_id = d.service_id
+              AND prev.environment = d.environment
+              AND (prev.deployed_at < d.deployed_at OR (prev.deployed_at = d.deployed_at AND prev.source_event_id < d.source_event_id))
+            ORDER BY prev.deployed_at DESC, prev.source_event_id DESC
+            LIMIT 1
+          ) AS previous_deploy_version,
+          (
+            SELECT pgr.repo_full_name
+            FROM project_github_repos pgr
+            WHERE pgr.project_id = d.project_id
+            ORDER BY pgr.created_at ASC, pgr.id ASC
+            LIMIT 1
+          ) AS github_repo_full_name
         FROM deployments d
         WHERE d.project_id = $1 AND d.service_id = $2 AND d.environment = $3
           AND d.deployed_at <= $4::timestamptz
@@ -310,19 +345,34 @@ export function createMetadataBundles(
     async listProbeEventCandidatesForServiceWindow(input): Promise<ProbeEventCandidateReference[]> {
       const result = await db.query<ProbeEventCandidateReference & Record<string, unknown>>(
         `
-          SELECT
-            ie.event_id,
-            ie.occurred_at::text AS occurred_at
-          FROM incident_events ie
-          JOIN incidents i ON i.id = ie.incident_id
-          LEFT JOIN services s ON s.id = i.service_id
-          WHERE i.project_id = $1
-            AND i.environment = $2
-            AND COALESCE(s.name, 'unknown') = ANY(debugbundle_service_input_names($1,$3))
-            AND ie.event_type = 'probe_event'
-            AND ie.occurred_at >= $4::timestamptz
-            AND ie.occurred_at <= $5::timestamptz
-          ORDER BY ie.occurred_at ASC, ie.event_id ASC
+          SELECT event_id, occurred_at FROM (
+            SELECT
+              ie.event_id,
+              ie.occurred_at::text AS occurred_at
+            FROM incident_events ie
+            JOIN incidents i ON i.id = ie.incident_id
+            LEFT JOIN services s ON s.id = i.service_id
+            WHERE i.project_id = $1
+              AND i.environment = $2
+              AND COALESCE(s.name, 'unknown') = ANY(debugbundle_service_input_names($1,$3))
+              AND ie.event_type = 'probe_event'
+              AND ie.occurred_at >= $4::timestamptz
+              AND ie.occurred_at <= $5::timestamptz
+            UNION
+            SELECT
+              ice.event_id,
+              ice.occurred_at::text AS occurred_at
+            FROM incident_context_events ice
+            WHERE ice.project_id = $1
+              AND ice.environment = $2
+              AND ice.service_name = ANY(debugbundle_service_input_names($1,$3))
+              AND ice.event_type = 'probe_event'
+              AND ice.occurred_at >= $4::timestamptz
+              AND ice.occurred_at <= $5::timestamptz
+              AND ice.expires_at > now()
+          ) candidates
+          ORDER BY occurred_at ASC, event_id ASC
+          LIMIT 100
         `,
         [
           input.project_id,
@@ -339,20 +389,35 @@ export function createMetadataBundles(
     async listLogEventCandidatesForServiceWindow(input): Promise<LogEventCandidateReference[]> {
       const result = await db.query<LogEventCandidateReference & Record<string, unknown>>(
         `
-          SELECT
-            ie.event_id,
-            ie.occurred_at::text AS occurred_at
-          FROM incident_events ie
-          JOIN incidents i ON i.id = ie.incident_id
-          LEFT JOIN services s ON s.id = i.service_id
-          WHERE i.project_id = $1
-            AND i.environment = $2
-            AND COALESCE(s.name, 'unknown') = ANY(debugbundle_service_input_names($1,$3))
-            AND ie.event_type = 'log_event'
-            AND ie.is_sampled = true
-            AND ie.occurred_at >= $4::timestamptz
-            AND ie.occurred_at <= $5::timestamptz
-          ORDER BY ie.occurred_at ASC, ie.event_id ASC
+          SELECT event_id, occurred_at FROM (
+            SELECT
+              ie.event_id,
+              ie.occurred_at::text AS occurred_at
+            FROM incident_events ie
+            JOIN incidents i ON i.id = ie.incident_id
+            LEFT JOIN services s ON s.id = i.service_id
+            WHERE i.project_id = $1
+              AND i.environment = $2
+              AND COALESCE(s.name, 'unknown') = ANY(debugbundle_service_input_names($1,$3))
+              AND ie.event_type = 'log_event'
+              AND ie.is_sampled = true
+              AND ie.occurred_at >= $4::timestamptz
+              AND ie.occurred_at <= $5::timestamptz
+            UNION
+            SELECT
+              ice.event_id,
+              ice.occurred_at::text AS occurred_at
+            FROM incident_context_events ice
+            WHERE ice.project_id = $1
+              AND ice.environment = $2
+              AND ice.service_name = ANY(debugbundle_service_input_names($1,$3))
+              AND ice.event_type = 'log_event'
+              AND ice.occurred_at >= $4::timestamptz
+              AND ice.occurred_at <= $5::timestamptz
+              AND ice.expires_at > now()
+          ) candidates
+          ORDER BY occurred_at ASC, event_id ASC
+          LIMIT 100
         `,
         [
           input.project_id,
@@ -363,6 +428,35 @@ export function createMetadataBundles(
         ]
       );
 
+      return result.rows;
+    },
+
+    async listCrossServiceTraceCandidates(input) {
+      const limit = Math.max(1, Math.min(50, Math.trunc(input.limit ?? 30)));
+      const result = await db.query<{
+        event_id: string;
+        event_type: string;
+        service_name: string;
+        object_key: string;
+        occurred_at: string;
+      }>(
+        `
+          SELECT
+            ice.event_id::text AS event_id,
+            ice.event_type,
+            ice.service_name,
+            ice.object_key,
+            ice.occurred_at::text AS occurred_at
+          FROM incident_context_events ice
+          WHERE ice.project_id = $1::uuid
+            AND ice.environment = $2
+            AND ice.trace_id = $3
+            AND ice.expires_at > now()
+          ORDER BY ice.occurred_at ASC, ice.event_id ASC
+          LIMIT $4
+        `,
+        [input.project_id, input.environment, input.trace_id, limit]
+      );
       return result.rows;
     },
 

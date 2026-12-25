@@ -1,5 +1,11 @@
 import { readMonthlyAlertDeliveryUsage } from "./alert-delivery-admission.js";
 import { readBillingUsageContext } from "./billing-usage-context.js";
+import {
+  createBillingSingleMeterStore,
+  type BillingSingleMeterStore,
+  type ProjectBundleCapRecord,
+  type SingleMeterAllowance
+} from "./billing-single-meter.js";
 import { readWebhookDeliveryUsage } from "./webhook-delivery-admission.js";
 import { readBundleRequestUsage } from "./bundle-request-admission.js";
 import { readProbeActivationUsage } from "./probe-activation-usage-schema.js";
@@ -116,7 +122,9 @@ export interface TrialLifecycleBillingStore {
   }): Promise<boolean>;
 }
 
-export interface BillingStore {
+export type { ProjectBundleCapRecord, SingleMeterAllowance };
+
+export interface BillingStore extends BillingSingleMeterStore {
   getBillingSummaryForOrganization(input: {
     organization_id: string;
     now: string;
@@ -499,6 +507,7 @@ export function createPostgresBillingStore(
   }
 
   return {
+    ...createBillingSingleMeterStore(db),
     getBillingSummaryForOrganization,
     recordTrialLifecycleEvent,
 
@@ -510,14 +519,20 @@ export function createPostgresBillingStore(
           SELECT
             id::text AS organization_id,
             COALESCE(plan, 'free') AS current_plan,
-            (to_jsonb(organizations) ->> 'trial_plan') AS trial_plan,
-            (to_jsonb(organizations) ->> 'trial_started_at') AS trial_started_at,
-            (to_jsonb(organizations) ->> 'trial_ends_at') AS trial_ends_at,
-            (to_jsonb(organizations) ->> 'trial_converted_at') AS trial_converted_at,
-            (to_jsonb(organizations) ->> 'trial_expired_at') AS trial_expired_at
+            trial_plan,
+            trial_started_at::text AS trial_started_at,
+            trial_ends_at::text AS trial_ends_at,
+            trial_converted_at::text AS trial_converted_at,
+            trial_expired_at::text AS trial_expired_at
           FROM organizations
-          WHERE (to_jsonb(organizations) ->> 'trial_started_at') IS NOT NULL
-          ORDER BY (to_jsonb(organizations) ->> 'trial_started_at')::timestamptz ASC, id ASC
+          WHERE trial_started_at IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM trial_lifecycle_events tle
+              WHERE tle.organization_id = organizations.id
+                AND tle.event_type = 'trial_started_email'
+            )
+          ORDER BY trial_started_at ASC, id ASC
           LIMIT $1
         `,
         params: [input.limit],
@@ -542,17 +557,23 @@ export function createPostgresBillingStore(
           SELECT
             id::text AS organization_id,
             COALESCE(plan, 'free') AS current_plan,
-            (to_jsonb(organizations) ->> 'trial_plan') AS trial_plan,
-            (to_jsonb(organizations) ->> 'trial_started_at') AS trial_started_at,
-            (to_jsonb(organizations) ->> 'trial_ends_at') AS trial_ends_at,
-            (to_jsonb(organizations) ->> 'trial_converted_at') AS trial_converted_at,
-            (to_jsonb(organizations) ->> 'trial_expired_at') AS trial_expired_at
+            trial_plan,
+            trial_started_at::text AS trial_started_at,
+            trial_ends_at::text AS trial_ends_at,
+            trial_converted_at::text AS trial_converted_at,
+            trial_expired_at::text AS trial_expired_at
           FROM organizations
-          WHERE COALESCE(to_jsonb(organizations) ->> 'billing_state', '') = 'trialing'
-            AND COALESCE(to_jsonb(organizations) ->> 'stripe_subscription_id', '') = ''
-            AND (to_jsonb(organizations) ->> 'trial_ends_at')::timestamptz > $1::timestamptz + ($3::text)::interval
-            AND (to_jsonb(organizations) ->> 'trial_ends_at')::timestamptz <= $1::timestamptz + ($2::text || ' days')::interval
-          ORDER BY (to_jsonb(organizations) ->> 'trial_ends_at')::timestamptz ASC, id ASC
+          WHERE billing_state = 'trialing'
+            AND COALESCE(stripe_subscription_id, '') = ''
+            AND trial_ends_at > $1::timestamptz + ($3::text)::interval
+            AND trial_ends_at <= $1::timestamptz + ($2::text || ' days')::interval
+            AND NOT EXISTS (
+              SELECT 1
+              FROM trial_lifecycle_events tle
+              WHERE tle.organization_id = organizations.id
+                AND tle.event_type = '${eventType}'
+            )
+          ORDER BY trial_ends_at ASC, id ASC
           LIMIT $4
         `,
         params: [input.now, input.reminder_days, lowerBound, input.limit],
@@ -567,16 +588,22 @@ export function createPostgresBillingStore(
           SELECT
             id::text AS organization_id,
             COALESCE(plan, 'free') AS current_plan,
-            (to_jsonb(organizations) ->> 'trial_plan') AS trial_plan,
-            (to_jsonb(organizations) ->> 'trial_started_at') AS trial_started_at,
-            (to_jsonb(organizations) ->> 'trial_ends_at') AS trial_ends_at,
-            (to_jsonb(organizations) ->> 'trial_converted_at') AS trial_converted_at,
-            (to_jsonb(organizations) ->> 'trial_expired_at') AS trial_expired_at
+            trial_plan,
+            trial_started_at::text AS trial_started_at,
+            trial_ends_at::text AS trial_ends_at,
+            trial_converted_at::text AS trial_converted_at,
+            trial_expired_at::text AS trial_expired_at
           FROM organizations
-          WHERE COALESCE(to_jsonb(organizations) ->> 'billing_state', '') = 'trialing'
-            AND COALESCE(to_jsonb(organizations) ->> 'stripe_subscription_id', '') = ''
-            AND (to_jsonb(organizations) ->> 'trial_ends_at')::timestamptz <= $1::timestamptz
-          ORDER BY (to_jsonb(organizations) ->> 'trial_ends_at')::timestamptz ASC, id ASC
+          WHERE billing_state = 'trialing'
+            AND COALESCE(stripe_subscription_id, '') = ''
+            AND trial_ends_at <= $1::timestamptz
+            AND NOT EXISTS (
+              SELECT 1
+              FROM trial_lifecycle_events tle
+              WHERE tle.organization_id = organizations.id
+                AND tle.event_type = 'trial_expired'
+            )
+          ORDER BY trial_ends_at ASC, id ASC
           LIMIT $2
         `,
         params: [input.now, input.limit],
@@ -593,14 +620,20 @@ export function createPostgresBillingStore(
           SELECT
             id::text AS organization_id,
             COALESCE(plan, 'free') AS current_plan,
-            (to_jsonb(organizations) ->> 'trial_plan') AS trial_plan,
-            (to_jsonb(organizations) ->> 'trial_started_at') AS trial_started_at,
-            (to_jsonb(organizations) ->> 'trial_ends_at') AS trial_ends_at,
-            (to_jsonb(organizations) ->> 'trial_converted_at') AS trial_converted_at,
-            (to_jsonb(organizations) ->> 'trial_expired_at') AS trial_expired_at
+            trial_plan,
+            trial_started_at::text AS trial_started_at,
+            trial_ends_at::text AS trial_ends_at,
+            trial_converted_at::text AS trial_converted_at,
+            trial_expired_at::text AS trial_expired_at
           FROM organizations
-          WHERE (to_jsonb(organizations) ->> 'trial_converted_at') IS NOT NULL
-          ORDER BY (to_jsonb(organizations) ->> 'trial_converted_at')::timestamptz ASC, id ASC
+          WHERE trial_converted_at IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1
+              FROM trial_lifecycle_events tle
+              WHERE tle.organization_id = organizations.id
+                AND tle.event_type = 'trial_converted_email'
+            )
+          ORDER BY trial_converted_at ASC, id ASC
           LIMIT $1
         `,
         params: [input.limit],
@@ -629,12 +662,12 @@ export function createPostgresBillingStore(
               trial_plan = $2,
               trial_started_at = $3::timestamptz,
               trial_ends_at = $4::timestamptz,
-              trial_used_at = COALESCE((to_jsonb(organizations) ->> 'trial_used_at')::timestamptz, $3::timestamptz),
+              trial_used_at = COALESCE(trial_used_at, $3::timestamptz),
               trial_expired_at = NULL
             WHERE id = $1
               AND COALESCE(plan, 'free') = 'free'
-              AND (to_jsonb(organizations) ->> 'trial_used_at') IS NULL
-              AND COALESCE(to_jsonb(organizations) ->> 'billing_state', '') <> 'trialing'
+              AND trial_used_at IS NULL
+              AND COALESCE(billing_state, '') <> 'trialing'
             RETURNING id::text AS id
           `,
           [input.organization_id, input.target_plan, input.started_at, input.ends_at]
@@ -697,11 +730,11 @@ export function createPostgresBillingStore(
               SELECT
                 id::text AS id,
                 COALESCE(plan, 'free') AS plan,
-                (to_jsonb(organizations) ->> 'billing_state') AS billing_state,
-                (to_jsonb(organizations) ->> 'stripe_subscription_id') AS stripe_subscription_id,
-                (to_jsonb(organizations) ->> 'trial_plan') AS trial_plan,
-                (to_jsonb(organizations) ->> 'trial_started_at') AS trial_started_at,
-                (to_jsonb(organizations) ->> 'trial_ends_at') AS trial_ends_at
+                billing_state,
+                stripe_subscription_id,
+                trial_plan,
+                trial_started_at::text AS trial_started_at,
+                trial_ends_at::text AS trial_ends_at
               FROM organizations
               WHERE id = $1
               FOR UPDATE
@@ -805,11 +838,11 @@ export function createPostgresBillingStore(
               billing_state = 'trial_expired',
               billing_period_starts_at = NULL,
               billing_period_ends_at = NULL,
-              trial_expired_at = COALESCE((to_jsonb(organizations) ->> 'trial_expired_at')::timestamptz, $2::timestamptz)
+              trial_expired_at = COALESCE(trial_expired_at, $2::timestamptz)
             WHERE id = $1
-              AND COALESCE(to_jsonb(organizations) ->> 'billing_state', '') = 'trialing'
-              AND (to_jsonb(organizations) ->> 'trial_ends_at')::timestamptz <= $2::timestamptz
-              AND COALESCE(to_jsonb(organizations) ->> 'stripe_subscription_id', '') = ''
+              AND billing_state = 'trialing'
+              AND trial_ends_at <= $2::timestamptz
+              AND COALESCE(stripe_subscription_id, '') = ''
             RETURNING id::text AS id
           `,
           [input.organization_id, input.now]

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildReproduction } from "../../../packages/repro-engine/src/index.js";
+import { buildReproduction, buildReproductionV2 } from "../../../packages/repro-engine/src/index.js";
 import {
   createBundleWithAbsentBodyRequestContext,
   createBundleWithEmptyJsonArrayRequestBody,
@@ -523,5 +523,65 @@ describe("repro-engine replay semantics", () => {
       token: ["[REDACTED]", -1, 2.75, "[REDACTED] fallback"]
     });
     expect(stringLiteralArtifacts.json_spec.query).not.toEqual(numericArtifacts.json_spec.query);
+  });
+
+  it("handles case-insensitive Host headers, strips header-name newlines, and calibrates buildReproductionV2 confidence", (): void => {
+    const baseBundle = createBundleWithRequestContext();
+    baseBundle.context.request = {
+      ...baseBundle.context.request!,
+      headers: {
+        Host: "api.example.com",
+        "X-Forwarded-Proto": "https",
+        Authorization: "[REDACTED]",
+        "X-Bad\r\nHeader": "ok"
+      },
+      body: { amount: 42, password: "[REDACTED]" }
+    };
+
+    const repro = buildReproduction(baseBundle);
+    expect(repro.possible).toBe(true);
+    expect(repro.artifacts?.json_spec?.url).toContain("https://api.example.com/checkout");
+    expect(repro.artifacts?.curl).not.toContain("\r");
+    expect(repro.artifacts?.curl).not.toContain("\n");
+
+    const v2 = buildReproductionV2(baseBundle);
+    expect(v2.is_mutating).toBe(true);
+    expect(v2.confidence_level).toBe("low");
+    expect(v2.confidence).toBe(0.35);
+    expect(v2.required_placeholders).toEqual(["body.password", "header.authorization"]);
+    expect(v2.artifacts?.curl).toContain("${DEBUGBUNDLE_TARGET_URL:-https://api.example.com}");
+  });
+
+  it("generates deterministic Playwright steps for frontend incidents without backend request context", (): void => {
+    const bundle = createBundleWithRequestContext();
+    bundle.context.request = null;
+    bundle.context.frontend = {
+      version: 1,
+      route_changes: [{ from: "/", to: "/checkout", ts: "2026-12-25T00:00:00.000Z" }],
+      clicks: [{ selector: "button#pay-now", label: "Pay", ts: "2026-12-25T00:00:01.000Z" }],
+      form_submissions: [],
+      console_logs: [],
+      network_requests: [
+        {
+          method: "POST",
+          url: "/api/charge",
+          status: 500,
+          ts: "2026-12-25T00:00:02.000Z"
+        }
+      ],
+      exceptions: [],
+      dom_context: null
+    };
+
+    const repro = buildReproduction(bundle);
+    expect(repro.possible).toBe(true);
+    expect(repro.confidence_level).toBe("medium");
+    expect(repro.reason).toBe("frontend_interaction_context_available");
+    expect(repro.artifacts?.playwright).toContain('page.locator("button#pay-now").first().click()');
+    expect(repro.artifacts?.steps).toEqual([
+      "Navigate to /checkout",
+      "Click button#pay-now",
+      "Observe network failure: POST /api/charge -> HTTP 500"
+    ]);
   });
 });

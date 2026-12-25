@@ -28,9 +28,12 @@ describe("ProjectAvatar component", () => {
       />
     );
 
+    const avatarSlot = container.querySelector('[data-slot="project-avatar"]') as HTMLElement;
+    expect(avatarSlot).not.toHaveClass("border", "border-border/60", "bg-background");
     const img = container.querySelector("img");
     expect(img).not.toBeNull();
     expect(img?.getAttribute("src")).toContain("/v1/projects/proj_1/icon?v=1");
+    expect(img).toHaveClass("object-contain");
 
     // Broken image falls back cleanly to 2-letter initials inheriting the project color tag
     fireEvent.error(img!);

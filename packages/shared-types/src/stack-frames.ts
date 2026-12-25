@@ -36,12 +36,14 @@ function frame(
       text
     ) || /^debugbundle::/.test(fn ?? "")
       ? "sdk"
-      : /(?:^|[/\\])(?:node_modules|vendor|site-packages|\.venv|gems)[/\\]|^node:|\b(?:java|javax|jdk|sun|kotlin|kotlinx)\./.test(
+      : /(?:^|[/\\])(?:node_modules|vendor|site-packages|\.venv|gems)[/\\]|^node:|webpack-internal:|next[/\\]dist[/\\]|\b(?:java|javax|jdk|sun|kotlin|kotlinx|androidx|System|Microsoft)\.|(?<![A-Za-z0-9_.-])android\.(?:app|os|view|content|widget|net|graphics|database|webkit|media|util)\./.test(
             text
           ) || /^(?:axum|actix_web|actix_http|tokio|tower)::/.test(fn ?? "")
         ? "framework"
         : safeFile !== null &&
-            /(?:^|[/\\])(?:src|app|srv)[/\\]/.test(safeFile) &&
+            /(?:^|[/\\])(?:src|app|srv|packages|lib|pages|routes|cmd|internal|api|server|client|components|features|modules|controllers|services|handlers|views|models|utils)[/\\]/.test(
+              safeFile
+            ) &&
             !/^https?:\/\//.test(safeFile)
           ? "application"
           : "unknown";

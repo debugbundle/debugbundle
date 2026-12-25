@@ -151,6 +151,9 @@ export interface GroupIncidentJob {
   service_name: string;
   environment: string;
   fingerprint: string;
+  fingerprint_aliases?: string[];
+  event_release_version?: string | null;
+  log_level?: string | null;
   alert_notification_key?: string;
   alert_coalescing_window_seconds?: number;
   alert_coalescing_key?: string;
@@ -215,6 +218,7 @@ export interface EvaluateAlertsJob {
   environment: string;
   severity: "low" | "medium" | "high" | "critical";
   regression_deploy?: RegressionDeployCorrelation | null;
+  regression_count_24h?: number;
 }
 
 export interface DeliverAlertEmailDigestJob {
@@ -248,6 +252,7 @@ export interface CleanupRetentionJob {
 
 export interface CreateRedisQueueClientInput {
   redisUrl: string;
+  redisClient?: import("ioredis").Redis;
   snapshotStore?: Queryable;
   frequencySnapshotIntervalSeconds?: number;
 }

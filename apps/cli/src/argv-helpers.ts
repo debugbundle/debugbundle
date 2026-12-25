@@ -58,9 +58,21 @@ export function parseArgv(argv: string[]): ParsedArgv {
       token === "--github-device" ||
       token === "--clear-color-tag" ||
       token === "--clear-description" ||
-      token === "--clear-repository"
+      token === "--clear-repository" ||
+      token === "--compact"
     ) {
       options.set(token.slice(2), true);
+      continue;
+    }
+
+    if (token === "--source-maps") {
+      const nextToken = argv[index + 1];
+      if (nextToken !== undefined && !nextToken.startsWith("--") && nextToken.length > 0) {
+        options.set("source-maps", nextToken);
+        index += 1;
+      } else {
+        options.set("source-maps", true);
+      }
       continue;
     }
 

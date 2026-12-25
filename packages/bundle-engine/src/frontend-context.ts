@@ -341,12 +341,12 @@ export function buildFrontendContext(envelopes: EventEnvelope[]): BundleV1["cont
 
   return {
     version: 1,
-    route_changes: routeChanges,
-    clicks,
-    form_submissions: formSubmissions,
-    console_logs: consoleLogs,
-    network_requests: networkRequests,
-    exceptions,
+    route_changes: routeChanges.slice(-30),
+    clicks: clicks.slice(-50),
+    form_submissions: formSubmissions.slice(-20),
+    console_logs: consoleLogs.slice(-50),
+    network_requests: networkRequests.slice(-50),
+    exceptions: exceptions.slice(-30),
     dom_context: domContext
   };
 }

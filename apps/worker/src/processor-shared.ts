@@ -95,6 +95,19 @@ export type ProcessedEventStore = Pick<StoredEventReceipts, "upsertProcessedEven
   Partial<Pick<StoredEventReceipts, "hasProcessedEvent">>;
 
 export interface NormalizeWorkerDependencies {
+  prefetchedRawBody?: Buffer;
+  prefetchedObjectMissing?: boolean;
+  recordIncidentContextEvent?: (input: {
+    event_id: string;
+    project_id: string;
+    environment: string;
+    service_name: string;
+    event_type: string;
+    trace_id?: string | null;
+    request_id?: string | null;
+    object_key: string;
+    occurred_at: string;
+  }) => Promise<void>;
   recordEvidenceContext?: (
     projectId: string,
     event: EventEnvelope,
@@ -189,7 +202,8 @@ export interface GroupIncidentWorkerDependencies {
   noiseShieldStore?: Pick<
     NoiseShieldStore,
     "evaluateNoiseShieldThresholdGate" | "consumeNoiseShieldThresholdEvents"
-  >;
+  > &
+    Partial<Pick<NoiseShieldStore, "recordNoiseShieldEvent">>;
   frequencyCounter: IncidentFrequencyCounter;
   lifecycleWebhookPublisher: IncidentLifecycleWebhookPublisher;
   githubDispatchPublisher?: IncidentLifecycleGitHubDispatchPublisher;
@@ -216,6 +230,7 @@ export interface BuildBundleWorkerDependencies {
         | "listProbeEventCandidatesForServiceWindow"
         | "listLogEventCandidatesForServiceWindow"
         | "listRequestEventCandidatesForServiceWindow"
+        | "listCrossServiceTraceCandidates"
         | "listEvidenceContextCandidates"
         | "hasBundleGenerationForSourceEvent"
         | "markBundleGenerationFailure"
@@ -223,7 +238,8 @@ export interface BuildBundleWorkerDependencies {
       >
     >;
   objectStore: ObjectStoreClient & Partial<ObjectStoreReader>;
-  billingStore?: Pick<BillingStore, "getBillingSummaryForProject">;
+  billingStore?: Pick<BillingStore, "getBillingSummaryForProject"> &
+    Partial<Pick<BillingStore, "getBundleCapForProject">>;
   operationalEmailDeliveryStore?: Pick<
     OperationalEmailDeliveryStore,
     "queueProjectOperationalEmailDelivery"
@@ -518,7 +534,8 @@ export interface EvaluateAlertsWorkerDependencies extends WorkerAccountAnalytics
   queue: WorkerQueue;
   alertStore: AlertDeliveryStore;
   alertTransport: AlertDeliveryTransport;
-  billingStore?: Pick<BillingStore, "getBillingSummaryForProject">;
+  billingStore?: Pick<BillingStore, "getBillingSummaryForProject"> &
+    Partial<Pick<BillingStore, "getAlertAllowanceForProject">>;
   operationalEmailDeliveryStore?: Pick<
     OperationalEmailDeliveryStore,
     "queueProjectOperationalEmailDelivery"

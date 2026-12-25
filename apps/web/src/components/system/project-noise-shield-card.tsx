@@ -26,7 +26,8 @@ const DEFAULT_SHIELD_SETTINGS: NoiseShieldSettings = {
   filter_opaque_script_errors: true,
   filter_browser_quirks_and_legacy: true,
   smart_resource_filtering: true,
-  demote_rate_limit_429: true
+  demote_rate_limit_429: true,
+  threshold_transient_network_and_chunks: true
 };
 
 const SHIELD_ITEMS: Array<{
@@ -76,6 +77,13 @@ const SHIELD_ITEMS: Array<{
     actionLabel: "Retains for Security",
     description:
       "Stops expected rate-limit throttling from opening operational incidents while still feeding Project Security rate-limit burst detection."
+  },
+  {
+    key: "threshold_transient_network_and_chunks",
+    label: "Transient browser network and stale-chunk dampening",
+    actionLabel: "Session-thresholded errors",
+    description:
+      "Requires 3 distinct sessions within 15 minutes before opening incidents for generic Failed to fetch, Load failed, or stale deploy ChunkLoadError spikes. Confirmed first-party HTTP 5xx failures still alert immediately."
   }
 ];
 
@@ -120,7 +128,10 @@ export function ProjectNoiseShieldCard({
     void getProjectCapturePolicy(projectId)
       .then((response) => {
         if (cancelled) return;
-        const resolved = response.policy.noise_shield ?? DEFAULT_SHIELD_SETTINGS;
+        const resolved = {
+          ...DEFAULT_SHIELD_SETTINGS,
+          ...(response.policy.noise_shield ?? {})
+        };
         setDraft(resolved);
         setBaseline(resolved);
         setStats(response.noise_shield_stats ?? null);
@@ -150,7 +161,10 @@ export function ProjectNoiseShieldCard({
       const updated = await updateProjectCapturePolicy(projectId, {
         noise_shield: resetAll ? null : nextSettings
       });
-      const resolved = updated.policy.noise_shield ?? DEFAULT_SHIELD_SETTINGS;
+      const resolved = {
+        ...DEFAULT_SHIELD_SETTINGS,
+        ...(updated.policy.noise_shield ?? {})
+      };
       setDraft(resolved);
       setBaseline(resolved);
       if (updated.noise_shield_stats !== undefined) {

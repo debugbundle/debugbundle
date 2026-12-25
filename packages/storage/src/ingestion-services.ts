@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import {
   enqueueAdmittedAnalyticsEvent,
   type AnalyticsIngestionAdmissionScope
@@ -7,11 +9,11 @@ import {
   RAW_INGESTION_PUT_TIMEOUT_MS,
   type RawIngestionAdmissionStore
 } from "./raw-ingestion-admission.js";
-import { gzipSync } from "node:zlib";
 import {
   requiresEvidenceReceipt,
   type EvidenceIngestionReceiptStore
 } from "./evidence-ingestion-receipt.js";
+import type { WorkerJobStore } from "./worker-job-store.js";
 
 import {
   deriveIncidentTitle,
@@ -205,9 +207,34 @@ export function createMemberAuthService(
   };
 }
 
+const gzipAsync = promisify(gzip);
+const SANITIZED_EVENTS = new WeakSet<EventEnvelope>();
+
+/**
+ * Mark an EventEnvelope instance as already sanitized at the HTTP ingestion boundary
+ * so downstream storage layers skip redundant deep traversal while keeping direct
+ * callers fail-closed (INV-3).
+ */
+export function markEventSanitized(event: EventEnvelope): EventEnvelope {
+  SANITIZED_EVENTS.add(event);
+  return event;
+}
+
+function ensureSanitizedEvent(event: EventEnvelope): EventEnvelope {
+  if (SANITIZED_EVENTS.has(event)) {
+    return event;
+  }
+  const protectedEvent = sanitizeEvent(event);
+  SANITIZED_EVENTS.add(protectedEvent);
+  return protectedEvent;
+}
+
+const DEFAULT_BATCH_PUT_CONCURRENCY = 6;
+
 interface CreateIngestionPersistenceServiceInput {
   objectStore: ObjectStoreClient;
   queue: QueueClient;
+  workerJobStore?: Pick<WorkerJobStore, "enqueue" | "enqueueBatch">;
   evidenceReceipts?: EvidenceIngestionReceiptStore;
   rawAdmission?: RawIngestionAdmissionStore;
   analyticsAdmissionDb?: Queryable;
@@ -230,7 +257,7 @@ export function createIngestionPersistenceService(
     });
 
     // The storage boundary also protects direct callers that bypass the HTTP adapter.
-    const protectedEvent = sanitizeEvent(event);
+    const protectedEvent = ensureSanitizedEvent(event);
     let receipt: string | undefined;
     if (requiresEvidenceReceipt(protectedEvent)) {
       if (!input.evidenceReceipts) throw new Error("evidence_receipts_unavailable");
@@ -242,7 +269,7 @@ export function createIngestionPersistenceService(
       if (!claim.matches) throw new Error("evidence_receipt_conflict");
       receipt = claim.received_at;
     }
-    const body = gzipSync(Buffer.from(JSON.stringify(protectedEvent), "utf8"));
+    const body = await gzipAsync(Buffer.from(JSON.stringify(protectedEvent), "utf8"));
 
     const effectiveReceivedAt = receipt ?? options?.receivedAt;
     return {
@@ -303,7 +330,11 @@ export function createIngestionPersistenceService(
       if (committed === "released") throw new Error("raw_admission_released");
       return committed === "queued";
     }
-    await input.queue.enqueue("normalize-events", prepared.job);
+    if (input.workerJobStore !== undefined) {
+      await input.workerJobStore.enqueue("normalize-events", prepared.job);
+    } else {
+      await input.queue.enqueue("normalize-events", prepared.job);
+    }
     return false;
   }
 
@@ -322,16 +353,57 @@ export function createIngestionPersistenceService(
       ? {}
       : {
           async claimEvidenceReceipt(event: EventEnvelope, projectId: string, receivedAt: string) {
-            const protectedEvent = sanitizeEvent(event);
-            return requiresEvidenceReceipt(protectedEvent)
-              ? input.evidenceReceipts!.claim(projectId, protectedEvent, receivedAt)
-              : { received_at: receivedAt, matches: true };
+            if (!requiresEvidenceReceipt(event)) {
+              return { received_at: receivedAt, matches: true };
+            }
+            const protectedEvent = ensureSanitizedEvent(event);
+            return input.evidenceReceipts!.claim(projectId, protectedEvent, receivedAt);
           }
         }),
     async persistAndEnqueue(event, projectId, options) {
       const prepared = await prepareRawEvent(event, projectId, options);
       await persistPreparedRawEvent(prepared);
       return { object_key: prepared.job.object_key };
+    },
+
+    async persistAndEnqueueBatch(items, projectId) {
+      if (items.length === 0) {
+        return [];
+      }
+      const prepared = new Array<PreparedRawEvent>(items.length);
+      let cursor = 0;
+      const concurrency = Math.min(DEFAULT_BATCH_PUT_CONCURRENCY, items.length);
+      await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+          while (cursor < items.length) {
+            const index = cursor++;
+            const item = items[index]!;
+            const next = await prepareRawEvent(item.event, projectId, item.options);
+            await input.objectStore.putObject({
+              key: next.job.object_key,
+              body: next.body,
+              contentType: "application/json",
+              contentEncoding: "gzip"
+            });
+            prepared[index] = next;
+          }
+        })
+      );
+
+      if (input.workerJobStore?.enqueueBatch !== undefined) {
+        await input.workerJobStore.enqueueBatch(
+          prepared.map((entry) => ({
+            name: "normalize-events",
+            input: entry.job
+          }))
+        );
+      } else {
+        for (const entry of prepared) {
+          await input.queue.enqueue("normalize-events", entry.job);
+        }
+      }
+
+      return prepared.map((entry) => ({ object_key: entry.job.object_key }));
     },
 
     async persistAnalyticsAndEnqueue(
@@ -345,7 +417,7 @@ export function createIngestionPersistenceService(
         occurredAt: new Date(event.occurred_at)
       });
 
-      const body = gzipSync(Buffer.from(JSON.stringify(event), "utf8"));
+      const body = await gzipAsync(Buffer.from(JSON.stringify(event), "utf8"));
 
       await input.objectStore.putObject({
         key: objectKey,
@@ -362,6 +434,8 @@ export function createIngestionPersistenceService(
       };
       if (scope !== undefined && input.analyticsAdmissionDb !== undefined) {
         await enqueueAdmittedAnalyticsEvent(input.analyticsAdmissionDb, scope, job);
+      } else if (input.workerJobStore !== undefined) {
+        await input.workerJobStore.enqueue("aggregate-analytics-events", job);
       } else {
         await analyticsQueue.enqueue("aggregate-analytics-events", job);
       }

@@ -20,7 +20,8 @@ function normalizeRetryAfterMs(value: number | null, fallbackMs: number): number
 export function createRedisIngestionRateLimiter(
   input: CreateRedisQueueClientInput
 ): IngestionRateLimiter & { close(): Promise<void> } {
-  const redis = new Redis(input.redisUrl);
+  const ownsRedis = input.redisClient === undefined;
+  const redis = input.redisClient ?? new Redis(input.redisUrl);
   const windowMs = normalizeWindowMs();
   const script = `
 local key = KEYS[1]
@@ -79,7 +80,9 @@ return {1, current, retry}
     },
 
     async close(): Promise<void> {
-      await redis.quit();
+      if (ownsRedis) {
+        await redis.quit();
+      }
     }
   };
 }

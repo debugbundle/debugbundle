@@ -19,6 +19,10 @@ const packageDefinitions = [
       ".": {
         types: "./dist/index.d.ts",
         import: "./dist/index.js"
+      },
+      "./browser-lite": {
+        types: "./dist/browser-lite.d.ts",
+        import: "./dist/browser-lite.js"
       }
     }
   },
@@ -77,6 +81,9 @@ for (const definition of packageDefinitions) {
     version: sourcePackageJson.version,
     private: false,
     type: "module",
+    ...(sourcePackageJson.sideEffects !== undefined
+      ? { sideEffects: sourcePackageJson.sideEffects }
+      : {}),
     license: sourcePackageJson.license,
     description: sourcePackageJson.description,
     repository: sourcePackageJson.repository,

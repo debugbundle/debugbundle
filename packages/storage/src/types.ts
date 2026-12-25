@@ -178,6 +178,13 @@ export interface IngestionPersistenceService {
     projectId: string,
     options?: RawEventPersistenceOptions
   ): Promise<{ object_key: string }>;
+  persistAndEnqueueBatch?(
+    items: ReadonlyArray<{
+      event: EventEnvelope;
+      options?: RawEventPersistenceOptions;
+    }>,
+    projectId: string
+  ): Promise<Array<{ object_key: string }>>;
 }
 
 export interface RawEventPersistenceOptions {
@@ -571,6 +578,8 @@ export interface UpsertIncidentInput {
   environment: string;
   fingerprint: string;
   fingerprint_version: string;
+  fingerprint_aliases?: string[];
+  event_release_version?: string | null;
   matched_fields?: string[];
   title: string;
   severity: "low" | "medium" | "high" | "critical";
@@ -605,6 +614,9 @@ export interface UpsertIncidentResult {
   created_now?: boolean;
   regressed_now: boolean;
   occurrence_count: number;
+  deploy_only?: boolean;
+  stale_client_suppressed?: boolean;
+  regression_count_24h?: number;
   duplicate_event?: boolean;
   severity_escalated?: boolean;
   availability_episode_severity?: UpsertIncidentInput["severity"];

@@ -1,6 +1,7 @@
 import { exportNotificationAccountData } from "./notification-account-data.js";
 import type { AccountAnalyticsStore } from "./account-analytics-store.js";
 import { createAccountDeletionStore } from "./account-deletion-store.js";
+import { sanitizeTelemetry } from "../../redaction/src/index.js";
 import type {
   AccountDataExportRecord,
   AccountLifecycleStore,
@@ -59,6 +60,16 @@ async function queryProjectScopedRows(
     `,
     [projectIds]
   );
+}
+
+function sanitizeExportRow(row: Record<string, unknown>): Record<string, unknown> {
+  const sanitized = sanitizeTelemetry(row);
+  return sanitized.ok &&
+    sanitized.value !== null &&
+    typeof sanitized.value === "object" &&
+    !Array.isArray(sanitized.value)
+    ? (sanitized.value as Record<string, unknown>)
+    : row;
 }
 
 function mapUserAvatarRow(row: Record<string, unknown>): UserAvatarRecord {
@@ -157,12 +168,21 @@ export function createPostgresAccountStore(
         `
           SELECT to_jsonb(t) AS data
           FROM (
-            SELECT project_invites.*,
-                   project_invites.id AS invite_id
+            SELECT
+              project_invites.id AS invite_id,
+              project_invites.id,
+              project_invites.project_id,
+              project_invites.email,
+              project_invites.role,
+              project_invites.invited_by_user_id,
+              project_invites.accepted_at,
+              project_invites.canceled_at,
+              project_invites.expires_at,
+              project_invites.created_at
             FROM project_invites
             JOIN projects p ON p.id = project_invites.project_id
             WHERE p.organization_id = $1
-            ORDER BY created_at ASC, id ASC
+            ORDER BY project_invites.created_at ASC, project_invites.id ASC
           ) t
         `,
         [input.organization_id]
@@ -173,8 +193,16 @@ export function createPostgresAccountStore(
         `
           SELECT to_jsonb(t) AS data
           FROM (
-            SELECT member_tokens.*,
-                   member_tokens.id AS token_id
+            SELECT
+              member_tokens.id AS token_id,
+              member_tokens.id,
+              member_tokens.organization_id,
+              member_tokens.user_id,
+              member_tokens.name,
+              member_tokens.created_at,
+              member_tokens.last_used_at,
+              member_tokens.expires_at,
+              member_tokens.revoked_at
             FROM member_tokens
             WHERE organization_id = $1
             ORDER BY created_at ASC, id ASC
@@ -247,14 +275,14 @@ export function createPostgresAccountStore(
         "project_tokens",
         projectIds,
         "created_at ASC, id ASC",
-        "project_tokens.*, project_tokens.id AS token_id"
+        "project_tokens.id AS token_id, project_tokens.id, project_tokens.project_id, project_tokens.name, project_tokens.allowed_origins, project_tokens.created_at, project_tokens.last_used_at, project_tokens.expires_at, project_tokens.revoked_at"
       );
       const probeActivations = await queryProjectScopedRows(
         db,
         "probe_activations",
         projectIds,
         "created_at ASC, id ASC",
-        "probe_activations.*, probe_activations.id AS activation_id"
+        "probe_activations.id AS activation_id, probe_activations.id, probe_activations.project_id, probe_activations.created_by_member_id, probe_activations.label_pattern, probe_activations.service, probe_activations.environment, probe_activations.expires_at, probe_activations.trigger_expires_at, probe_activations.deactivated_at, probe_activations.created_at"
       );
       const capturePolicies = await queryProjectScopedRows(
         db,
@@ -276,12 +304,14 @@ export function createPostgresAccountStore(
         "created_at ASC, id ASC",
         "deployments.*, deployments.id AS deployment_id"
       );
-      const processedEvents = await queryProjectScopedRows(
-        db,
-        "processed_events",
-        projectIds,
-        "processed_at ASC, event_id ASC"
-      );
+      const processedEvents = (
+        await queryProjectScopedRows(
+          db,
+          "processed_events",
+          projectIds,
+          "processed_at ASC, event_id ASC"
+        )
+      ).map(sanitizeExportRow);
       const improvementOpportunities = await queryProjectScopedRows(
         db,
         "improvement_opportunities",
@@ -289,13 +319,15 @@ export function createPostgresAccountStore(
         "created_at ASC, id ASC",
         "improvement_opportunities.*, improvement_opportunities.id AS improvement_opportunity_id"
       );
-      const incidents = await queryProjectScopedRows(
-        db,
-        "incidents",
-        projectIds,
-        "created_at ASC, id ASC",
-        "incidents.*, incidents.id AS incident_id"
-      );
+      const incidents = (
+        await queryProjectScopedRows(
+          db,
+          "incidents",
+          projectIds,
+          "created_at ASC, id ASC",
+          "incidents.*, incidents.id AS incident_id"
+        )
+      ).map(sanitizeExportRow);
       const bundleGenerations = await queryProjectScopedRows(
         db,
         "bundle_generations",
@@ -303,19 +335,37 @@ export function createPostgresAccountStore(
         "created_at ASC, id ASC",
         "bundle_generations.*, bundle_generations.id AS bundle_generation_id"
       );
-      const alertRules = await queryProjectScopedRows(
+      const rawAlertRules = await queryProjectScopedRows(
         db,
         "alert_rules",
         projectIds,
         "created_at ASC, id ASC",
-        "alert_rules.*, alert_rules.id AS alert_id"
+        "alert_rules.id AS alert_id, alert_rules.id, alert_rules.project_id, alert_rules.created_by_user_id, alert_rules.service_id, alert_rules.environments, alert_rules.channel, alert_rules.condition_type, alert_rules.severity_min, alert_rules.severity_lifecycle_scope, alert_rules.cooldown_seconds, alert_rules.config, alert_rules.is_enabled, alert_rules.created_at, alert_rules.updated_at"
       );
+      const alertRules = rawAlertRules.map((row) => {
+        const sanitized = sanitizeTelemetry(row);
+        return sanitized.ok &&
+          sanitized.value !== null &&
+          typeof sanitized.value === "object" &&
+          !Array.isArray(sanitized.value)
+          ? (sanitized.value as Record<string, unknown>)
+          : { ...row, config: {} };
+      });
       const slackDestinations = await queryJsonRows(
         db,
         `
           SELECT to_jsonb(t) AS data
           FROM (
-            SELECT slack_destinations.*, slack_destinations.id AS slack_destination_id
+            SELECT
+              slack_destinations.id AS slack_destination_id,
+              slack_destinations.id,
+              slack_destinations.organization_id,
+              slack_destinations.team_id,
+              slack_destinations.team_name,
+              slack_destinations.channel_id,
+              slack_destinations.channel_name,
+              slack_destinations.created_at,
+              slack_destinations.updated_at
             FROM slack_destinations
             WHERE organization_id = $1
             ORDER BY created_at ASC, id ASC
@@ -323,13 +373,23 @@ export function createPostgresAccountStore(
         `,
         [input.organization_id]
       );
-      const alertDeliveries = await queryProjectScopedRows(
-        db,
-        "alert_deliveries",
-        projectIds,
-        "created_at ASC, id ASC",
-        "alert_deliveries.*, alert_deliveries.id AS delivery_id"
-      );
+      const alertDeliveries = (
+        await queryProjectScopedRows(
+          db,
+          "alert_deliveries",
+          projectIds,
+          "created_at ASC, id ASC",
+          "alert_deliveries.*, alert_deliveries.id AS delivery_id"
+        )
+      ).map((row) => {
+        const sanitized = sanitizeTelemetry(row);
+        return sanitized.ok &&
+          sanitized.value !== null &&
+          typeof sanitized.value === "object" &&
+          !Array.isArray(sanitized.value)
+          ? (sanitized.value as Record<string, unknown>)
+          : row;
+      });
       const alertEmailDigests = await queryProjectScopedRows(
         db,
         "alert_email_digests",
@@ -363,15 +423,25 @@ export function createPostgresAccountStore(
         "agent_webhooks",
         projectIds,
         "created_at ASC, id ASC",
-        "agent_webhooks.*, agent_webhooks.id AS webhook_id"
+        "agent_webhooks.id AS webhook_id, agent_webhooks.id, agent_webhooks.project_id, agent_webhooks.created_by_user_id, agent_webhooks.url, agent_webhooks.events, agent_webhooks.filters, agent_webhooks.is_enabled, agent_webhooks.created_at, agent_webhooks.updated_at"
       );
-      const webhookDeliveries = await queryProjectScopedRows(
-        db,
-        "webhook_deliveries",
-        projectIds,
-        "created_at ASC, id ASC",
-        "webhook_deliveries.*, webhook_deliveries.id AS delivery_id"
-      );
+      const webhookDeliveries = (
+        await queryProjectScopedRows(
+          db,
+          "webhook_deliveries",
+          projectIds,
+          "created_at ASC, id ASC",
+          "webhook_deliveries.id AS delivery_id, webhook_deliveries.id, webhook_deliveries.project_id, webhook_deliveries.webhook_id, webhook_deliveries.incident_id, webhook_deliveries.event_type, webhook_deliveries.target_url, webhook_deliveries.status, webhook_deliveries.attempt_count, webhook_deliveries.response_status, webhook_deliveries.last_error, webhook_deliveries.delivered_at, webhook_deliveries.created_at, webhook_deliveries.updated_at"
+        )
+      ).map((row) => {
+        const sanitized = sanitizeTelemetry(row);
+        return sanitized.ok &&
+          sanitized.value !== null &&
+          typeof sanitized.value === "object" &&
+          !Array.isArray(sanitized.value)
+          ? (sanitized.value as Record<string, unknown>)
+          : row;
+      });
       const projectGitHubRepos = await queryProjectScopedRows(
         db,
         "project_github_repos",
@@ -523,9 +593,10 @@ export function createPostgresAccountStore(
         "operational_email_deliveries.*, operational_email_deliveries.id AS delivery_id"
       );
 
-      const auditLogs = await queryJsonRows(
-        db,
-        `
+      const auditLogs = (
+        await queryJsonRows(
+          db,
+          `
           SELECT to_jsonb(t) AS data
           FROM (
             SELECT audit_logs.*, audit_logs.id AS audit_log_id
@@ -534,8 +605,9 @@ export function createPostgresAccountStore(
             ORDER BY occurred_at ASC, created_at ASC, id ASC
           ) t
         `,
-        [input.organization_id]
-      );
+          [input.organization_id]
+        )
+      ).map(sanitizeExportRow);
 
       return {
         ...(await exportNotificationAccountData(db, { ...input, projectIds })),

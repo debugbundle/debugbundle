@@ -4,6 +4,9 @@ import {
   SMART_RESOURCE_CRITICAL_THRESHOLD_COUNT,
   SMART_RESOURCE_MEDIA_THRESHOLD_COUNT,
   SMART_RESOURCE_THRESHOLD_WINDOW_SECONDS,
+  TRANSIENT_NETWORK_CHUNK_THRESHOLD_COUNT,
+  TRANSIENT_NETWORK_CHUNK_THRESHOLD_WINDOW_SECONDS,
+  deriveClientNoiseShieldSettings,
   evaluateNoiseShield,
   isLegacyUnsupportedBrowserUserAgent,
   mergeNoiseShieldOverrides,
@@ -44,7 +47,7 @@ function resourcePayload(
     readyState?: "loading" | "interactive" | "complete";
     opaque?: boolean;
     userAgent?: string;
-    resourceObservations?: { entries: Array<{ url: string; status?: number }> };
+    resourceObservations?: Record<string, unknown>;
   } = {}
 ): Record<string, unknown> {
   return {
@@ -520,7 +523,78 @@ describe("evaluateNoiseShield", () => {
       threshold_count_mode: "distinct_sessions"
     });
 
-    // First-party asset with confirmed HTTP 404 observation -> pass through immediately!
+    // First-party asset with canonical strict-schema HTTP 404 timing observation -> pass through immediately!
+    expect(
+      evaluateNoiseShield({
+        event_type: "frontend_exception",
+        payload: resourcePayload({
+          url: "https://app.example.com/assets/app.js",
+          tag: "script",
+          resourceObservations: {
+            version: 1,
+            items: [
+              {
+                kind: "timing",
+                observed_at: "2026-12-25T00:00:00.000Z",
+                source_url: "https://app.example.com/assets/app.js",
+                availability: "observed",
+                response_status: 404,
+                duration_ms: 42,
+                transfer_size_bytes: 0
+              }
+            ]
+          }
+        }),
+        policy: defaultPolicy
+      })
+    ).toBeNull();
+
+    // Same-site CDN subdomain (cdn.example.com for app.example.com) treated as first-party (thresholded, not demoted forever)
+    expect(
+      evaluateNoiseShield({
+        event_type: "frontend_exception",
+        payload: resourcePayload({
+          url: "https://cdn.example.com/assets/app.js",
+          tag: "script"
+        }),
+        policy: defaultPolicy
+      })
+    ).toMatchObject({
+      shield_key: "smart_resource_filtering",
+      outcome: "thresholded",
+      threshold_count: SMART_RESOURCE_CRITICAL_THRESHOLD_COUNT
+    });
+
+    // Shared multi-tenant hosting suffixes stay third-party (demoted)
+    expect(
+      evaluateNoiseShield({
+        event_type: "frontend_exception",
+        payload: {
+          ...resourcePayload({
+            url: "https://other.github.io/assets/app.js",
+            tag: "script"
+          }),
+          browser_event: {
+            ...(resourcePayload({
+              url: "https://other.github.io/assets/app.js",
+              tag: "script"
+            })["browser_event"] as Record<string, unknown>),
+            page: {
+              url: "https://mine.github.io/checkout",
+              referrer: null,
+              ready_state: "complete",
+              visibility_state: "visible"
+            }
+          }
+        },
+        policy: defaultPolicy
+      })
+    ).toMatchObject({
+      shield_key: "smart_resource_filtering",
+      outcome: "demoted"
+    });
+
+    // Legacy shape still supported for backwards compatibility
     expect(
       evaluateNoiseShield({
         event_type: "frontend_exception",
@@ -534,6 +608,92 @@ describe("evaluateNoiseShield", () => {
         policy: defaultPolicy
       })
     ).toBeNull();
+  });
+
+  it("thresholds transient single-visitor browser network and stale-chunk errors unless 5xx is confirmed", () => {
+    expect(
+      evaluateNoiseShield({
+        event_type: "frontend_exception",
+        payload: browserPayload({
+          name: "TypeError",
+          message: "Failed to fetch"
+        }),
+        policy: defaultPolicy
+      })
+    ).toMatchObject({
+      shield_key: "threshold_transient_network_and_chunks",
+      outcome: "thresholded",
+      threshold_count: TRANSIENT_NETWORK_CHUNK_THRESHOLD_COUNT,
+      threshold_window_seconds: TRANSIENT_NETWORK_CHUNK_THRESHOLD_WINDOW_SECONDS,
+      threshold_group_by: "fingerprint",
+      threshold_count_mode: "distinct_sessions"
+    });
+
+    expect(
+      evaluateNoiseShield({
+        event_type: "frontend_exception",
+        payload: browserPayload({
+          name: "ChunkLoadError",
+          message: "Loading chunk 42 failed."
+        }),
+        policy: defaultPolicy
+      })
+    ).toMatchObject({
+      shield_key: "threshold_transient_network_and_chunks",
+      outcome: "thresholded",
+      threshold_group_by: "fingerprint"
+    });
+
+    // Confirmed first-party 5xx breadcrumb bypasses transient threshold immediately
+    expect(
+      evaluateNoiseShield({
+        event_type: "frontend_exception",
+        payload: {
+          ...browserPayload({
+            name: "TypeError",
+            message: "Failed to fetch"
+          }),
+          breadcrumbs: [
+            {
+              breadcrumb_type: "network_request",
+              ts: "2026-12-25T00:00:00.000Z",
+              data: { url: "/api/checkout", status_code: 503 }
+            }
+          ]
+        },
+        policy: defaultPolicy
+      })
+    ).toBeNull();
+
+    // Spoofed-UA external probe 404 (e.g. /.env) is filtered/demoted by filter_bots_and_crawlers
+    expect(
+      evaluateNoiseShield({
+        event_type: "request_event",
+        payload: {
+          method: "GET",
+          path: "/.env",
+          response_status: 404,
+          headers: { "user-agent": "Mozilla/5.0 Chrome/131.0.0.0" }
+        },
+        policy: defaultPolicy
+      })
+    ).toMatchObject({
+      shield_key: "filter_bots_and_crawlers"
+    });
+
+    // Client noise shield disables client-side dropping if explicit browser allow rules exist
+    expect(
+      deriveClientNoiseShieldSettings({
+        noise_shield: DEFAULT_NOISE_SHIELD,
+        has_browser_allow_rules: true
+      })
+    ).toEqual({
+      filter_bots_and_crawlers: false,
+      filter_browser_extensions: false,
+      filter_opaque_script_errors: false,
+      filter_browser_quirks_and_legacy: false,
+      drop_hidden_resources: false
+    });
   });
 
   it("demotes HTTP 429 unless explicitly promoted in policy or disabled", () => {
@@ -582,7 +742,8 @@ describe("evaluateNoiseShield", () => {
       filter_opaque_script_errors: false,
       filter_browser_quirks_and_legacy: false,
       smart_resource_filtering: false,
-      demote_rate_limit_429: false
+      demote_rate_limit_429: false,
+      threshold_transient_network_and_chunks: false
     };
     expect(
       evaluateNoiseShield({

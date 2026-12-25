@@ -7,6 +7,7 @@ import type { CreateAlertDeliveryIntentInput } from "./alert-types.js";
 import { runInTransaction } from "./transaction.js";
 import { alertMatchesEnvironmentSql } from "./alert-environment-matching.js";
 import { ruleCoversOriginSql } from "./project-rule-access.js";
+import { sealSigningSecret, unsealSigningSecret } from "./signing-secret-crypto.js";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { getTierCapabilities } from "../../shared-types/src/index.js";
@@ -58,11 +59,16 @@ function mapAlertRuleRow(row: {
   cooldown_seconds: number;
   config: Record<string, unknown>;
   signing_secret: string | null;
+  signing_secret_ciphertext?: string | null;
   webhook_payload_version: number;
   is_enabled: boolean;
   created_at: string;
   updated_at: string;
 }): AlertRuleForDelivery {
+  const resolvedSecret = unsealSigningSecret({
+    signing_secret_ciphertext: row.signing_secret_ciphertext ?? null,
+    signing_secret: row.signing_secret
+  });
   return {
     alert_id: row.alert_id,
     project_id: row.project_id,
@@ -74,7 +80,7 @@ function mapAlertRuleRow(row: {
     severity_lifecycle_scope: row.severity_lifecycle_scope,
     cooldown_seconds: Number(row.cooldown_seconds),
     config: row.config,
-    signing_secret: row.signing_secret,
+    signing_secret: resolvedSecret,
     webhook_payload_version: row.webhook_payload_version,
     is_enabled: row.is_enabled,
     created_at: row.created_at,
@@ -101,6 +107,7 @@ export async function readMatchingAlertCandidates(
     cooldown_seconds: number;
     config: Record<string, unknown>;
     signing_secret: string | null;
+    signing_secret_ciphertext?: string | null;
     webhook_payload_version: number;
     is_enabled: boolean;
     created_at: string;
@@ -120,6 +127,7 @@ export async function readMatchingAlertCandidates(
         ar.cooldown_seconds,
         ar.config,
         ar.signing_secret,
+        ar.signing_secret_ciphertext,
         ar.webhook_payload_version,
         ar.is_enabled,
         ar.created_at::text AS created_at,
@@ -183,18 +191,35 @@ export function createPostgresAlertDeliveryStore(
       const signedAlerts: AlertRuleForDelivery[] = [];
       for (const alert of alerts) {
         if (alert.channel === "webhook" && !alert.signing_secret) {
-          const upgraded = await db.query<{ signing_secret: string }>(
-            `WITH management_scope AS MATERIALIZED (SELECT debugbundle_begin_project_rule_write(debugbundle_canonical_project($2::uuid)))
-             UPDATE alert_rules SET signing_secret = COALESCE(NULLIF(signing_secret, ''), $3)
-             FROM management_scope WHERE id = $1 AND project_id = $2 AND channel = 'webhook' AND is_enabled = true
-             RETURNING signing_secret`,
-            [
-              alert.alert_id,
-              alert.project_id,
-              `dbundle_asec_${randomBytes(32).toString("base64url")}`
-            ]
-          );
-          const secret = upgraded.rows[0]?.signing_secret;
+          const generatedPlaintext = `dbundle_asec_${randomBytes(32).toString("base64url")}`;
+          const sealed = sealSigningSecret(generatedPlaintext);
+          const upgraded =
+            sealed.ciphertext !== null
+              ? await db.query<{
+                  signing_secret: string | null;
+                  signing_secret_ciphertext?: string | null;
+                }>(
+                  `WITH management_scope AS MATERIALIZED (SELECT debugbundle_begin_project_rule_write(debugbundle_canonical_project($2::uuid)))
+                   UPDATE alert_rules
+                   SET signing_secret = COALESCE(NULLIF(signing_secret, ''), $3),
+                       signing_secret_ciphertext = COALESCE(NULLIF(signing_secret_ciphertext, ''), $4)
+                   FROM management_scope WHERE id = $1 AND project_id = $2 AND channel = 'webhook' AND is_enabled = true
+                   RETURNING signing_secret, signing_secret_ciphertext`,
+                  [alert.alert_id, alert.project_id, sealed.legacyValue, sealed.ciphertext]
+                )
+              : await db.query<{
+                  signing_secret: string | null;
+                  signing_secret_ciphertext?: string | null;
+                }>(
+                  `WITH management_scope AS MATERIALIZED (SELECT debugbundle_begin_project_rule_write(debugbundle_canonical_project($2::uuid)))
+                   UPDATE alert_rules
+                   SET signing_secret = COALESCE(NULLIF(signing_secret, ''), $3)
+                   FROM management_scope WHERE id = $1 AND project_id = $2 AND channel = 'webhook' AND is_enabled = true
+                   RETURNING signing_secret`,
+                  [alert.alert_id, alert.project_id, sealed.legacyValue]
+                );
+          const upgradedRow = upgraded.rows[0];
+          const secret = upgradedRow === undefined ? null : unsealSigningSecret(upgradedRow);
           if (!secret) continue; // Deleted/disabled rules must not send unsigned.
           alert.signing_secret = secret;
         }

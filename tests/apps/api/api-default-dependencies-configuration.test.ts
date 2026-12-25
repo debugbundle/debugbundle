@@ -140,7 +140,9 @@ describe("api-default-dependency-mocks configuration", () => {
       database: "debugbundle",
       max: 10
     });
-    expect(createRedisQueueClientMock).toHaveBeenCalledWith({ redisUrl: "redis://localhost:6379" });
+    expect(createRedisQueueClientMock).toHaveBeenCalledWith(
+      expect.objectContaining({ redisUrl: "redis://localhost:6379" })
+    );
     const frequencyArgs = createRedisIncidentFrequencyCounterMock.mock.calls[0]?.[0] as {
       redisUrl: string;
       snapshotStore?: { query: unknown };
@@ -148,12 +150,16 @@ describe("api-default-dependency-mocks configuration", () => {
     expect(frequencyArgs.redisUrl).toBe("redis://localhost:6379");
     expect(frequencyArgs.snapshotStore).toBeDefined();
     expect(typeof frequencyArgs.snapshotStore?.query).toBe("function");
-    expect(createRedisAuthRateLimiterMock).toHaveBeenCalledWith({
-      redisUrl: "redis://localhost:6379"
-    });
-    expect(createRedisIngestionRateLimiterMock).toHaveBeenCalledWith({
-      redisUrl: "redis://localhost:6379"
-    });
+    expect(createRedisAuthRateLimiterMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        redisUrl: "redis://localhost:6379"
+      })
+    );
+    expect(createRedisIngestionRateLimiterMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        redisUrl: "redis://localhost:6379"
+      })
+    );
     expect(createS3ObjectStoreClientMock).toHaveBeenCalledWith({
       endpoint: "http://localhost:4566",
       region: "us-east-1",
@@ -193,7 +199,9 @@ describe("api-default-dependency-mocks configuration", () => {
       database: "debugbundle_ci",
       max: 10
     });
-    expect(createRedisQueueClientMock).toHaveBeenCalledWith({ redisUrl: "redis://cache:6380" });
+    expect(createRedisQueueClientMock).toHaveBeenCalledWith(
+      expect.objectContaining({ redisUrl: "redis://cache:6380" })
+    );
     const frequencyArgs = createRedisIncidentFrequencyCounterMock.mock.calls[0]?.[0] as {
       redisUrl: string;
       snapshotStore?: { query: unknown };
@@ -201,10 +209,14 @@ describe("api-default-dependency-mocks configuration", () => {
     expect(frequencyArgs.redisUrl).toBe("redis://cache:6380");
     expect(frequencyArgs.snapshotStore).toBeDefined();
     expect(typeof frequencyArgs.snapshotStore?.query).toBe("function");
-    expect(createRedisAuthRateLimiterMock).toHaveBeenCalledWith({ redisUrl: "redis://cache:6380" });
-    expect(createRedisIngestionRateLimiterMock).toHaveBeenCalledWith({
-      redisUrl: "redis://cache:6380"
-    });
+    expect(createRedisAuthRateLimiterMock).toHaveBeenCalledWith(
+      expect.objectContaining({ redisUrl: "redis://cache:6380" })
+    );
+    expect(createRedisIngestionRateLimiterMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        redisUrl: "redis://cache:6380"
+      })
+    );
     expect(createS3ObjectStoreClientMock).toHaveBeenCalledWith({
       endpoint: "http://s3:9000",
       region: "eu-west-1",

@@ -682,7 +682,7 @@ export async function runCli(
     }
 
     if (command === "explain") {
-      expectNoUnknownOptions(parsedArgv, ["auth-file", "json", "source"]);
+      expectNoUnknownOptions(parsedArgv, ["auth-file", "json", "source", "compact", "source-maps"]);
       ensureNoExtraPositionals(parsedArgv, 2);
       const input = appendCommonAuthOptions(parsedArgv, {
         incidentId: requirePositional(parsedArgv, 1, "incident-id")
@@ -690,11 +690,23 @@ export async function runCli(
         incidentId: string;
         authFilePath?: string;
         json?: boolean;
+        compact?: boolean;
+        sourceMaps?: boolean | string;
         source?: "local" | "cloud";
       });
       const source = readRetrievalSource(parsedArgv);
       if (source !== undefined) {
         input.source = source;
+      }
+      if (readBooleanOption(parsedArgv, "compact") === true) {
+        input.compact = true;
+      }
+      const rawSourceMaps = parsedArgv.options.get("source-maps");
+      if (rawSourceMaps !== undefined) {
+        if (Array.isArray(rawSourceMaps)) {
+          throw new CliInputError("Option --source-maps may only be specified once.");
+        }
+        input.sourceMaps = rawSourceMaps;
       }
       return await (dependencies.getIncidentContextCommand ?? defaultGetIncidentContextCommand)(
         input
@@ -742,7 +754,7 @@ export async function runCli(
     }
 
     if (command === "bundle") {
-      expectNoUnknownOptions(parsedArgv, ["auth-file", "json", "source"]);
+      expectNoUnknownOptions(parsedArgv, ["auth-file", "json", "source", "source-maps"]);
       ensureNoExtraPositionals(parsedArgv, 2);
       const input = appendCommonAuthOptions(parsedArgv, {
         incidentId: requirePositional(parsedArgv, 1, "incident-id")
@@ -750,11 +762,19 @@ export async function runCli(
         incidentId: string;
         authFilePath?: string;
         json?: boolean;
+        sourceMaps?: boolean | string;
         source?: "local" | "cloud";
       });
       const source = readRetrievalSource(parsedArgv);
       if (source !== undefined) {
         input.source = source;
+      }
+      const rawSourceMaps = parsedArgv.options.get("source-maps");
+      if (rawSourceMaps !== undefined) {
+        if (Array.isArray(rawSourceMaps)) {
+          throw new CliInputError("Option --source-maps may only be specified once.");
+        }
+        input.sourceMaps = rawSourceMaps;
       }
       return await (dependencies.getBundleCommand ?? defaultGetBundleCommand)(input);
     }

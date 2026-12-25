@@ -80,6 +80,7 @@ import { resolveCredentialServiceScopes } from "../../../packages/storage/src/pr
 import { createEnvBillingLinkProvider } from "./billing-links.js";
 import { createDefaultGitHubManagement } from "./default-github-management.js";
 import { createDefaultRegenerationDependencies } from "./default-regeneration-dependencies.js";
+import { createHotIngestionReadCaches } from "./ingestion-read-cache.js";
 import type {
   CreateApiDependenciesInput,
   DefaultApiDependencies
@@ -120,9 +121,12 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       : createPostgresIngestionRejectionDiagnosticStore({
           db: input.db
         });
+  const readCaches =
+    input.enableReadCache === true ? createHotIngestionReadCaches(15_000) : undefined;
   const ingestionPersistence = createIngestionPersistenceService({
     objectStore: input.objectStore,
     queue: input.queue,
+    ...(input.workerJobStore === undefined ? {} : { workerJobStore: input.workerJobStore }),
     evidenceReceipts: createEvidenceIngestionReceiptStore(input.db),
     ...(input.atomicMonthlyRawIngestionAdmission
       ? { rawAdmission: createPostgresRawIngestionAdmissionStore(input.db) }
@@ -331,6 +335,51 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
           ) => authEmails.sendProjectInviteEmail(request)
         };
 
+  const baseCaptureRuleManagement = createCaptureRuleManagement(rootDb, {
+    ...(accountAnalyticsStore ? { accountAnalyticsStore } : {})
+  });
+  const cachedCaptureRuleManagement =
+    readCaches === undefined
+      ? baseCaptureRuleManagement
+      : {
+          ...baseCaptureRuleManagement,
+          listActiveCaptureRulesForProject: async (
+            req: Parameters<typeof baseCaptureRuleManagement.listActiveCaptureRulesForProject>[0]
+          ) => {
+            const cacheKey = `${req.project_id}:rules`;
+            const hit = readCaches.rulesCache.get(cacheKey);
+            if (hit !== undefined) {
+              return hit as Awaited<
+                ReturnType<typeof baseCaptureRuleManagement.listActiveCaptureRulesForProject>
+              >;
+            }
+            const loaded = await baseCaptureRuleManagement.listActiveCaptureRulesForProject(req);
+            readCaches.rulesCache.set(cacheKey, loaded);
+            return loaded;
+          },
+          createCaptureRuleForProject: async (
+            req: Parameters<typeof baseCaptureRuleManagement.createCaptureRuleForProject>[0]
+          ) => {
+            const created = await baseCaptureRuleManagement.createCaptureRuleForProject(req);
+            readCaches.invalidateProject(req.project_id);
+            return created;
+          },
+          updateCaptureRuleForProject: async (
+            req: Parameters<typeof baseCaptureRuleManagement.updateCaptureRuleForProject>[0]
+          ) => {
+            const updated = await baseCaptureRuleManagement.updateCaptureRuleForProject(req);
+            readCaches.invalidateProject(req.project_id);
+            return updated;
+          },
+          deleteCaptureRuleForProject: async (
+            req: Parameters<typeof baseCaptureRuleManagement.deleteCaptureRuleForProject>[0]
+          ) => {
+            const deleted = await baseCaptureRuleManagement.deleteCaptureRuleForProject(req);
+            readCaches.invalidateProject(req.project_id);
+            return deleted;
+          }
+        };
+
   return {
     ...(referrals === undefined ? {} : { referrals }),
     ...(payoutPreferences === undefined ? {} : { payoutPreferences }),
@@ -385,6 +434,34 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
     ingestionPersistence,
     ingestionMetadata: {
       ...ingestionMetadata,
+      resolveProjectByTokenHash: async (tokenHash: string) => {
+        if (readCaches === undefined) {
+          return ingestionMetadata.resolveProjectByTokenHash(tokenHash);
+        }
+        const cached = readCaches.tokenCache.get(tokenHash) as
+          | Awaited<ReturnType<typeof ingestionMetadata.resolveProjectByTokenHash>>
+          | undefined;
+        if (cached !== undefined) {
+          if (
+            cached === null ||
+            (cached.revoked_at !== undefined && cached.revoked_at !== null) ||
+            (typeof cached.expires_at === "string" && Date.parse(cached.expires_at) <= Date.now())
+          ) {
+            readCaches.tokenCache.delete(tokenHash);
+          } else {
+            return cached;
+          }
+        }
+        const resolved = await ingestionMetadata.resolveProjectByTokenHash(tokenHash);
+        if (
+          resolved !== null &&
+          (resolved.revoked_at === undefined || resolved.revoked_at === null) &&
+          (typeof resolved.expires_at !== "string" || Date.parse(resolved.expires_at) > Date.now())
+        ) {
+          readCaches.tokenCache.set(tokenHash, resolved);
+        }
+        return resolved;
+      },
       resolveCredentialServiceScopes: (request) => resolveCredentialServiceScopes(input.db, request)
     },
     ...(accountAnalyticsStore === undefined ? {} : { accountAnalytics: accountAnalyticsStore }),
@@ -433,10 +510,16 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
     tokenManagement: {
       listProjectTokensForOrganization: (input) =>
         metadataStore.listProjectTokensForOrganization(input),
-      createProjectTokenForOrganization: (input) =>
-        metadataStore.createProjectTokenForOrganization(input),
-      revokeProjectTokenForOrganization: (input) =>
-        metadataStore.revokeProjectTokenForOrganization(input),
+      createProjectTokenForOrganization: async (tokenInput) => {
+        const result = await metadataStore.createProjectTokenForOrganization(tokenInput);
+        readCaches?.invalidateTokens();
+        return result;
+      },
+      revokeProjectTokenForOrganization: async (tokenInput) => {
+        const result = await metadataStore.revokeProjectTokenForOrganization(tokenInput);
+        readCaches?.invalidateTokens();
+        return result;
+      },
       listMemberTokensForOrganization: (input) =>
         metadataStore.listMemberTokensForOrganization(input),
       createMemberTokenForOrganization: (input) =>
@@ -454,6 +537,10 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       clearProjectIconMetadata: (iconInput) => metadataStore.clearProjectIconMetadata!(iconInput),
       deleteProjectForUser: async (deleteInput) => {
         const result = await metadataStore.deleteProjectForUser!(deleteInput);
+        if (result !== null) {
+          readCaches?.invalidateTokens();
+          readCaches?.invalidateProject(deleteInput.project_id);
+        }
         if (result !== null && input.objectNamespaceCleanupEnabled !== true) {
           await Promise.all(
             (result.storage_origin_ids ?? [deleteInput.project_id]).map((origin) =>
@@ -471,6 +558,10 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
       updateProjectForOrganization: (input) => metadataStore.updateProjectForOrganization(input),
       deleteProjectForOrganization: async (deleteInput) => {
         const result = await metadataStore.deleteProjectForOrganization(deleteInput);
+        if (result !== null) {
+          readCaches?.invalidateTokens();
+          readCaches?.invalidateProject(deleteInput.project_id);
+        }
         if (result !== null && input.objectNamespaceCleanupEnabled !== true) {
           await Promise.all(
             (result.storage_origin_ids ?? [deleteInput.project_id]).map((origin) =>
@@ -509,6 +600,9 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
         deleted_at: string;
       }) => {
         const result = await accountStore.deleteAccountForOrganization(deleteInput);
+        if (result !== null) {
+          readCaches?.invalidateTokens();
+        }
         if (
           input.objectNamespaceCleanupEnabled !== true &&
           result !== null &&
@@ -574,25 +668,54 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
           })
         }),
     probeManagement: {
-      listActiveProbesForProject: (input) => metadataStore.listActiveProbesForProject(input),
-      listActiveProbesForProjectInOrganization: (input) =>
-        metadataStore.listActiveProbesForProjectInOrganization(input),
-      createProbeActivationForProjectInOrganization: (input) =>
-        metadataStore.createProbeActivationForProjectInOrganization(input),
-      deactivateProbeActivationForProjectInOrganization: (input) =>
-        metadataStore.deactivateProbeActivationForProjectInOrganization(input)
+      listActiveProbesForProject: async (req) => {
+        if (readCaches === undefined) {
+          return metadataStore.listActiveProbesForProject(req);
+        }
+        const cacheKey = `${req.project_id}:${(req.scope_origin_ids ?? []).join(",")}`;
+        const hit = readCaches.probesCache.get(cacheKey);
+        if (hit !== undefined) {
+          return hit as Awaited<ReturnType<typeof metadataStore.listActiveProbesForProject>>;
+        }
+        const loaded = await metadataStore.listActiveProbesForProject(req);
+        readCaches.probesCache.set(cacheKey, loaded);
+        return loaded;
+      },
+      listActiveProbesForProjectInOrganization: (req) =>
+        metadataStore.listActiveProbesForProjectInOrganization(req),
+      createProbeActivationForProjectInOrganization: async (req) => {
+        const result = await metadataStore.createProbeActivationForProjectInOrganization(req);
+        readCaches?.invalidateProject(req.project_id);
+        return result;
+      },
+      deactivateProbeActivationForProjectInOrganization: async (req) => {
+        const result = await metadataStore.deactivateProbeActivationForProjectInOrganization(req);
+        readCaches?.invalidateProject(req.project_id);
+        return result;
+      }
     },
     capturePolicyManagement: {
       listRequestRouteEvidence: (scope) => listRequestRouteEvidence(input.db, scope),
-      getCapturePolicyForProject: (input: { organization_id: string; project_id: string }) => {
-        void input.organization_id;
-        return capturePolicyStore.getCapturePolicyByProjectId(input.project_id);
+      getCapturePolicyForProject: async (req: { organization_id: string; project_id: string }) => {
+        void req.organization_id;
+        if (readCaches === undefined) {
+          return capturePolicyStore.getCapturePolicyByProjectId(req.project_id);
+        }
+        const hit = readCaches.policyCache.get(req.project_id);
+        if (hit !== undefined) {
+          return hit as Awaited<ReturnType<typeof capturePolicyStore.getCapturePolicyByProjectId>>;
+        }
+        const loaded = await capturePolicyStore.getCapturePolicyByProjectId(req.project_id);
+        readCaches.policyCache.set(req.project_id, loaded);
+        return loaded;
       },
-      upsertCapturePolicyForProject: async (input: {
+      upsertCapturePolicyForProject: async (req: {
         organization_id: string;
         project_id: string;
         update: CapturePolicyUpdate;
       }) => {
+        readCaches?.invalidateProject(req.project_id);
+        const input = req;
         const existingRecord = await capturePolicyStore.getCapturePolicyByProjectId(
           input.project_id
         );
@@ -671,9 +794,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
     atomicMonthlyProbeAdmission: input.atomicMonthlyProbeAdmission ?? false,
     alertEnvironmentWritesEnabled: input.alertEnvironmentWritesEnabled ?? false,
     captureRuleV2WritesEnabled: input.captureRuleV2WritesEnabled ?? true,
-    captureRuleManagement: createCaptureRuleManagement(rootDb, {
-      ...(accountAnalyticsStore ? { accountAnalyticsStore } : {})
-    }),
+    captureRuleManagement: cachedCaptureRuleManagement,
     improvementSettingsManagement: {
       getImprovementSettingsForProject: (input: {
         organization_id: string;

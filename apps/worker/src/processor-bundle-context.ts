@@ -38,6 +38,28 @@ export type BundleProbeItem = {
   activation_id: string | null;
 };
 
+const DEFAULT_BUNDLE_S3_CONCURRENCY = 6;
+
+async function mapWithBoundedConcurrency<Item, Result>(
+  items: readonly Item[],
+  concurrency: number,
+  mapper: (item: Item) => Promise<Result>
+): Promise<Result[]> {
+  if (items.length === 0) return [];
+  const results = new Array<Result>(items.length);
+  let cursor = 0;
+  const lanes = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(
+    Array.from({ length: lanes }, async () => {
+      while (cursor < items.length) {
+        const index = cursor++;
+        results[index] = await mapper(items[index]!);
+      }
+    })
+  );
+  return results;
+}
+
 export async function loadIncidentEnvelopes(input: {
   dependencies: BuildBundleWorkerDependencies;
   incidentId: string;
@@ -54,35 +76,46 @@ export async function loadIncidentEnvelopes(input: {
     incident_id: input.incidentId
   });
 
-  const envelopes: LoadedIncidentEnvelope[] = [];
-  for (const eventRef of incidentEventRefs) {
-    const key = buildRawEventObjectKey({
-      projectId: input.projectId,
-      occurredAt: new Date(eventRef.occurred_at),
-      eventId: eventRef.event_id
-    });
-
-    try {
-      const rawBody = await input.dependencies.objectStore.getObject({ key });
-      const envelope = parseEventEnvelopeFromRaw(rawBody);
-      if (envelope === null) {
-        continue;
-      }
-
-      envelopes.push({
-        eventId: eventRef.event_id,
-        eventType: eventRef.event_type,
-        ...(eventRef.event_class === undefined ? {} : { eventClass: eventRef.event_class }),
-        occurredAt: eventRef.occurred_at,
-        envelope
+  const loaded = await mapWithBoundedConcurrency(
+    incidentEventRefs,
+    DEFAULT_BUNDLE_S3_CONCURRENCY,
+    async (eventRef): Promise<LoadedIncidentEnvelope | null> => {
+      const key = buildRawEventObjectKey({
+        projectId: input.projectId,
+        occurredAt: new Date(eventRef.occurred_at),
+        eventId: eventRef.event_id
       });
-    } catch (error) {
-      // Retention may remove source objects; storage outages must retry the build.
-      if (!isObjectMissing(error)) throw error;
-    }
-  }
 
-  return envelopes;
+      try {
+        const rawBody = await input.dependencies.objectStore.getObject!({ key });
+        const envelope = parseEventEnvelopeFromRaw(rawBody);
+        if (envelope === null) {
+          return null;
+        }
+
+        return {
+          eventId: eventRef.event_id,
+          eventType: eventRef.event_type,
+          ...(eventRef.event_class === undefined ? {} : { eventClass: eventRef.event_class }),
+          occurredAt: eventRef.occurred_at,
+          envelope
+        };
+      } catch (error) {
+        // Retention may remove source objects; storage outages must retry the build.
+        if (!isObjectMissing(error)) throw error;
+        return null;
+      }
+    }
+  );
+
+  return loaded
+    .filter((item): item is LoadedIncidentEnvelope => item !== null)
+    .sort((left, right) => {
+      if (left.occurredAt === right.occurredAt) {
+        return left.eventId.localeCompare(right.eventId);
+      }
+      return left.occurredAt.localeCompare(right.occurredAt);
+    });
 }
 
 export async function collectProbeDataItems(input: {
@@ -128,41 +161,49 @@ export async function collectProbeDataItems(input: {
       window_end: windowEnd
     });
 
-  for (const candidate of probeCandidates) {
-    const key = buildRawEventObjectKey({
-      projectId: input.incident.project_id,
-      occurredAt: new Date(candidate.occurred_at),
-      eventId: candidate.event_id
-    });
-
-    try {
-      const rawBody = await input.dependencies.objectStore.getObject({ key });
-      const envelope = parseEventEnvelopeFromRaw(rawBody);
-      if (envelope === null || envelope.event_type !== "probe_event") {
-        continue;
-      }
-
-      const traceId = envelope.correlation?.trace_id;
-      const shouldInclude =
-        (typeof traceId === "string" && traceId.length > 0 && incidentTraceIds.has(traceId)) ||
-        traceId === null ||
-        traceId === undefined ||
-        traceId.length === 0;
-
-      if (!shouldInclude) {
-        continue;
-      }
-
-      items.push({
-        label: envelope.payload.label,
-        data: envelope.payload.data,
-        timestamp: toIsoTimestamp(envelope.occurred_at),
-        activation_id: envelope.payload.activation_id
+  const loadedProbes = await mapWithBoundedConcurrency(
+    probeCandidates,
+    DEFAULT_BUNDLE_S3_CONCURRENCY,
+    async (candidate): Promise<BundleProbeItem | null> => {
+      const key = buildRawEventObjectKey({
+        projectId: input.incident.project_id,
+        occurredAt: new Date(candidate.occurred_at),
+        eventId: candidate.event_id
       });
-    } catch (error) {
-      // Missing retained context is optional; unreadable storage is not absence.
-      if (!isObjectMissing(error)) throw error;
+
+      try {
+        const rawBody = await input.dependencies.objectStore.getObject!({ key });
+        const envelope = parseEventEnvelopeFromRaw(rawBody);
+        if (envelope === null || envelope.event_type !== "probe_event") {
+          return null;
+        }
+
+        const traceId = envelope.correlation?.trace_id;
+        const shouldInclude =
+          (typeof traceId === "string" && traceId.length > 0 && incidentTraceIds.has(traceId)) ||
+          traceId === null ||
+          traceId === undefined ||
+          traceId.length === 0;
+
+        if (!shouldInclude) {
+          return null;
+        }
+
+        return {
+          label: envelope.payload.label,
+          data: envelope.payload.data,
+          timestamp: toIsoTimestamp(envelope.occurred_at),
+          activation_id: envelope.payload.activation_id
+        };
+      } catch (error) {
+        // Missing retained context is optional; unreadable storage is not absence.
+        if (!isObjectMissing(error)) throw error;
+        return null;
+      }
     }
+  );
+  for (const probe of loadedProbes) {
+    if (probe !== null) items.push(probe);
   }
 
   return mergeProbeDataItems(items);
@@ -221,44 +262,48 @@ export async function collectCorrelatedLogEnvelopes(input: {
     window_end: windowEnd
   });
 
-  const envelopes: LoadedIncidentEnvelope[] = [];
-  for (const candidate of candidates) {
-    if (existingEventIds.has(candidate.event_id)) {
-      continue;
-    }
-
-    const key = buildRawEventObjectKey({
-      projectId: input.incident.project_id,
-      occurredAt: new Date(candidate.occurred_at),
-      eventId: candidate.event_id
-    });
-
-    try {
-      const rawBody = await input.dependencies.objectStore.getObject({ key });
-      const envelope = parseEventEnvelopeFromRaw(rawBody);
-      if (envelope === null || envelope.event_type !== "log_event") {
-        continue;
-      }
-
-      const requestId = envelope.correlation?.request_id;
-      const traceId = envelope.correlation?.trace_id;
-      const matchesRequest = typeof requestId === "string" && requestIds.has(requestId);
-      const matchesTrace = typeof traceId === "string" && traceIds.has(traceId);
-      if (!matchesRequest && !matchesTrace) {
-        continue;
-      }
-
-      envelopes.push({
-        eventId: candidate.event_id,
-        eventType: "log_event",
-        occurredAt: candidate.occurred_at,
-        envelope
+  const filteredCandidates = candidates.filter(
+    (candidate) => !existingEventIds.has(candidate.event_id)
+  );
+  const loadedLogs = await mapWithBoundedConcurrency(
+    filteredCandidates,
+    DEFAULT_BUNDLE_S3_CONCURRENCY,
+    async (candidate): Promise<LoadedIncidentEnvelope | null> => {
+      const key = buildRawEventObjectKey({
+        projectId: input.incident.project_id,
+        occurredAt: new Date(candidate.occurred_at),
+        eventId: candidate.event_id
       });
-    } catch (error) {
-      // Missing retained context is optional; unreadable storage is not absence.
-      if (!isObjectMissing(error)) throw error;
+
+      try {
+        const rawBody = await input.dependencies.objectStore.getObject!({ key });
+        const envelope = parseEventEnvelopeFromRaw(rawBody);
+        if (envelope === null || envelope.event_type !== "log_event") {
+          return null;
+        }
+
+        const requestId = envelope.correlation?.request_id;
+        const traceId = envelope.correlation?.trace_id;
+        const matchesRequest = typeof requestId === "string" && requestIds.has(requestId);
+        const matchesTrace = typeof traceId === "string" && traceIds.has(traceId);
+        if (!matchesRequest && !matchesTrace) {
+          return null;
+        }
+
+        return {
+          eventId: candidate.event_id,
+          eventType: "log_event",
+          occurredAt: candidate.occurred_at,
+          envelope
+        };
+      } catch (error) {
+        // Missing retained context is optional; unreadable storage is not absence.
+        if (!isObjectMissing(error)) throw error;
+        return null;
+      }
     }
-  }
+  );
+  const envelopes = loadedLogs.filter((item): item is LoadedIncidentEnvelope => item !== null);
 
   return envelopes.sort((left, right) => {
     if (left.occurredAt === right.occurredAt) {
@@ -315,35 +360,41 @@ export async function collectCorrelatedRecoveryEnvelopes(input: {
   }
   const candidates = [...candidatesById.values()];
   const existingEventIds = new Set(input.incidentEnvelopes.map((item) => item.eventId));
-  const envelopes: EventEnvelope[] = [];
-
-  for (const candidate of candidates) {
-    if (existingEventIds.has(candidate.event_id)) continue;
-    const key = buildRawEventObjectKey({
-      projectId: input.incident.project_id,
-      occurredAt: new Date(candidate.occurred_at),
-      eventId: candidate.event_id
-    });
-    try {
-      const rawBody = await input.dependencies.objectStore.getObject({ key });
-      const envelope = parseEventEnvelopeFromRaw(rawBody);
-      if (envelope === null || browserRecoveryFailureFromEvent(envelope) === null) continue;
-      if (
-        envelope.service.name !== input.incident.service_name ||
-        envelope.service.environment !== input.incident.environment
-      ) {
-        continue;
+  const recoveryCandidates = candidates.filter(
+    (candidate) => !existingEventIds.has(candidate.event_id)
+  );
+  const loadedRecoveries = await mapWithBoundedConcurrency(
+    recoveryCandidates,
+    DEFAULT_BUNDLE_S3_CONCURRENCY,
+    async (candidate): Promise<EventEnvelope | null> => {
+      const key = buildRawEventObjectKey({
+        projectId: input.incident.project_id,
+        occurredAt: new Date(candidate.occurred_at),
+        eventId: candidate.event_id
+      });
+      try {
+        const rawBody = await input.dependencies.objectStore.getObject!({ key });
+        const envelope = parseEventEnvelopeFromRaw(rawBody);
+        if (envelope === null || browserRecoveryFailureFromEvent(envelope) === null) return null;
+        if (
+          envelope.service.name !== input.incident.service_name ||
+          envelope.service.environment !== input.incident.environment
+        ) {
+          return null;
+        }
+        const sessionId = envelope.correlation?.session_id;
+        const traceId = envelope.correlation?.trace_id;
+        const matchesSession = typeof sessionId === "string" && sessionIds.has(sessionId);
+        const matchesTrace = typeof traceId === "string" && traceIds.has(traceId);
+        return matchesSession || matchesTrace ? envelope : null;
+      } catch (error) {
+        // Missing retained context is optional; unreadable storage is not absence.
+        if (!isObjectMissing(error)) throw error;
+        return null;
       }
-      const sessionId = envelope.correlation?.session_id;
-      const traceId = envelope.correlation?.trace_id;
-      const matchesSession = typeof sessionId === "string" && sessionIds.has(sessionId);
-      const matchesTrace = typeof traceId === "string" && traceIds.has(traceId);
-      if (matchesSession || matchesTrace) envelopes.push(envelope);
-    } catch (error) {
-      // Missing retained context is optional; unreadable storage is not absence.
-      if (!isObjectMissing(error)) throw error;
     }
-  }
+  );
+  const envelopes = loadedRecoveries.filter((item): item is EventEnvelope => item !== null);
 
   return envelopes.sort((left, right) => {
     const occurredAtComparison = left.occurred_at.localeCompare(right.occurred_at);
@@ -351,4 +402,81 @@ export async function collectCorrelatedRecoveryEnvelopes(input: {
       ? occurredAtComparison
       : left.event_id.localeCompare(right.event_id);
   });
+}
+
+/**
+ * Load bounded contextual telemetry across sibling services that share the
+ * incident's distributed trace_id so cross-service failures surface end-to-end context.
+ */
+export async function collectCrossServiceTraceEnvelopes(input: {
+  dependencies: BuildBundleWorkerDependencies;
+  incident: BundleBuildContext;
+  incidentEnvelopes: LoadedIncidentEnvelope[];
+  existingIds: ReadonlySet<string>;
+}): Promise<LoadedIncidentEnvelope[]> {
+  if (
+    input.dependencies.incidentStore.listCrossServiceTraceCandidates === undefined ||
+    input.dependencies.objectStore.getObject === undefined
+  ) {
+    return [];
+  }
+
+  const traceIds = new Set<string>();
+  for (const item of input.incidentEnvelopes) {
+    addNonEmptyCorrelationValue(traceIds, item.envelope.correlation?.trace_id);
+  }
+  if (traceIds.size === 0) {
+    return [];
+  }
+
+  const candidateMap = new Map<
+    string,
+    { event_id: string; event_type: string; object_key: string; occurred_at: string }
+  >();
+  for (const traceId of [...traceIds].sort().slice(0, 3)) {
+    const rows = await input.dependencies.incidentStore.listCrossServiceTraceCandidates({
+      project_id: input.incident.project_id,
+      environment: input.incident.environment,
+      trace_id: traceId,
+      limit: 20
+    });
+    for (const row of rows) {
+      if (!input.existingIds.has(row.event_id) && !candidateMap.has(row.event_id)) {
+        candidateMap.set(row.event_id, row);
+      }
+    }
+  }
+
+  const candidates = [...candidateMap.values()].slice(0, 20);
+  const loaded = await mapWithBoundedConcurrency(
+    candidates,
+    DEFAULT_BUNDLE_S3_CONCURRENCY,
+    async (candidate): Promise<LoadedIncidentEnvelope | null> => {
+      try {
+        const rawBody = await input.dependencies.objectStore.getObject!({
+          key: candidate.object_key
+        });
+        const envelope = parseEventEnvelopeFromRaw(rawBody);
+        if (envelope === null) return null;
+        return {
+          eventId: candidate.event_id,
+          eventType: envelope.event_type,
+          occurredAt: candidate.occurred_at,
+          envelope
+        };
+      } catch (error) {
+        if (!isObjectMissing(error)) throw error;
+        return null;
+      }
+    }
+  );
+
+  return loaded
+    .filter((item): item is LoadedIncidentEnvelope => item !== null)
+    .sort((left, right) => {
+      if (left.occurredAt === right.occurredAt) {
+        return left.eventId.localeCompare(right.eventId);
+      }
+      return left.occurredAt.localeCompare(right.occurredAt);
+    });
 }

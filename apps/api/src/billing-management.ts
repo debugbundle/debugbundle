@@ -165,6 +165,15 @@ export function createBillingManagement(input: CreateBillingManagementInput): {
       organization_id: string;
       now: string;
     }): Promise<BillingSummaryRecord | null>;
+    getRawIngestionAllowanceForOrganization?(input: {
+      organization_id: string;
+      now: string;
+    }): Promise<{
+      plan: string;
+      usage_window: { starts_at: string; ends_at: string };
+      used: number;
+      limit: number;
+    } | null>;
     getBillingSummaryForProject(input: {
       project_id: string;
       now: string;
@@ -518,6 +527,12 @@ export function createBillingManagement(input: CreateBillingManagementInput): {
   return {
     billingManagement: {
       getBillingSummaryForOrganization: (inputValue) => getProjectedBillingSummary(inputValue),
+      ...(input.billingStore.getRawIngestionAllowanceForOrganization === undefined
+        ? {}
+        : {
+            getRawIngestionAllowanceForOrganization: (inputValue) =>
+              input.billingStore.getRawIngestionAllowanceForOrganization!(inputValue)
+          }),
       getBillingSummaryForProject: (inputValue) =>
         input.billingStore.getBillingSummaryForProject(inputValue),
       incrementOrgUsageCounter: (inputValue) =>

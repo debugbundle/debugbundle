@@ -1,6 +1,13 @@
 import type { IncidentReason } from "../../../packages/storage/src/incident-reason.js";
-import { RetrievalApiError, formatMutationOutcomeError } from "../../../packages/retrieval-client/src/index.js";
+import { buildCompactAgentBrief } from "../../../packages/bundle-engine/src/index.js";
+import type { BundleV1 } from "../../../packages/shared-types/src/index.js";
+import {
+  RetrievalApiError,
+  formatMutationOutcomeError,
+  type CompactIncidentContextRecord
+} from "../../../packages/retrieval-client/src/index.js";
 import { sanitizeTelemetry } from "../../../packages/redaction/src/index.js";
+import { resolveLocalSourceMapsInPayload } from "./local-source-maps.js";
 import {
   buildIncidentContextRecord,
   type IncidentContextArtifactRecord,
@@ -673,10 +680,43 @@ export async function getIncidentCommand(
   }
 }
 
+function isCompactIncidentContext(
+  context: IncidentContextRecord | CompactIncidentContextRecord
+): context is CompactIncidentContextRecord {
+  return "compact" in context && context.compact === true && "brief" in context;
+}
+
+function formatIncidentContextOutput(
+  context: IncidentContextRecord | CompactIncidentContextRecord,
+  json?: boolean
+): string {
+  if (json) {
+    return safeJsonStringify(context);
+  }
+  if (isCompactIncidentContext(context)) {
+    return formatObjectOutput(context);
+  }
+  return formatIncidentContextDetail(context);
+}
+
+async function maybeResolveSourceMaps<T>(
+  payload: T,
+  sourceMaps?: boolean | string,
+  cwd?: () => string
+): Promise<T> {
+  if (sourceMaps === undefined || sourceMaps === false) return payload;
+  return resolveLocalSourceMapsInPayload(payload, {
+    ...(cwd === undefined ? {} : { cwd: cwd() }),
+    ...(typeof sourceMaps === "string" && sourceMaps.length > 0
+      ? { sourceMapsDir: sourceMaps }
+      : {})
+  });
+}
+
 async function readLocalIncidentContext(
-  input: { incidentId: string },
+  input: { incidentId: string; compact?: boolean },
   dependencies?: AuthenticatedRetrievalDependencies
-): Promise<IncidentContextRecord> {
+): Promise<IncidentContextRecord | CompactIncidentContextRecord> {
   const incident = await getLocalIncident({ incidentId: input.incidentId }, dependencies);
 
   let bundle: IncidentContextArtifactRecord;
@@ -705,6 +745,20 @@ async function readLocalIncidentContext(
     };
   }
 
+  if (
+    input.compact === true &&
+    bundle.status === "ready" &&
+    bundle.body !== null &&
+    typeof bundle.body === "object"
+  ) {
+    return {
+      compact: true,
+      incident: incident as unknown as CompactIncidentContextRecord["incident"],
+      brief: buildCompactAgentBrief(bundle.body as BundleV1),
+      reproduction
+    };
+  }
+
   return buildIncidentContextRecord({
     incident,
     bundle,
@@ -713,18 +767,32 @@ async function readLocalIncidentContext(
 }
 
 export async function getIncidentContextCommand(
-  input: { bearerToken: string; incidentId: string; json?: boolean },
-  api: { getIncidentContext(input: { bearerToken: string; incidentId: string }): Promise<IncidentContextRecord> }
+  input: {
+    bearerToken: string;
+    incidentId: string;
+    compact?: boolean;
+    sourceMaps?: boolean | string;
+    json?: boolean;
+  },
+  api: {
+    getIncidentContext(input: {
+      bearerToken: string;
+      incidentId: string;
+      compact?: boolean;
+    }): Promise<IncidentContextRecord | CompactIncidentContextRecord>;
+  }
 ): Promise<CliCommandResult> {
   try {
-    const context = await api.getIncidentContext({
+    const rawContext = await api.getIncidentContext({
       bearerToken: input.bearerToken,
-      incidentId: input.incidentId
+      incidentId: input.incidentId,
+      ...(input.compact === true ? { compact: true } : {})
     });
+    const context = await maybeResolveSourceMaps(rawContext, input.sourceMaps);
 
     return {
       exitCode: 0,
-      output: input.json ? safeJsonStringify(context) : formatIncidentContextDetail(context)
+      output: formatIncidentContextOutput(context, input.json)
     };
   } catch (error) {
     return { exitCode: mapErrorToExitCode(error), output: formatRetrievalErrorOutput(error) };
@@ -732,15 +800,26 @@ export async function getIncidentContextCommand(
 }
 
 export async function getIncidentContextWithAuthCommand(
-  input: { authFilePath?: string; incidentId: string; source?: RetrievalSource; json?: boolean },
+  input: {
+    authFilePath?: string;
+    incidentId: string;
+    source?: RetrievalSource;
+    compact?: boolean;
+    sourceMaps?: boolean | string;
+    json?: boolean;
+  },
   dependencies?: AuthenticatedRetrievalDependencies
 ): Promise<CliCommandResult> {
   if (await shouldUseLocalRetrieval(input.source, dependencies)) {
     try {
-      const context = await readLocalIncidentContext({ incidentId: input.incidentId }, dependencies);
+      const rawContext = await readLocalIncidentContext(
+        { incidentId: input.incidentId, ...(input.compact === true ? { compact: true } : {}) },
+        dependencies
+      );
+      const context = await maybeResolveSourceMaps(rawContext, input.sourceMaps, dependencies?.cwd);
       return {
         exitCode: 0,
-        output: input.json ? safeJsonStringify(context) : formatIncidentContextDetail(context)
+        output: formatIncidentContextOutput(context, input.json)
       };
     } catch (error) {
       return mapErrorToResult(error);
@@ -749,10 +828,14 @@ export async function getIncidentContextWithAuthCommand(
 
   if (await shouldCombineLocalAndCloudRetrieval(input.source, dependencies)) {
     try {
-      const context = await readLocalIncidentContext({ incidentId: input.incidentId }, dependencies);
+      const rawContext = await readLocalIncidentContext(
+        { incidentId: input.incidentId, ...(input.compact === true ? { compact: true } : {}) },
+        dependencies
+      );
+      const context = await maybeResolveSourceMaps(rawContext, input.sourceMaps, dependencies?.cwd);
       return {
         exitCode: 0,
-        output: input.json ? safeJsonStringify(context) : formatIncidentContextDetail(context)
+        output: formatIncidentContextOutput(context, input.json)
       };
     } catch (error) {
       if (!isNotFoundRetrievalError(error)) {
@@ -769,16 +852,21 @@ export async function getIncidentContextWithAuthCommand(
         {
           bearerToken: authState.bearer_token,
           incidentId: input.incidentId,
+          ...(input.compact === true ? { compact: true } : {}),
+          ...(input.sourceMaps === undefined ? {} : { sourceMaps: input.sourceMaps }),
           ...(input.json === undefined ? {} : { json: input.json })
         },
         {
           getIncidentContext: async (requestInput) =>
             attachSourceToIncidentContext(
-              (await api.getIncidentContext(requestInput)) as IncidentContextRecord & {
+              (await api.getIncidentContext(requestInput)) as (
+                | IncidentContextRecord
+                | CompactIncidentContextRecord
+              ) & {
                 incident: Record<string, unknown>;
               },
               "cloud"
-            ) as IncidentContextRecord
+            ) as IncidentContextRecord | CompactIncidentContextRecord
         }
       )
   });

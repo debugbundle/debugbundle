@@ -265,6 +265,36 @@
         "account/password": "[REDACTED]",
         "safe": 1
       }
+    },
+    {
+      "id": "acronym_camel_case_keys",
+      "input": {
+        "DBPassword": "SYNTHETIC_SECRET",
+        "JWTToken": "SYNTHETIC_SECRET",
+        "HTTPAuthorization": "SYNTHETIC_SECRET",
+        "SSLPrivateKey": "SYNTHETIC_SECRET",
+        "status": 500
+      },
+      "expected": {
+        "DBPassword": "[REDACTED]",
+        "JWTToken": "[REDACTED]",
+        "HTTPAuthorization": "[REDACTED]",
+        "SSLPrivateKey": "[REDACTED]",
+        "status": 500
+      }
+    },
+    {
+      "id": "connection_strings_and_provider_tokens",
+      "input": {
+        "db": "postgres://admin:SYNTHETIC_SECRET@db.internal:5432/app?sslmode=require",
+        "redis": "redis://:SYNTHETIC_SECRET@cache.internal:6379/0",
+        "message": "user_password=SYNTHETIC_SECRET dbundle_whsec_SYNTHETIC_SECRET AKIAIOSFODNN7EXAMPLE"
+      },
+      "expected": {
+        "db": "postgres://REDACTED@db.internal:5432/app?sslmode=require",
+        "redis": "redis://REDACTED@cache.internal:6379/0",
+        "message": "user_password=[REDACTED] [REDACTED] [REDACTED]"
+      }
     }
   ],
   "exact_key_cases": [

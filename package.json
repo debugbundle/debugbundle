@@ -14,6 +14,7 @@
     "test": "node scripts/run-chunked-coverage.mjs",
     "coverage:changed": "node scripts/check-changed-file-coverage.mjs",
     "build": "tsc --noEmit -p tsconfig.json",
+    "runtime:build": "node scripts/build-runtime.mjs",
     "cli:start": "pnpm --filter @debugbundle/cli start",
     "mcp:start": "pnpm --filter @debugbundle/mcp start",
     "mcp:ecosystem:plan": "node scripts/release-mcp-ecosystem.mjs plan",

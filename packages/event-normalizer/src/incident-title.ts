@@ -573,6 +573,36 @@ export function deriveNormalizedIncidentTitle(
     }
   }
 
+  // Restore concrete HTTP status codes (e.g. `HTTP 502`, `status 503`, `code 429`) in display titles
+  // when fingerprint scalar normalization collapsed them into `{dynamic}`.
+  let displayMessage = cleanedNormalized;
+  if (displayMessage.includes("{dynamic}") && typeof redacted?.["message"] === "string") {
+    const rawDisplay = stripInlineStackFrames(sanitizeDisplayText(redacted["message"]));
+    const httpMatch = /\b(HTTP|status|code)\s+([45]\d{2})\b/i.exec(rawDisplay);
+    if (httpMatch !== null) {
+      const restored = displayMessage.replace(
+        /\b(HTTP|status|code)\s+\{dynamic\}/i,
+        `${httpMatch[1]} ${httpMatch[2]}`
+      );
+      if (restored !== displayMessage) {
+        displayMessage = restored;
+      }
+    }
+  }
+
+  // Prefix concrete non-generic exception class when not already present at the start of the title.
+  if (
+    safeErrorClass !== null &&
+    !displayMessage.toLowerCase().startsWith(`${safeErrorClass.toLowerCase()}:`) &&
+    !displayMessage.toLowerCase().startsWith(`${safeErrorClass.toLowerCase()} `)
+  ) {
+    return boundIncidentTitle(`${safeErrorClass}: ${displayMessage}`);
+  }
+
+  if (displayMessage !== cleanedNormalized) {
+    return boundIncidentTitle(displayMessage);
+  }
+
   return undefined;
 }
 

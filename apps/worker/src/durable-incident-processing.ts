@@ -13,6 +13,7 @@ import { z } from "zod";
 import { EventClassSchema, EventTypeSchema } from "../../../packages/shared-types/src/index.js";
 import { normalizeEvent, parseStoredEvent } from "../../../packages/event-normalizer/src/index.js";
 import {
+  createIncidentContextEventStore,
   createPostgresAccountAnalyticsStore,
   createPostgresAnalyticsCorrelationStore,
   createPostgresCaptureRuleThresholdStore,
@@ -25,6 +26,7 @@ import {
   type ObjectStoreClient,
   type ObjectStoreReader
 } from "../../../packages/storage/src/index.js";
+import { isObjectMissing } from "../../../packages/storage/src/object-store-errors.js";
 import { createProcessedEventStore } from "../../../packages/storage/src/processed-event-store.js";
 import type { RuntimeLogger } from "../../../packages/runtime-logger/src/index.js";
 import {
@@ -134,26 +136,49 @@ export function createDurableIncidentProcessing(input: {
   }
   return {
     normalize: () =>
-      input.queue.transaction("normalize-events", (tx, queue) =>
-        processNextNormalizeEventsJob({
-          queue,
-          objectStore: input.objectStore,
-          processedEventStore: createProcessedEventStore(tx),
-          recordBrowserRecoveryContext: (projectId, event) =>
-            createBrowserRecoveryStore(tx).record(projectId, event),
-          recordEvidenceContext: (projectId, event, receivedAt, eventClass) =>
-            createEvidenceContextStore(tx).record(projectId, event, receivedAt, eventClass),
-          recordRequestSecurity: (evidence) => recordRequestSecurity(tx, evidence),
-          recordRequestRouteEvidence: (evidence) => recordRequestRouteEvidence(tx, evidence),
-          requestAnomalyCounter: input.requestAnomalyCounter,
-          deferImprovement: ({ project_id, event, event_class, object_key }) =>
-            queue.enqueueInternal("evaluate-event-improvement", {
-              project_id,
-              event_id: event.event_id,
-              object_key,
-              event_class
-            })
-        })
+      input.queue.transaction<
+        Awaited<ReturnType<typeof processNextNormalizeEventsJob>>,
+        { rawBody?: Buffer; missingObject?: true }
+      >(
+        "normalize-events",
+        (tx, queue, prefetched) =>
+          processNextNormalizeEventsJob({
+            queue,
+            objectStore: input.objectStore,
+            ...(prefetched?.rawBody === undefined ? {} : { prefetchedRawBody: prefetched.rawBody }),
+            ...(prefetched?.missingObject === true ? { prefetchedObjectMissing: true } : {}),
+            processedEventStore: createProcessedEventStore(tx),
+            recordBrowserRecoveryContext: (projectId, event) =>
+              createBrowserRecoveryStore(tx).record(projectId, event),
+            recordEvidenceContext: (projectId, event, receivedAt, eventClass) =>
+              createEvidenceContextStore(tx).record(projectId, event, receivedAt, eventClass),
+            recordIncidentContextEvent: (record) => createIncidentContextEventStore(tx).record(record),
+            recordRequestSecurity: (evidence) => recordRequestSecurity(tx, evidence),
+            recordRequestRouteEvidence: (evidence) => recordRequestRouteEvidence(tx, evidence),
+            requestAnomalyCounter: input.requestAnomalyCounter,
+            deferImprovement: ({ project_id, event, event_class, object_key }) =>
+              queue.enqueueInternal("evaluate-event-improvement", {
+                project_id,
+                event_id: event.event_id,
+                object_key,
+                event_class
+              })
+          }),
+        async (payload) => {
+          const objectKey = typeof payload["object_key"] === "string" ? payload["object_key"] : null;
+          if (objectKey === null) {
+            return {};
+          }
+          try {
+            const rawBody = await input.objectStore.getObject({ key: objectKey });
+            return { rawBody };
+          } catch (error) {
+            if (isObjectMissing(error)) {
+              return { missingObject: true as const };
+            }
+            throw error;
+          }
+        }
       ),
     group: () =>
       input.queue.transaction("group-incident", (tx, queue) => {
@@ -231,33 +256,45 @@ export function createDurableIncidentProcessing(input: {
         });
       }),
     evaluateEventImprovement: () =>
-      input.queue.transaction("evaluate-event-improvement", async (tx, queue) => {
-        const payload = await queue.dequeueInternal("evaluate-event-improvement");
-        if (!payload) return { processed: false, reason: "no_jobs" };
-        const job = z
-          .object({
-            project_id: z.string().guid(),
-            event_id: z.string().guid(),
-            object_key: z.string().min(1),
-            event_class: EventClassSchema
-          })
-          .parse(payload);
-        if (!job.object_key.startsWith(`raw-events/${job.project_id}/`))
-          throw new Error("worker_improvement_scope_invalid");
-        // Reuse the retained source so an optional backlog cannot extend raw-event retention.
-        const body = await input.objectStore.getObject({ key: job.object_key });
-        const event = parseStoredEvent(body);
-        if (event === null || event.event_id !== job.event_id)
-          throw new Error("worker_improvement_event_invalid");
-        await maybeGenerateHostedImprovementBundle({
-          project_id: job.project_id,
-          event,
-          event_class: job.event_class,
-          normalized: normalizeEvent(event),
-          dependencies: improvementDependencies(tx, queue)
-        });
-        return { processed: true };
-      }),
+      input.queue.transaction<{ processed: boolean; reason?: string }, Buffer | undefined>(
+        "evaluate-event-improvement",
+        async (tx, queue, prefetchedBody) => {
+          const payload = await queue.dequeueInternal("evaluate-event-improvement");
+          if (!payload) return { processed: false, reason: "no_jobs" };
+          const job = z
+            .object({
+              project_id: z.string().guid(),
+              event_id: z.string().guid(),
+              object_key: z.string().min(1),
+              event_class: EventClassSchema
+            })
+            .parse(payload);
+          if (!job.object_key.startsWith(`raw-events/${job.project_id}/`))
+            throw new Error("worker_improvement_scope_invalid");
+          // Reuse the retained source so an optional backlog cannot extend raw-event retention.
+          const body =
+            prefetchedBody ?? (await input.objectStore.getObject({ key: job.object_key }));
+          const event = parseStoredEvent(body);
+          if (event === null || event.event_id !== job.event_id)
+            throw new Error("worker_improvement_event_invalid");
+          await maybeGenerateHostedImprovementBundle({
+            project_id: job.project_id,
+            event,
+            event_class: job.event_class,
+            normalized: normalizeEvent(event),
+            dependencies: improvementDependencies(tx, queue)
+          });
+          return { processed: true };
+        },
+        async (payload) => {
+          const projectId = typeof payload["project_id"] === "string" ? payload["project_id"] : null;
+          const objectKey = typeof payload["object_key"] === "string" ? payload["object_key"] : null;
+          if (projectId === null || objectKey === null || !objectKey.startsWith(`raw-events/${projectId}/`)) {
+            return undefined;
+          }
+          return input.objectStore.getObject({ key: objectKey });
+        }
+      ),
     evaluateIncidentImprovement: () =>
       input.queue.transaction("evaluate-incident-improvement", async (tx, queue) => {
         const payload = await queue.dequeueInternal("evaluate-incident-improvement");

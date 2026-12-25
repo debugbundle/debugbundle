@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sanitizeTelemetry } from "../../redaction/src/index.js";
 
 import type { AuditLogRecord, AuditLogStore, Queryable } from "./types.js";
 
@@ -37,6 +38,15 @@ function mapAuditLogRow(row: AuditLogRow): AuditLogRecord {
 export function createPostgresAuditLogStore(db: Queryable): AuditLogStore {
   return {
     async createAuditLog(input) {
+      const sanitizedMetadata = sanitizeTelemetry(input.metadata ?? {});
+      const safeMetadataJson = JSON.stringify(
+        sanitizedMetadata.ok &&
+          sanitizedMetadata.value !== null &&
+          typeof sanitizedMetadata.value === "object" &&
+          !Array.isArray(sanitizedMetadata.value)
+          ? sanitizedMetadata.value
+          : { redaction_fallback: true }
+      );
       const result = await db.query<AuditLogRow>(
         `
           INSERT INTO audit_logs (
@@ -91,7 +101,7 @@ export function createPostgresAuditLogStore(db: Queryable): AuditLogStore {
           input.target_id,
           input.status,
           input.ip_address,
-          JSON.stringify(input.metadata ?? {}),
+          safeMetadataJson,
           input.occurred_at
         ]
       );

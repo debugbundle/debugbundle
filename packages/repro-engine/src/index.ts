@@ -179,9 +179,14 @@ function buildStructuredReplayQuery(
   return hasStructuredQueryAmbiguity(normalizedQuery) ? normalizedQuery : undefined;
 }
 
+function sanitizeHeaderName(value: string): string {
+  return value.replace(/[\u0000-\u001F\u007F:]+/g, "").trim();
+}
+
 function buildReplayHeaders(headers: Record<string, unknown>): Record<string, unknown> {
   const entries = sortRecordEntries(headers)
-    .filter(([headerName]) => !DROPPED_REPLAY_HEADERS.has(headerName.toLowerCase()))
+    .map(([headerName, headerValue]) => [sanitizeHeaderName(headerName), headerValue] as [string, unknown])
+    .filter(([headerName]) => headerName.length > 0 && !DROPPED_REPLAY_HEADERS.has(headerName.toLowerCase()))
     .map(
       ([headerName, headerValue]) =>
         [headerName, normalizeHeaderValue(headerValue)] as [string, unknown]
@@ -293,9 +298,9 @@ function buildReplayBody(body: unknown, headers: Record<string, unknown>): strin
 function buildDeterministicRequestUrl(
   request: NonNullable<BundleV1["context"]["request"]>
 ): string {
-  const protoHeader = request.headers["x-forwarded-proto"];
-  const hostHeader = request.headers["host"];
-  const forwardedHostHeader = request.headers["x-forwarded-host"];
+  const protoHeader = getHeaderValues(request.headers, "x-forwarded-proto")[0];
+  const hostHeader = getHeaderValues(request.headers, "host")[0];
+  const forwardedHostHeader = getHeaderValues(request.headers, "x-forwarded-host")[0];
   const protocol =
     typeof protoHeader === "string" && protoHeader.length > 0 ? protoHeader : "https";
   const host =
@@ -323,9 +328,149 @@ function buildDeterministicRequestUrl(
   return url.toString();
 }
 
+function collectRedactedPlaceholders(
+  headers: Record<string, unknown>,
+  body: unknown
+): string[] {
+  const placeholders = new Set<string>();
+  for (const [key, value] of sortRecordEntries(headers)) {
+    const text = serializeScalarValue(value);
+    if (text.includes("[REDACTED]")) {
+      placeholders.add(`header.${key.toLowerCase()}`);
+    }
+  }
+  function walkBody(val: unknown, prefix: string, depth: number): void {
+    if (depth > 8 || val === null || val === undefined) return;
+    if (typeof val === "string") {
+      if (val.includes("[REDACTED]")) placeholders.add(prefix);
+      return;
+    }
+    if (Array.isArray(val)) {
+      val.slice(0, 20).forEach((item, idx) => walkBody(item, `${prefix}[${idx}]`, depth + 1));
+      return;
+    }
+    if (typeof val === "object") {
+      for (const [k, v] of sortRecordEntries(val as Record<string, unknown>).slice(0, 40)) {
+        walkBody(v, `${prefix}.${k}`, depth + 1);
+      }
+    }
+  }
+  walkBody(body, "body", 0);
+  return [...placeholders].sort();
+}
+
+function buildFrontendReproduction(bundle: BundleV1): BundleV1["reproduction"] | null {
+  const frontend = bundle.context.frontend;
+  if (frontend === null || frontend === undefined) {
+    return null;
+  }
+  const hasSteps =
+    frontend.route_changes.length > 0 ||
+    frontend.clicks.length > 0 ||
+    frontend.form_submissions.length > 0 ||
+    frontend.network_requests.some((req) => req.status === 0 || req.status >= 400);
+  if (!hasSteps) {
+    return null;
+  }
+
+  const steps: string[] = [];
+  const lines: string[] = [
+    'import { test, expect } from "@playwright/test";',
+    "",
+    'test("reproduce frontend incident", async ({ page }) => {'
+  ];
+  const viewport = bundle.context.device?.viewport;
+  if (viewport && viewport.width > 0 && viewport.height > 0) {
+    lines.push(`  await page.setViewportSize({ width: ${viewport.width}, height: ${viewport.height} });`);
+  }
+  const firstRoute = frontend.route_changes[0]?.to ?? frontend.route_changes[0]?.from ?? "/";
+  steps.push(`Navigate to ${firstRoute}`);
+  lines.push(`  const baseUrl = process.env.DEBUGBUNDLE_TARGET_URL ?? "http://localhost:3000";`);
+  lines.push(`  await page.goto(new URL(${JSON.stringify(firstRoute)}, baseUrl).toString());`);
+
+  for (const rc of frontend.route_changes.slice(1, 6)) {
+    steps.push(`Transition route ${rc.from} -> ${rc.to}`);
+    lines.push(`  await page.goto(new URL(${JSON.stringify(rc.to)}, baseUrl).toString());`);
+  }
+  for (const click of frontend.clicks.slice(0, 6)) {
+    const sel = click.selector.trim();
+    if (sel.length > 0) {
+      steps.push(`Click ${sel}`);
+      lines.push(`  await page.locator(${JSON.stringify(sel)}).first().click();`);
+    }
+  }
+  for (const form of frontend.form_submissions.slice(0, 3)) {
+    steps.push(`Submit form ${form.form}`);
+  }
+  const failingReq = frontend.network_requests.find((req) => req.status === 0 || req.status >= 400);
+  if (failingReq !== undefined) {
+    steps.push(
+      `Observe network failure: ${failingReq.method.toUpperCase()} ${failingReq.url} -> HTTP ${failingReq.status}`
+    );
+  }
+  lines.push("});");
+
+  return {
+    possible: true,
+    confidence: 0.55,
+    confidence_level: "medium",
+    reason: "frontend_interaction_context_available",
+    artifacts: {
+      curl: null,
+      httpie: null,
+      json_spec: null,
+      playwright: lines.join("\n"),
+      steps
+    },
+    feasibility_reference: null
+  };
+}
+
+function buildBackgroundJobReproduction(bundle: BundleV1): BundleV1["reproduction"] | null {
+  const execution = bundle.context.execution;
+  if (execution === undefined || (execution.kind !== "job" && execution.kind !== "command")) {
+    return null;
+  }
+  const steps = [
+    `Inspect ${execution.kind} operation in service ${bundle.service.name} (${bundle.project.environment})`,
+    ...(bundle.summary.first_application_frame?.file
+      ? [
+          `Start at ${bundle.summary.first_application_frame.file}:${bundle.summary.first_application_frame.line ?? "?"}`
+        ]
+      : []),
+    ...(bundle.context.error
+      ? [`Expect failure: ${bundle.context.error.name}: ${bundle.context.error.message.slice(0, 120)}`]
+      : [])
+  ];
+  return {
+    possible: false,
+    confidence: 0.3,
+    confidence_level: "low",
+    reason: "background_execution_context_only",
+    artifacts: {
+      curl: null,
+      httpie: null,
+      json_spec: null,
+      steps,
+      job_hint: {
+        kind: execution.kind,
+        elapsed_ms: execution.elapsed_ms,
+        limit_ms: execution.limit_ms,
+        error_type: bundle.context.error?.name ?? null,
+        first_frame: bundle.summary.first_application_frame
+      }
+    },
+    feasibility_reference: null
+  };
+}
+
 export function buildReproduction(bundle: BundleV1): BundleV1["reproduction"] {
   const request = bundle.context.request;
   if (request === null || request === undefined) {
+    const frontendRepro = buildFrontendReproduction(bundle);
+    if (frontendRepro !== null) return frontendRepro;
+    const jobRepro = buildBackgroundJobReproduction(bundle);
+    if (jobRepro !== null) return jobRepro;
     return {
       possible: false,
       confidence: 0.1,
@@ -407,5 +552,68 @@ export function buildReproduction(bundle: BundleV1): BundleV1["reproduction"] {
       }
     },
     feasibility_reference: null
+  };
+}
+
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/**
+ * Enhanced v2 reproduction builder with calibrated confidence (`INV-8`),
+ * redacted-placeholder detection, mutating-method safety flags, and
+ * parameterized `DEBUGBUNDLE_TARGET_URL` local-replay hints.
+ */
+export function buildReproductionV2(bundle: BundleV1): BundleV1["reproduction"] {
+  const base = buildReproduction(bundle);
+  if (base.artifacts === null || base.artifacts.json_spec === null) {
+    return {
+      ...base,
+      confidence_level:
+        base.confidence_level ??
+        (base.confidence >= 0.7 ? "high" : base.confidence >= 0.4 ? "medium" : "low")
+    };
+  }
+
+  const spec = base.artifacts.json_spec;
+  const isMutating = MUTATING_METHODS.has(spec.method.toUpperCase());
+  const placeholders = collectRedactedPlaceholders(spec.headers, spec.body);
+  const hasAuthRedacted = placeholders.some(
+    (entry) => entry === "header.authorization" || entry === "header.cookie"
+  );
+  const hasBodyRedacted = placeholders.some((entry) => entry.startsWith("body"));
+
+  let confidence = base.possible ? 0.85 : 0.1;
+  if (base.possible) {
+    if (hasBodyRedacted) confidence = 0.35;
+    else if (hasAuthRedacted) confidence = 0.55;
+    else if (isMutating) confidence = 0.75;
+  }
+
+  const confidenceLevel: "high" | "medium" | "low" =
+    confidence >= 0.7 ? "high" : confidence >= 0.4 ? "medium" : "low";
+
+  let parameterizedCurl = base.artifacts.curl;
+  if (parameterizedCurl !== null && base.possible) {
+    try {
+      const parsed = new URL(spec.url);
+      const pathAndQuery = `${parsed.pathname}${parsed.search}`;
+      parameterizedCurl = parameterizedCurl.replace(
+        shellQuote(spec.url),
+        `"\${DEBUGBUNDLE_TARGET_URL:-${parsed.origin}}${pathAndQuery.replaceAll('"', '\\"')}"`
+      );
+    } catch {
+      // Keep deterministic curl string unchanged on URL fallback.
+    }
+  }
+
+  return {
+    ...base,
+    confidence,
+    confidence_level: confidenceLevel,
+    is_mutating: isMutating,
+    ...(placeholders.length > 0 ? { required_placeholders: placeholders } : {}),
+    artifacts: {
+      ...base.artifacts,
+      curl: parameterizedCurl
+    }
   };
 }

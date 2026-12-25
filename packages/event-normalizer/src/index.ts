@@ -1,4 +1,5 @@
 import {
+  CROSS_RUNTIME_FINGERPRINT_VERSION,
   FRONTEND_EXCEPTION_FINGERPRINT_VERSION,
   RESOURCE_FINGERPRINT_VERSION,
   fingerprint,
@@ -9,11 +10,26 @@ export {
   FINGERPRINT_VERSION,
   RESOURCE_FINGERPRINT_VERSION,
   FRONTEND_EXCEPTION_FINGERPRINT_VERSION,
+  CROSS_RUNTIME_FINGERPRINT_VERSION,
   fingerprint,
   fingerprintVersion,
   inferMatchedFields
 } from "./fingerprints.js";
 export type { FingerprintVersion } from "./fingerprints.js";
+export {
+  isV5DynamicRouteSegment,
+  normalizeCrossEngineJsMessage,
+  normalizeV5ScalarTokens,
+  selectCrossRuntimeTopFrames,
+  stripAssetBuildHashes
+} from "./v5-normalization.js";
+import {
+  isV5DynamicRouteSegment,
+  normalizeCrossEngineJsMessage,
+  normalizeV5ScalarTokens,
+  selectCrossRuntimeTopFrames,
+  stripAssetBuildHashes
+} from "./v5-normalization.js";
 export { sanitizeEvent } from "./event-privacy.js";
 export { protectAnalyticsEvent } from "./analytics-privacy.js";
 export { parseStoredEvent } from "./stored-event.js";
@@ -27,7 +43,7 @@ export {
 export { extractVerifiedOccurrenceContext } from "./occurrence-context.js";
 export { buildTraceCorrelationKey, sourceEventsMatchScope } from "./local-correlation-scope.js";
 
-import { redact, type JsonValue } from "../../redaction/src/index.js";
+import { redact, sanitizeTelemetry, type JsonValue } from "../../redaction/src/index.js";
 import {
   EventEnvelopeSchema,
   describeBrowserResource,
@@ -73,6 +89,7 @@ export interface NormalizedEvent {
   resource_path?: string | null;
   resource_type?: string;
   route_independent_frontend?: boolean;
+  fingerprint_v5?: boolean;
   incident_title?: string;
   payload: unknown;
 }
@@ -129,6 +146,9 @@ const PAYLOAD_ALLOWED_KEYS: Record<string, Set<string>> = {
     "window_seconds",
     "first_seen",
     "last_seen",
+    "reason",
+    "shield_key",
+    "sample_title",
     "device"
   ]),
   probe_event: new Set(["label", "data", "activation_id", "probe_label_pattern", "device"])
@@ -491,18 +511,30 @@ function normalizeKnownDatabaseMessage(message: string): string | null {
   return null;
 }
 
-function normalizeMessage(message: string, version: FingerprintVersion): string {
+function normalizeMessage(
+  message: string,
+  version: FingerprintVersion,
+  errorType: string | null = null
+): string {
   const knownDatabaseMessage = normalizeKnownDatabaseMessage(message);
   if (knownDatabaseMessage !== null) {
     return knownDatabaseMessage;
   }
 
-  return collapseWhitespace(
-    normalizeScalarTokens(version === "v1" ? message : normalizeJavaTimerMessage(message))
-  );
+  const base = version === "v1" ? message : normalizeJavaTimerMessage(message);
+  const engineNormalized =
+    version === CROSS_RUNTIME_FINGERPRINT_VERSION
+      ? normalizeCrossEngineJsMessage(errorType, base)
+      : base;
+  const v5PreScrubbed =
+    version === CROSS_RUNTIME_FINGERPRINT_VERSION
+      ? normalizeV5ScalarTokens(engineNormalized)
+      : engineNormalized;
+
+  return collapseWhitespace(normalizeScalarTokens(v5PreScrubbed));
 }
 
-function normalizeRoute(path: string | null): string | null {
+function normalizeRoute(path: string | null, version: FingerprintVersion = "v4"): string | null {
   if (path === null || path.length === 0) {
     return null;
   }
@@ -515,7 +547,7 @@ function normalizeRoute(path: string | null): string | null {
   const normalizedSegments = pathWithoutQueryOrFragment
     .split("/")
     .filter((segment) => segment.length > 0)
-    .map((segment) => (isDynamicRouteSegment(segment) ? "{param}" : segment));
+    .map((segment) => (isDynamicRouteSegment(segment, version) ? "{param}" : segment));
 
   return normalizedSegments.length === 0 ? "/" : `/${normalizedSegments.join("/")}`;
 }
@@ -531,12 +563,16 @@ function decodeRouteSegment(segment: string): string {
   }
 }
 
-function matchesDynamicSegment(segment: string): boolean {
-  return DYNAMIC_SEGMENT_PATTERN.test(segment) || MIXED_ENTROPY_ID_SEGMENT_PATTERN.test(segment);
+function matchesDynamicSegment(segment: string, version: FingerprintVersion): boolean {
+  return (
+    DYNAMIC_SEGMENT_PATTERN.test(segment) ||
+    MIXED_ENTROPY_ID_SEGMENT_PATTERN.test(segment) ||
+    (version === CROSS_RUNTIME_FINGERPRINT_VERSION && isV5DynamicRouteSegment(segment))
+  );
 }
 
-function isDynamicRouteSegment(segment: string): boolean {
-  if (matchesDynamicSegment(segment)) {
+function isDynamicRouteSegment(segment: string, version: FingerprintVersion = "v4"): boolean {
+  if (matchesDynamicSegment(segment, version)) {
     return true;
   }
 
@@ -545,13 +581,14 @@ function isDynamicRouteSegment(segment: string): boolean {
     return true;
   }
 
-  if (decodedSegment !== segment && matchesDynamicSegment(decodedSegment)) {
+  if (decodedSegment !== segment && matchesDynamicSegment(decodedSegment, version)) {
     return true;
   }
 
   const strippedMalformedPercent = decodedSegment.replace(/%+/g, "");
   return (
-    strippedMalformedPercent !== decodedSegment && matchesDynamicSegment(strippedMalformedPercent)
+    strippedMalformedPercent !== decodedSegment &&
+    matchesDynamicSegment(strippedMalformedPercent, version)
   );
 }
 
@@ -615,15 +652,29 @@ export function validateEvent(
   return EventEnvelopeSchema.safeParse(normalizeCompatibleEventCandidate(candidate));
 }
 
+function sanitizeNormalizedPayload(payload: unknown): JsonValue {
+  const sanitized = sanitizeTelemetry(payload);
+  if (sanitized.ok) {
+    return sanitized.value;
+  }
+  return redact(payload as JsonValue).redacted;
+}
+
 export function normalizeEvent(
   event: EventEnvelope,
-  version: FingerprintVersion = FRONTEND_EXCEPTION_FINGERPRINT_VERSION
+  version: FingerprintVersion = CROSS_RUNTIME_FINGERPRINT_VERSION
 ): NormalizedEvent {
-  const redactedPayload = redact(event.payload as JsonValue).redacted;
+  const isV5 = version === CROSS_RUNTIME_FINGERPRINT_VERSION;
+  const redactedPayload = sanitizeNormalizedPayload(event.payload);
+  const runtime = event.service.runtime ?? "unknown";
 
   if (event.event_type === "backend_exception") {
-    const normalizedMessage = normalizeMessage(event.payload.message, version);
-    const routeTemplate = normalizeRoute(event.payload.request.path);
+    const normalizedMessage = normalizeMessage(event.payload.message, version, event.payload.name);
+    const routeTemplate = normalizeRoute(
+      (event.payload.request as { route_template?: string | null }).route_template ??
+        event.payload.request.path,
+      version
+    );
     const incidentTitle = deriveNormalizedIncidentTitle({
       event,
       normalized_message: normalizedMessage,
@@ -641,17 +692,20 @@ export function normalizeEvent(
       route_template: routeTemplate,
       http_method: event.payload.request.method,
       http_status: event.payload.response.status_code,
-      top_frames: selectTopFrames(event.payload.stack),
+      top_frames: isV5
+        ? selectCrossRuntimeTopFrames(event.payload.stack, runtime)
+        : selectTopFrames(event.payload.stack),
       browser_event_kind: null,
       resource_host: null,
       resource_path: null,
+      ...(isV5 ? { fingerprint_v5: true } : {}),
       ...(incidentTitle === undefined ? {} : { incident_title: incidentTitle }),
       payload: redactedPayload
     };
   }
 
   if (event.event_type === "request_event") {
-    const routeTemplate = normalizeRoute(event.payload.route_template ?? event.payload.path);
+    const routeTemplate = normalizeRoute(event.payload.route_template ?? event.payload.path, version);
     const normalizedMessage = `request ${event.payload.method} ${routeTemplate ?? "/"}`;
     const incidentTitle = deriveNormalizedIncidentTitle({
       event,
@@ -674,6 +728,7 @@ export function normalizeEvent(
       browser_event_kind: null,
       resource_host: null,
       resource_path: null,
+      ...(isV5 ? { fingerprint_v5: true } : {}),
       ...(incidentTitle === undefined ? {} : { incident_title: incidentTitle }),
       payload: redactedPayload
     };
@@ -702,6 +757,7 @@ export function normalizeEvent(
       browser_event_kind: null,
       resource_host: null,
       resource_path: null,
+      ...(isV5 ? { fingerprint_v5: true } : {}),
       ...(incidentTitle === undefined ? {} : { incident_title: incidentTitle }),
       payload: redactedPayload
     };
@@ -713,20 +769,26 @@ export function normalizeEvent(
       browserEvent?.kind === "resource_error"
         ? normalizeResourceIdentity(browserEvent.target?.source_url ?? browserEvent.file_name)
         : { host: null, path: null };
-    const topFrames = browserEvent?.opaque === true ? [] : selectTopFrames(event.payload.stack);
+    const topFrames =
+      browserEvent?.opaque === true
+        ? []
+        : isV5
+          ? selectCrossRuntimeTopFrames(event.payload.stack, runtime === "unknown" ? "browser" : runtime)
+          : selectTopFrames(event.payload.stack);
     const resource = describeBrowserResource(browserEvent);
     const concreteResource =
       (version === RESOURCE_FINGERPRINT_VERSION ||
-        version === FRONTEND_EXCEPTION_FINGERPRINT_VERSION) &&
+        version === FRONTEND_EXCEPTION_FINGERPRINT_VERSION ||
+        isV5) &&
       browserEvent?.opaque === true &&
       resource?.host != null &&
       resource.type !== null;
     const routeIndependentFrontend =
-      version === FRONTEND_EXCEPTION_FINGERPRINT_VERSION &&
+      (version === FRONTEND_EXCEPTION_FINGERPRINT_VERSION || isV5) &&
       !concreteResource &&
       browserEvent?.kind !== "resource_error";
-    const normalizedMessage = normalizeMessage(event.payload.message, version);
-    const routeTemplate = normalizeRoute(event.payload.route ?? null);
+    const normalizedMessage = normalizeMessage(event.payload.message, version, event.payload.name);
+    const routeTemplate = normalizeRoute(event.payload.route ?? null, version);
     const redactedRejection =
       isRecord(redactedPayload) && isRecord(redactedPayload["rejection_reason"])
         ? redactedPayload["rejection_reason"]
@@ -748,6 +810,9 @@ export function normalizeEvent(
         : { normalized_rejection_message: normalizedRejectionMessage }),
       ...(resource === null ? {} : { existing_incident_title: resource.title })
     });
+    const rawResourcePath = concreteResource ? resource.path : resourceIdentity.path;
+    const resourcePath =
+      isV5 && rawResourcePath !== null ? stripAssetBuildHashes(rawResourcePath) : rawResourcePath;
 
     return {
       event_type: event.event_type,
@@ -760,9 +825,10 @@ export function normalizeEvent(
       top_frames: topFrames,
       browser_event_kind: browserEvent?.kind ?? null,
       resource_host: concreteResource ? resource.host : resourceIdentity.host,
-      resource_path: concreteResource ? resource.path : resourceIdentity.path,
+      resource_path: resourcePath,
       ...(concreteResource ? { resource_type: resource.type! } : {}),
       ...(routeIndependentFrontend ? { route_independent_frontend: true } : {}),
+      ...(isV5 ? { fingerprint_v5: true } : {}),
       ...(incidentTitle === undefined ? {} : { incident_title: incidentTitle }),
       payload: redactedPayload
     };
@@ -780,13 +846,14 @@ export function normalizeEvent(
     browser_event_kind: null,
     resource_host: null,
     resource_path: null,
+    ...(isV5 ? { fingerprint_v5: true } : {}),
     payload: redactedPayload
   };
 }
 
 const INCIDENT_LOG_LEVELS = new Set(["error", "fatal", "critical"]);
 
-/** Only server-derived aliases may preserve rules created before a grouping upgrade. */
+/** Only server-derived aliases may preserve rules and existing incidents created before a grouping upgrade. */
 export function buildEventFingerprintContext(
   event: EventEnvelope,
   requestedVersions: readonly string[] = []
@@ -798,7 +865,7 @@ export function buildEventFingerprintContext(
   const version = fingerprintVersion(normalized);
   return {
     fingerprint: { version, value: fingerprint(normalized) },
-    fingerprint_aliases: (["v1", "v2", "v3"] as const)
+    fingerprint_aliases: (["v1", "v2", "v3", "v4"] as const)
       .filter((legacy) => legacy !== version && requestedVersions.includes(legacy))
       .map((legacy) => ({ version: legacy, value: fingerprint(normalizeEvent(event, legacy)) }))
   };

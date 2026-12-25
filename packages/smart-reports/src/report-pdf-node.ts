@@ -75,15 +75,28 @@ export async function renderReportPdf(
     doc = view.document,
     facts = doc.report.facts;
 
-  const bytes = await readFile(new URL("../assets/NotoSansCJKjp-Regular.otf", import.meta.url));
+  const readBundledAsset = async (filename: string): Promise<Buffer> => {
+    const candidates = [
+      new URL(`../assets/${filename}`, import.meta.url),
+      new URL(`../../packages/smart-reports/assets/${filename}`, import.meta.url)
+    ];
+    for (const candidate of candidates) {
+      try {
+        return await readFile(candidate);
+      } catch {
+        /* Try next runtime layout candidate. */
+      }
+    }
+    throw new Error("report_pdf_font_missing");
+  };
+
+  const bytes = await readBundledAsset("NotoSansCJKjp-Regular.otf");
   if (createHash("sha256").update(bytes).digest("hex") !== FONT_SHA)
     throw new Error("report_pdf_font_integrity_failed");
   const font = createFont(bytes);
   if (!("hasGlyphForCodePoint" in font)) throw new Error("report_pdf_font_invalid");
 
-  const latinBytes = await readFile(
-    new URL("../assets/InstrumentSans-LatinExt-Regular.woff", import.meta.url)
-  );
+  const latinBytes = await readBundledAsset("InstrumentSans-LatinExt-Regular.woff");
   if (createHash("sha256").update(latinBytes).digest("hex") !== LATIN_FONT_SHA)
     throw new Error("report_pdf_font_integrity_failed");
   const latinFont = createFont(latinBytes);

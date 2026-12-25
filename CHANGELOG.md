@@ -6,6 +6,29 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.41.0] - 2026-12-25
+
+### Added
+
+- Add compiled production ESM runtime build (`scripts/build-runtime.mjs`, `npm run runtime:build`) compiling API, Worker, migration runner, PDF child, and outbound guard directly for Node 24 without `tsx` or dev dependencies.
+- Add forward migration `202612250001_add_core_indexes_context_events_and_secret_columns` with hot query indexes, TTL-indexed `incident_context_events` for log/probe/cross-service trace correlation, additive encrypted webhook/alert signing-secret columns, and regression/flapping tracking.
+- Add Noise Shield #7 (`threshold_transient_network_and_chunks`) and negotiated `client_noise_shield` in `GET /v1/sdk/config` with zero-raw-write `error_suppressed` rollup accounting in `POST /v1/events` (`@debugbundle/shared-types` `3.17.0`, `@debugbundle/redaction` `2.10.0`).
+- Add `v5` cross-runtime exception fingerprinting (with `v1`–`v4` aliases), additive `BundleV1` enrichments (`application_context`, `occurrence_delta`, `timeline`, `suspect_deploy` with GitHub compare URL, expanded dependency inference, impact estimates, embedded `reproduction` v2), and `--compact` / `compact: true` agent briefs across API, CLI (`@debugbundle/cli` `1.38.0`), and MCP (`@debugbundle/mcp` `1.38.0`, `@debugbundle/openclaw-plugin` `1.38.0`).
+- Add zero-dependency local Source Map v3 VLQ resolution (`--source-maps [<dir>]`) on `debugbundle explain` and `debugbundle bundle`.
+- Add bounded streaming `Content-Encoding: gzip` support on `POST /v1/events`, 15-second LRU hot ingestion read caching with immediate mutation/revocation invalidation, direct Postgres `worker_jobs` batch enqueue with Redis pub/sub wakeup, and out-of-transaction worker S3 prefetch.
+- Add AES-256-GCM envelope encryption for webhook/alert signing secrets, AWS S3 SSE-S3 on uploads, bounded operational retention (`AUDIT_LOG_RETENTION_DAYS=90`), and zero-Zod `@debugbundle/shared-types/browser-lite` export.
+
+### Changed
+
+- Harden `@debugbundle/redaction` `2.10.0` with acronym CamelCase splitting, DB/broker connection-string scrubbing, expanded provider/PEM/SSN/form-urlencoded detection, targeted percent-decode, benign metadata preservation, and `"sideEffects": false`.
+- Decouple worker periodic delivery schedulers onto independent intervals, consolidate DB/Redis pools, move full schema verification to startup while keeping `/ready` lightweight, and escalate alert cooldowns on flapping incidents.
+- Remove frame backgrounds and borders whenever a project icon is visible across the dashboard, remove the `Logo` / `Initials fallback` row from Project details in favor of a full-width icon + name row above a 2×2 metadata grid, and capitalize `Default environment` display labels.
+
+### Fixed
+
+- Lock down `GET /v1/account/export` column allowlists so signing secrets, token hashes, and webhook ciphertexts are never exported; enforce `sanitizeEvent()` and `0o700`/`0o600` permissions on local CLI `.events.json` and `state.json`.
+- Fix Noise Shield confirmed HTTP >= 400 resource bypass (`resource_observations.items[]`), same-site CDN subdomain classification, `deploy_metadata` non-incident guard, `get_logs` filtering, case-insensitive `Host` lookup in `repro-engine`, spike baseline math, and stale-client regression filtering.
+
 ## [1.40.0] - 2026-12-22
 
 ### Added

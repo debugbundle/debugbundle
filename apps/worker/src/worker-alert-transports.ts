@@ -120,6 +120,19 @@ function buildAlertNotificationInput(
         : "high",
     ...(typeof event.payload["summary"] === "string" ? { summary: event.payload["summary"] } : {}),
     ...(observedOn === null ? {} : { observedOn }),
+    ...(typeof event.payload["deploy_version"] === "string" &&
+    event.payload["deploy_version"].trim().length > 0
+      ? { deployVersion: event.payload["deploy_version"].trim() }
+      : {}),
+    ...(typeof event.payload["deploy_commit_sha"] === "string" &&
+    event.payload["deploy_commit_sha"].trim().length > 0
+      ? { deployCommitSha: event.payload["deploy_commit_sha"].trim() }
+      : {}),
+    ...(typeof event.payload["minutes_since_deploy"] === "number" &&
+    Number.isFinite(event.payload["minutes_since_deploy"])
+      ? { minutesSinceDeploy: event.payload["minutes_since_deploy"] }
+      : {}),
+    ...(incidentId !== "unknown" ? { cliInspectCommand: `debugbundle inspect ${incidentId}` } : {}),
     ...(input.appBaseUrl === undefined || input.appBaseUrl === null
       ? {}
       : { incidentUrl: `${input.appBaseUrl}/incidents/${incidentId}` }),
@@ -324,11 +337,44 @@ export function createAlertTransport(input: CreateAlertTransportInput): AlertDel
           payload: safePayload
         }).groupUrl;
         const observedOn = formatAlertOccurrenceContext(safePayload["occurrence_context"]);
+        const deployVersion =
+          typeof safePayload["deploy_version"] === "string" &&
+          safePayload["deploy_version"].trim().length > 0
+            ? safePayload["deploy_version"].trim()
+            : null;
+        const deploySha =
+          typeof safePayload["deploy_commit_sha"] === "string" &&
+          safePayload["deploy_commit_sha"].trim().length > 0
+            ? safePayload["deploy_commit_sha"].trim().slice(0, 7)
+            : null;
+        const minutesSinceDeploy =
+          typeof safePayload["minutes_since_deploy"] === "number" &&
+          Number.isFinite(safePayload["minutes_since_deploy"])
+            ? safePayload["minutes_since_deploy"]
+            : null;
+        const deploySummary =
+          deployVersion !== null || deploySha !== null
+            ? [
+                deployVersion ?? deploySha,
+                deployVersion !== null && deploySha !== null ? `(${deploySha})` : null,
+                minutesSinceDeploy !== null ? `${minutesSinceDeploy}m before error` : null
+              ]
+                .filter((part): part is string => part !== null)
+                .join(" ")
+            : null;
+        const incidentId =
+          typeof safePayload["incident_id"] === "string"
+            ? safePayload["incident_id"]
+            : event.incident_id;
         const contentLines = [
           `**[DebugBundle]** ${eventType}: ${summary}`,
           ...(projectName === undefined || projectName === null ? [] : [`Project: ${projectName}`]),
           ...(observedOn === null ? [] : [`Observed on: ${observedOn}`]),
-          ...(groupUrl === undefined ? [] : [`Group: ${groupUrl}`])
+          ...(deploySummary === null ? [] : [`Deploy: ${deploySummary}`]),
+          ...(groupUrl === undefined ? [] : [`Group: ${groupUrl}`]),
+          ...(typeof incidentId === "string" && incidentId.length > 0
+            ? [`CLI: \`debugbundle inspect ${incidentId}\``]
+            : [])
         ];
         const embedFields = [
           ...(projectName === undefined || projectName === null
@@ -346,6 +392,15 @@ export function createAlertTransport(input: CreateAlertTransportInput): AlertDel
                 {
                   name: "Observed on",
                   value: observedOn,
+                  inline: true
+                }
+              ]),
+          ...(deploySummary === null
+            ? []
+            : [
+                {
+                  name: "Deploy",
+                  value: deploySummary,
                   inline: true
                 }
               ])

@@ -1,4 +1,14 @@
 import { buildRuntimeContext, buildDeviceContext } from "./occurrence-context.js";
+import {
+  buildApplicationContext,
+  buildCausalTimeline,
+  buildOccurrenceDelta,
+  buildSuspectDeployContext,
+  deriveRichImpactEstimates,
+  inferExpandedDependency,
+  sanitizeBundleCandidate
+} from "./enrichment.js";
+export { buildCompactAgentBrief } from "./enrichment.js";
 export { collectInlineProbeItems, mergeProbeDataItems } from "./probe-data.js";
 import { associateDiagnosticEvidence, buildEvidenceProvenance } from "./diagnostic-evidence.js";
 import { buildErrorContext } from "./error-context.js";
@@ -49,6 +59,7 @@ export interface BuildBundleInput {
   };
   configuredDeploy?: {
     commit_sha?: string | null;
+    previous_commit_sha?: string | null;
     deploy_version?: string | null;
     branch?: string | null;
     deployed_at?: string | null;
@@ -187,7 +198,9 @@ function buildRequestContext(envelopes: EventEnvelope[]): BundleRequestContext |
     version: 1,
     method: exceptionEvent.payload.request.method,
     path: exceptionEvent.payload.request.path,
-    route_template: normalizeRouteTemplate(exceptionEvent.payload.request.path),
+    route_template:
+      (exceptionEvent.payload.request as { route_template?: string | null }).route_template ??
+      normalizeRouteTemplate(exceptionEvent.payload.request.path),
     query: exceptionEvent.payload.request.query,
     headers: exceptionEvent.payload.request.headers,
     body: exceptionEvent.payload.request.body ?? null,
@@ -226,7 +239,8 @@ function inferDependencyName(text: string): string | null {
 function buildDependenciesContext(
   incident: BundleBuildContext,
   errorContext: BundleErrorContext | null,
-  requestContext: BundleRequestContext | null
+  requestContext: BundleRequestContext | null,
+  responseContext: BundleResponseContext | null
 ): BundleDependenciesContext | null {
   if (errorContext === null) {
     return null;
@@ -234,27 +248,42 @@ function buildDependenciesContext(
 
   const text = `${incident.title} ${errorContext.name} ${errorContext.message}`.toLowerCase();
   const dependencyName = inferDependencyName(text);
-  if (dependencyName === null) {
-    return null;
-  }
-
-  const displayName = formatDependencyName(dependencyName);
   const route = requestContext?.route_template ?? requestContext?.path ?? null;
   const requestDescription =
     requestContext !== null
       ? `${requestContext.method} ${route ?? requestContext.path}`
       : "the failing request";
-  const invalidResponse = text.includes("invalid_response");
+
+  if (dependencyName !== null) {
+    const displayName = formatDependencyName(dependencyName);
+    const invalidResponse = text.includes("invalid_response");
+
+    return {
+      version: 1,
+      items: [
+        {
+          name: dependencyName,
+          status: "failed",
+          notes: invalidResponse
+            ? `${displayName} returned an unexpected response shape while handling ${requestDescription}.`
+            : `${displayName} failed while handling ${requestDescription}.`
+        }
+      ]
+    };
+  }
+
+  const expanded = inferExpandedDependency(text, responseContext?.status_code ?? null);
+  if (expanded === null) {
+    return null;
+  }
 
   return {
     version: 1,
     items: [
       {
-        name: dependencyName,
+        name: expanded.name,
         status: "failed",
-        notes: invalidResponse
-          ? `${displayName} returned an unexpected response shape while handling ${requestDescription}.`
-          : `${displayName} failed while handling ${requestDescription}.`
+        notes: `${expanded.label} failure detected while handling ${requestDescription}.`
       }
     ]
   };
@@ -488,15 +517,18 @@ function buildLinks(
 function applyBundleRedaction(candidate: unknown): unknown {
   const redactionResult = redact(candidate as JsonValue);
   const fields = [...new Set(redactionResult.redacted_fields)].sort();
-  const redactedBundle = redactionResult.redacted as Record<string, unknown>;
+  const sanitizedBundle = sanitizeBundleCandidate(redactionResult.redacted) as Record<
+    string,
+    unknown
+  >;
 
-  redactedBundle["redaction"] = {
+  sanitizedBundle["redaction"] = {
     redacted: true,
     fields,
     notes: fields.length > 0 ? "Sensitive bundle fields were redacted before storage." : null
   };
 
-  return redactedBundle;
+  return sanitizedBundle;
 }
 
 function buildResponseContext(envelopes: EventEnvelope[]): BundleResponseContext | null {
@@ -543,12 +575,15 @@ function buildResponseContext(envelopes: EventEnvelope[]): BundleResponseContext
 }
 
 function buildLogsContext(envelopes: EventEnvelope[]): BundleV1["context"]["logs"] {
-  const items = envelopes.filter(isLogEventEnvelope).map((envelope) => ({
-    level: envelope.payload.level,
-    message: envelope.payload.message,
-    timestamp: toIsoTimestamp(envelope.occurred_at),
-    attributes: envelope.payload.attributes
-  }));
+  const items = envelopes
+    .filter(isLogEventEnvelope)
+    .map((envelope) => ({
+      level: envelope.payload.level,
+      message: envelope.payload.message,
+      timestamp: toIsoTimestamp(envelope.occurred_at),
+      attributes: envelope.payload.attributes
+    }))
+    .slice(-100);
 
   if (items.length === 0) {
     return null;
@@ -673,7 +708,8 @@ export function buildBundle(input: BuildBundleInput): BundleV1 {
   const dependenciesContext = buildDependenciesContext(
     input.incident,
     errorContext,
-    requestContext
+    requestContext,
+    responseContext
   );
   const browserEventCandidate =
     primarySignalEnvelope === null
@@ -746,6 +782,71 @@ export function buildBundle(input: BuildBundleInput): BundleV1 {
     ...(diagnostics.recovery === undefined ? {} : { recoveryContext: diagnostics.recovery })
   });
 
+  const suspectDeployResult = buildSuspectDeployContext({
+    deployContext,
+    trigger: input.job.trigger,
+    firstSeenAt,
+    ...(input.configuredDeploy === undefined ? {} : { configuredDeploy: input.configuredDeploy })
+  });
+  const impactEstimates = deriveRichImpactEstimates(input.incident, sourceEnvelopes);
+  const applicationContext = buildApplicationContext(primarySignalEnvelope);
+  const timelineContext = buildCausalTimeline(
+    sourceEnvelopes,
+    input.correlatedRecoveryEnvelopes ?? []
+  );
+  const occurrenceDelta = buildOccurrenceDelta(sourceEnvelopes);
+
+  // Enrich likely_cause with deeper cause-chain root error, timeout budget, or memory saturation when present.
+  const causeNodes = errorContext?.exception_evidence?.nodes ?? [];
+  const leafCauseNode = causeNodes.length > 1 ? causeNodes[causeNodes.length - 1] : undefined;
+  const executionCtx =
+    primarySignalEnvelope?.event_type === "backend_exception"
+      ? primarySignalEnvelope.payload.execution
+      : undefined;
+  const timedOutExecution =
+    executionCtx !== undefined &&
+    typeof executionCtx.elapsed_ms === "number" &&
+    typeof executionCtx.limit_ms === "number" &&
+    executionCtx.limit_ms > 0 &&
+    executionCtx.elapsed_ms >= executionCtx.limit_ms;
+  const memoryHigh =
+    runtimeContext?.memory !== null &&
+    runtimeContext?.memory !== undefined &&
+    typeof runtimeContext.memory.heap_used === "number" &&
+    typeof runtimeContext.memory.heap_total === "number" &&
+    runtimeContext.memory.heap_total > 0 &&
+    runtimeContext.memory.heap_used / runtimeContext.memory.heap_total >= 0.9;
+  const failingFrontendNet = (frontendContext?.network_requests ?? []).find(
+    (req) => req.status >= 500
+  );
+
+  let enrichedLikelyCause = summaryGuidance.likely_cause;
+  if (enrichedLikelyCause !== null && !opaqueBrowserError) {
+    const notes: string[] = [];
+    if (leafCauseNode !== undefined) {
+      notes.push(`Root cause: ${leafCauseNode.name}: ${leafCauseNode.message}`);
+    }
+    if (timedOutExecution && executionCtx !== undefined) {
+      notes.push(
+        `Execution exceeded limit (${executionCtx.elapsed_ms}ms / ${executionCtx.limit_ms}ms).`
+      );
+    }
+    if (memoryHigh && runtimeContext?.memory) {
+      const pct = Math.round(
+        (runtimeContext.memory.heap_used! / runtimeContext.memory.heap_total!) * 100
+      );
+      notes.push(`Runtime heap utilization reached ${pct}%.`);
+    }
+    if (failingFrontendNet !== undefined) {
+      notes.push(
+        `Preceded by failing ${failingFrontendNet.method} ${failingFrontendNet.url} (HTTP ${failingFrontendNet.status}).`
+      );
+    }
+    if (notes.length > 0) {
+      enrichedLikelyCause = `${enrichedLikelyCause} ${notes.join(" ")}`;
+    }
+  }
+
   const candidate = {
     bundle_version: 1,
     bundle_id: `bnd_${input.incident.incident_id}`,
@@ -778,7 +879,7 @@ export function buildBundle(input: BuildBundleInput): BundleV1 {
     summary: {
       title: input.incident.title,
       description: `Deterministic bundle generated from ${input.job.trigger}`,
-      likely_cause: summaryGuidance.likely_cause,
+      likely_cause: enrichedLikelyCause,
       confidence: summaryGuidance.confidence,
       recommended_action: summaryGuidance.recommended_action,
       severity: input.incident.severity,
@@ -787,14 +888,18 @@ export function buildBundle(input: BuildBundleInput): BundleV1 {
       first_application_frame: firstApplicationFrame,
       primary_signal: primarySignalType,
       signals: {
-        new_deploy: input.job.trigger === "deploy_metadata",
+        new_deploy:
+          input.job.trigger === "deploy_metadata" || suspectDeployResult.new_deploy_in_window,
         regression_suspected: input.job.trigger === "regression_reopen",
         customer_visible: customerVisible
       }
     },
     impact: {
-      affected_users_estimate: null,
-      affected_requests_estimate: null,
+      affected_users_estimate: impactEstimates.affected_users_estimate,
+      affected_requests_estimate: impactEstimates.affected_requests_estimate,
+      ...(impactEstimates.affected_routes === undefined
+        ? {}
+        : { affected_routes: impactEstimates.affected_routes }),
       business_criticality: input.incident.severity,
       customer_visible: customerVisible,
       regression_suspected: input.job.trigger === "regression_reopen"
@@ -822,6 +927,9 @@ export function buildBundle(input: BuildBundleInput): BundleV1 {
       frontend: frontendContext,
       environment: null,
       deploy: deployContext,
+      ...(suspectDeployResult.suspect_deploy === undefined
+        ? {}
+        : { suspect_deploy: suspectDeployResult.suspect_deploy }),
       runtime: runtimeContext,
       git: gitContext,
       dependencies: dependenciesContext,
@@ -829,7 +937,10 @@ export function buildBundle(input: BuildBundleInput): BundleV1 {
         version: 1,
         items: input.probeDataItems
       },
-      device: deviceContext
+      device: deviceContext,
+      ...(applicationContext === undefined ? {} : { application_context: applicationContext }),
+      ...(timelineContext === undefined ? {} : { timeline: timelineContext }),
+      ...(occurrenceDelta === undefined ? {} : { occurrence_delta: occurrenceDelta })
     },
     reproduction: {
       possible: false,

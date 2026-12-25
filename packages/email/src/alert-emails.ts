@@ -29,6 +29,10 @@ export interface AlertEmailInput {
   serviceName: string;
   environment: string;
   severity: "low" | "medium" | "high" | "critical";
+  deployVersion?: string | null;
+  deployCommitSha?: string | null;
+  minutesSinceDeploy?: number | null;
+  cliInspectCommand?: string | null;
   incidentUrl?: string | null;
   bundleUrl?: string | null;
   groupUrl?: string | null;
@@ -56,6 +60,26 @@ function boundAlertIncidentTitle(summary: string | null | undefined): string {
 function cleanObservedOn(value: string | null | undefined): string | null {
   const cleaned = boundAlertIncidentTitle(value);
   return cleaned.length > 0 ? cleaned : null;
+}
+
+function formatDeployCorrelation(input: {
+  deployVersion?: string | null;
+  deployCommitSha?: string | null;
+  minutesSinceDeploy?: number | null;
+}): string | null {
+  const version = input.deployVersion?.trim() || null;
+  const sha = input.deployCommitSha?.trim() ? input.deployCommitSha.trim().slice(0, 7) : null;
+  if (version === null && sha === null) {
+    return null;
+  }
+  const parts = [
+    version ?? sha,
+    version !== null && sha !== null ? `(${sha})` : null,
+    typeof input.minutesSinceDeploy === "number" && Number.isFinite(input.minutesSinceDeploy)
+      ? `${input.minutesSinceDeploy}m before error`
+      : null
+  ].filter((part): part is string => part !== null);
+  return parts.join(" ");
 }
 
 function escapeSlackMrkdwn(value: string): string {
@@ -167,6 +191,8 @@ export function renderAlertSlackMessage(input: AlertEmailInput): {
   const severityLabel = titleCase(input.severity);
   const incidentTitle = boundAlertIncidentTitle(input.summary);
   const observedOn = cleanObservedOn(input.observedOn);
+  const deployCorrelation = formatDeployCorrelation(input);
+  const cliCommand = input.cliInspectCommand?.trim() || null;
   const escapedIncidentTitle = escapeSlackMrkdwn(incidentTitle);
   const titleLine = incidentTitle.length === 0 ? "" : `*Incident:* ${escapedIncidentTitle}\n`;
   const linkParts = [
@@ -188,8 +214,10 @@ export function renderAlertSlackMessage(input: AlertEmailInput): {
     `Environment: ${input.environment}`,
     `Severity: ${severityLabel}`,
     ...(observedOn === null ? [] : [`Observed on: ${escapeSlackMrkdwn(observedOn)}`]),
+    ...(deployCorrelation === null ? [] : [`Deploy: ${escapeSlackMrkdwn(deployCorrelation)}`]),
     `Incident ID: ${input.incidentId}`,
     `Detected at: ${input.occurredAt}`,
+    ...(cliCommand === null ? [] : [`CLI: ${cliCommand}`]),
     ...(input.incidentUrl === undefined || input.incidentUrl === null
       ? []
       : [`Open incident: ${input.incidentUrl}`]),
@@ -229,6 +257,14 @@ export function renderAlertSlackMessage(input: AlertEmailInput): {
           {
             type: "mrkdwn",
             text: `*Observed on*\n${escapeSlackMrkdwn(observedOn)}`
+          }
+        ]),
+    ...(deployCorrelation === null
+      ? []
+      : [
+          {
+            type: "mrkdwn",
+            text: `*Deploy*\n${escapeSlackMrkdwn(deployCorrelation)}`
           }
         ]),
     {
@@ -285,6 +321,8 @@ export function renderAlertEmail(input: AlertEmailInput): {
   const detectedAt = formatEmailDate(input.occurredAt);
   const incidentTitle = boundAlertIncidentTitle(input.summary);
   const observedOn = cleanObservedOn(input.observedOn);
+  const deployCorrelation = formatDeployCorrelation(input);
+  const cliCommand = input.cliInspectCommand?.trim() || null;
   const footerHtml = renderNoiseManagementFooterHtml(input.noiseManagementHint);
   const text = [
     formatAlertIntro(input.conditionType),
@@ -298,8 +336,10 @@ export function renderAlertEmail(input: AlertEmailInput): {
     `Environment: ${input.environment}`,
     `Severity: ${severityLabel}`,
     ...(observedOn === null ? [] : [`Observed on: ${observedOn}`]),
+    ...(deployCorrelation === null ? [] : [`Deploy: ${deployCorrelation}`]),
     `Incident ID: ${input.incidentId}`,
     `Detected at: ${detectedAt}`,
+    ...(cliCommand === null ? [] : [`Inspect via CLI: ${cliCommand}`]),
     ...(input.incidentUrl === undefined || input.incidentUrl === null
       ? []
       : ["", `Open incident: ${input.incidentUrl}`]),
@@ -342,8 +382,14 @@ export function renderAlertEmail(input: AlertEmailInput): {
           ...(observedOn === null
             ? []
             : [{ label: "Observed on", valueHtml: escapeHtml(observedOn) }]),
+          ...(deployCorrelation === null
+            ? []
+            : [{ label: "Deploy", valueHtml: escapeHtml(deployCorrelation) }]),
           { label: "Incident ID", valueHtml: escapeHtml(input.incidentId) },
-          { label: "Detected at", valueHtml: escapeHtml(detectedAt) }
+          { label: "Detected at", valueHtml: escapeHtml(detectedAt) },
+          ...(cliCommand === null
+            ? []
+            : [{ label: "CLI", valueHtml: `<code>${escapeHtml(cliCommand)}</code>` }])
         ],
         { fixedLayout: true }
       ),

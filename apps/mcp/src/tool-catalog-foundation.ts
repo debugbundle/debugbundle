@@ -149,7 +149,9 @@ export const MCP_TOOL_CATALOG_FOUNDATION = [
     name: "get_incident_context",
     group: "retrieval",
     description: "Fetch deterministic one-call incident context for explanation and triage.",
-    inputSchema: incidentLookupInputSchema
+    inputSchema: incidentLookupInputSchema.extend({
+      compact: z.boolean().optional()
+    })
   },
   {
     name: "resolve_incident",

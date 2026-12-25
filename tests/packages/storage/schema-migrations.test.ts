@@ -10,6 +10,7 @@ import { PROJECT_INVITE_RESEND_MIGRATION } from "../../../packages/storage/src/p
 import { SECURITY_MIGRATION } from "../../../packages/storage/src/security-schema.js";
 import { NOISE_SHIELD_MIGRATION } from "../../../packages/storage/src/noise-shield-schema.js";
 import { PROJECT_ICON_MIGRATION } from "../../../packages/storage/src/project-icon-schema.js";
+import { CORE_EFFICIENCY_AND_CONTEXT_MIGRATION } from "../../../packages/storage/src/core-efficiency-and-context-schema.js";
 import { INCIDENT_TRENDS_MIGRATION } from "../../../packages/storage/src/incident-trends-schema.js";
 import { REQUEST_ROUTE_EVIDENCE_MIGRATION } from "../../../packages/storage/src/request-route-evidence-schema.js";
 import { AVAILABILITY_SEVERITY_MIGRATION } from "../../../packages/storage/src/availability-severity-schema.js";
@@ -499,7 +500,8 @@ describe("storage schema migrations", () => {
       INCIDENT_TRENDS_MIGRATION.id,
       SECURITY_MIGRATION.id,
       NOISE_SHIELD_MIGRATION.id,
-      PROJECT_ICON_MIGRATION.id
+      PROJECT_ICON_MIGRATION.id,
+      CORE_EFFICIENCY_AND_CONTEXT_MIGRATION.id
     ]);
     expect(result.already_applied).toEqual(
       STORAGE_SCHEMA_MIGRATIONS.filter(
@@ -526,7 +528,8 @@ describe("storage schema migrations", () => {
             INCIDENT_TRENDS_MIGRATION.id,
             SECURITY_MIGRATION.id,
             NOISE_SHIELD_MIGRATION.id,
-            PROJECT_ICON_MIGRATION.id
+            PROJECT_ICON_MIGRATION.id,
+            CORE_EFFICIENCY_AND_CONTEXT_MIGRATION.id
           ].includes(migration.id)
       ).map((migration) => migration.id)
     );

@@ -14,7 +14,8 @@ import {
   type ResolveMemberResult,
   type IncidentRetrievalRecord
 } from "../../../../packages/storage/src/index.js";
-import { readSanitizedArtifact } from "../../../../packages/storage/src/artifact-privacy.js";
+import { readSanitizedArtifactAsync } from "../../../../packages/storage/src/artifact-privacy.js";
+import { buildCompactAgentBrief } from "../../../../packages/bundle-engine/src/enrichment.js";
 import { TELEMETRY_PRIVACY_POLICY_VERSION } from "../../../../packages/redaction/src/index.js";
 import { tokenAllowsProject } from "../../../../packages/auth/src/project-authorization.js";
 import type { ApiDependencies } from "../api-types.js";
@@ -50,7 +51,7 @@ async function readBundleArtifactForIncident(input: {
 
   try {
     const compressed = await input.dependencies.objectStoreReader.getObject({ key });
-    const body = readSanitizedArtifact(compressed);
+    const body = await readSanitizedArtifactAsync(compressed);
     return body === null
       ? { status: "failed", reason: "bundle_artifact_unavailable" }
       : { status: "ready", body };
@@ -108,7 +109,7 @@ async function readReproductionArtifactForIncident(input: {
 
   try {
     const compressed = await input.dependencies.objectStoreReader.getObject({ key });
-    const body = readSanitizedArtifact(compressed);
+    const body = await readSanitizedArtifactAsync(compressed);
     return body === null
       ? { status: "failed", reason: "reproduction_artifact_unavailable" }
       : { status: "ready", body };
@@ -533,7 +534,7 @@ export function registerIncidentRoutes(app: FastifyInstance, dependencies: ApiDe
     if (projectOrganizationId === null)
       return reply.status(404).send({ error: "incident_not_found" });
 
-    const [bundle, reproduction, logs] = await Promise.all([
+    const [bundle, loadedReproduction, logs] = await Promise.all([
       readBundleArtifactForIncident({
         ...memberJobRequest(member),
         dependencies,
@@ -555,18 +556,60 @@ export function registerIncidentRoutes(app: FastifyInstance, dependencies: ApiDe
       })
     ]);
 
-    return sendSafeIncidentResponse(
-      reply,
-      buildIncidentContextRecord({
+    // When the separate reproduction artifact is not yet present but the bundle already
+    // embeds deterministic reproduction guidance, surface it directly as ready.
+    const embeddedRepro =
+      loadedReproduction.status === "pending" &&
+      bundle.status === "ready" &&
+      bundle.body !== null &&
+      typeof bundle.body === "object" &&
+      "reproduction" in bundle.body &&
+      (bundle.body as Record<string, unknown>)["reproduction"] !== null &&
+      typeof (bundle.body as Record<string, unknown>)["reproduction"] === "object"
+        ? {
+            status: "ready" as const,
+            body: (bundle.body as Record<string, unknown>)["reproduction"]
+          }
+        : loadedReproduction;
+
+    const queryObj =
+      request.query !== null && typeof request.query === "object"
+        ? (request.query as Record<string, unknown>)
+        : {};
+    const compactRequested = queryObj["compact"] === "true" || queryObj["compact"] === "1";
+
+    if (compactRequested && bundle.status === "ready" && bundle.body !== null && typeof bundle.body === "object") {
+      const brief = buildCompactAgentBrief(bundle.body as Parameters<typeof buildCompactAgentBrief>[0]);
+      return sendSafeIncidentResponse(reply, {
+        compact: true,
         incident: projectEvidenceView(incident),
-        bundle,
-        reproduction,
-        logs: {
-          logs,
-          next_cursor: null
-        }
-      })
-    );
+        brief,
+        reproduction: embeddedRepro
+      });
+    }
+
+    const record = buildIncidentContextRecord({
+      incident: projectEvidenceView(incident),
+      bundle,
+      reproduction: embeddedRepro,
+      logs: {
+        logs,
+        next_cursor: null
+      }
+    });
+
+    // bundle.body and reproduction.body already passed readSanitizedArtifactAsync;
+    // sanitize only the remaining outer metadata fields to avoid double traversal.
+    const { bundle: bundleArtifact, reproduction: reproArtifact, ...outerFields } = record;
+    const sanitizedOuter = sanitizeTelemetry(outerFields, { maxTotalBytes: 256 * 1024 });
+    if (!sanitizedOuter.ok || sanitizedOuter.value === null || typeof sanitizedOuter.value !== "object") {
+      return reply.status(503).send({ error: "privacy_projection_unavailable" });
+    }
+    return reply.status(200).send({
+      ...(sanitizedOuter.value as Record<string, unknown>),
+      bundle: bundleArtifact,
+      reproduction: reproArtifact
+    });
   });
 
   app.post("/v1/incidents/:id/resolve", async (request, reply) => {
@@ -789,7 +832,7 @@ export function registerIncidentRoutes(app: FastifyInstance, dependencies: ApiDe
     }
 
     try {
-      const parsedBundle = readSanitizedArtifact(compressed);
+      const parsedBundle = await readSanitizedArtifactAsync(compressed);
       if (parsedBundle === null) throw new Error("bundle_artifact_invalid");
       return reply
         .header("x-debugbundle-privacy-policy", TELEMETRY_PRIVACY_POLICY_VERSION)
@@ -848,7 +891,7 @@ export function registerIncidentRoutes(app: FastifyInstance, dependencies: ApiDe
 
     try {
       const body = await dependencies.objectStoreReader.getObject({ key });
-      const parsedReproduction = readSanitizedArtifact(body);
+      const parsedReproduction = await readSanitizedArtifactAsync(body);
       if (parsedReproduction === null) throw new Error("reproduction_artifact_unavailable");
       return reply
         .header("x-debugbundle-privacy-policy", TELEMETRY_PRIVACY_POLICY_VERSION)

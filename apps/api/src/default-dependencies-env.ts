@@ -1,4 +1,7 @@
 import { fenceObjectNamespaceWrites } from "../../../packages/storage/src/object-namespace-writer.js";
+import { createWorkerJobStore } from "../../../packages/storage/src/worker-job-store.js";
+import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
+import { Redis } from "ioredis";
 import { Pool } from "pg";
 import { configureSmartReports } from "../../../packages/smart-reports/src/report-runtime-config.js";
 
@@ -76,6 +79,7 @@ export function createApiDependenciesFromEnv(
     db: Queryable;
     hostedReadDependencies: OpenAiHostedReadDependencies;
   };
+  runtimeReadinessCheck(): Promise<void>;
   close(): Promise<void>;
 } {
   const githubOAuth = createGithubOAuthConfigFromEnv(env);
@@ -91,24 +95,60 @@ export function createApiDependenciesFromEnv(
   });
   const db = createPoolQueryable(dbPool);
 
+  const redisUrl = env["REDIS_URL"] ?? "redis://localhost:6379";
+  const sharedRedis = new Redis(redisUrl, { lazyConnect: true });
+  sharedRedis.on("error", () => undefined);
+
   const queue = createRedisQueueClient({
-    redisUrl: env["REDIS_URL"] ?? "redis://localhost:6379"
+    redisUrl,
+    redisClient: sharedRedis
   });
 
+  const workerJobStore =
+    env["DURABLE_WORKER_JOBS"] === "false"
+      ? undefined
+      : createWorkerJobStore(db, {
+          onEnqueued: (jobNames) => {
+            if (jobNames.length > 0) {
+              void sharedRedis
+                .publish("debugbundle:worker:wakeup", jobNames[0] ?? "jobs")
+                .catch(() => undefined);
+            }
+          }
+        });
+
   const frequencyCounter = createRedisIncidentFrequencyCounter({
-    redisUrl: env["REDIS_URL"] ?? "redis://localhost:6379",
+    redisUrl,
+    redisClient: sharedRedis,
     snapshotStore: {
       query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) =>
         dbPool.query<Row>(sql, params)
     }
   });
 
+  const s3Endpoint = env["S3_ENDPOINT"] ?? "http://localhost:4566";
+  const s3Region = env["S3_REGION"] ?? "us-east-1";
+  const s3Bucket = env["S3_BUCKET"] ?? "debugbundle-raw-events";
+  const s3AccessKeyId = env["AWS_ACCESS_KEY_ID"] ?? "test";
+  const s3SecretAccessKey = env["AWS_SECRET_ACCESS_KEY"] ?? "test";
+  const readinessS3Client = new S3Client({
+    endpoint: s3Endpoint,
+    region: s3Region,
+    forcePathStyle: true,
+    credentials: {
+      accessKeyId: s3AccessKeyId,
+      secretAccessKey: s3SecretAccessKey
+    }
+  });
+  let lastS3ReadinessOkAt = 0;
+  const S3_READINESS_CACHE_MS = 60_000;
+
   const objectStore = fenceObjectNamespaceWrites(db, createS3ObjectStoreClient({
-    endpoint: env["S3_ENDPOINT"] ?? "http://localhost:4566",
-    region: env["S3_REGION"] ?? "us-east-1",
-    bucket: env["S3_BUCKET"] ?? "debugbundle-raw-events",
-    accessKeyId: env["AWS_ACCESS_KEY_ID"] ?? "test",
-    secretAccessKey: env["AWS_SECRET_ACCESS_KEY"] ?? "test",
+    endpoint: s3Endpoint,
+    region: s3Region,
+    bucket: s3Bucket,
+    accessKeyId: s3AccessKeyId,
+    secretAccessKey: s3SecretAccessKey,
     forcePathStyle: true
   }));
   const authEmails =
@@ -160,10 +200,12 @@ export function createApiDependenciesFromEnv(
   const reviewAccessSecret = readNonEmptyEnv(env, "REVIEW_ACCESS_SECRET");
 
   const authRateLimiter = createRedisAuthRateLimiter({
-    redisUrl: env["REDIS_URL"] ?? "redis://localhost:6379"
+    redisUrl,
+    redisClient: sharedRedis
   });
   const ingestionRateLimiter = createRedisIngestionRateLimiter({
-    redisUrl: env["REDIS_URL"] ?? "redis://localhost:6379"
+    redisUrl,
+    redisClient: sharedRedis
   });
   const turnstileVerifier = createTurnstileVerifierFromEnv(env);
 
@@ -184,6 +226,8 @@ export function createApiDependenciesFromEnv(
     captureRuleV2WritesEnabled: (env["CAPTURE_RULE_V2_WRITES_ENABLED"] ?? "true") === "true",
     db,
     queue,
+    ...(workerJobStore === undefined ? {} : { workerJobStore }),
+    enableReadCache: env["API_INGESTION_READ_CACHE_ENABLED"] !== "false",
     objectStore,
     frequencyCounter,
     ...(env["ANALYTICS_HASH_SECRET"] === undefined
@@ -228,11 +272,48 @@ export function createApiDependenciesFromEnv(
         objectStoreReader: { getObject: (request) => objectStore.getObject(request) }
       })
     },
+    async runtimeReadinessCheck(): Promise<void> {
+      try {
+        await dbPool.query("SELECT 1", []);
+      } catch (error) {
+        throw new Error(
+          `api_database_unreachable: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+
+      try {
+        const pong = await sharedRedis.ping();
+        if (pong !== "PONG") {
+          throw new Error("api_redis_not_ready");
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message === "api_redis_not_ready") {
+          throw error;
+        }
+        throw new Error(
+          `api_redis_unreachable: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+
+      const nowMs = Date.now();
+      if (nowMs - lastS3ReadinessOkAt >= S3_READINESS_CACHE_MS) {
+        try {
+          await readinessS3Client.send(new HeadBucketCommand({ Bucket: s3Bucket }));
+          lastS3ReadinessOkAt = nowMs;
+        } catch (error) {
+          throw new Error(
+            `api_s3_bucket_unreachable: ${error instanceof Error ? error.message : String(error)}`
+          );
+        }
+      }
+    },
     async close(): Promise<void> {
       await authRateLimiter.close();
       await ingestionRateLimiter.close();
       await frequencyCounter.close();
       await queue.close();
+      await sharedRedis.quit();
+      readinessS3Client.destroy();
       await dbPool.end();
     }
   };

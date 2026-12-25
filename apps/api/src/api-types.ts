@@ -76,7 +76,12 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
   publicStatusTrustProxy?: boolean;
   alertGroupInspection?: AlertGroupInspectionStore;
   ingestionPersistence: Pick<IngestionPersistenceService, "persistAndEnqueue"> &
-    Partial<Pick<IngestionPersistenceService, "claimEvidenceReceipt" | "rawAdmission">> &
+    Partial<
+      Pick<
+        IngestionPersistenceService,
+        "claimEvidenceReceipt" | "rawAdmission" | "persistAndEnqueueBatch"
+      >
+    > &
     Partial<AnalyticsIngestionPersistenceService>;
   ingestionMetadata: Pick<IngestionMetadataService, "resolveProjectByTokenHash"> & {
     resolveCredentialServiceScopes?: (
@@ -538,7 +543,8 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
       }
     | undefined;
   noiseShieldStore?:
-    | Pick<NoiseShieldStore, "recordNoiseShieldEvent" | "getNoiseShieldStats">
+    | (Pick<NoiseShieldStore, "recordNoiseShieldEvent" | "getNoiseShieldStats"> &
+        Partial<Pick<NoiseShieldStore, "recordNoiseShieldEventsBatch">>)
     | undefined;
   captureRuleV2WritesEnabled?: boolean;
   atomicMonthlyProbeAdmission?: boolean;

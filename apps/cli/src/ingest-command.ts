@@ -19,6 +19,7 @@ import {
   type AcceptedLogFormat,
   type LogParseProfile
 } from "../../../packages/log-parser/src/index.js";
+import { sanitizeEvent } from "../../../packages/event-normalizer/src/index.js";
 import { type EventEnvelope } from "../../../packages/shared-types/src/index.js";
 import { PROFILE_FILE_PATH } from "./local-scaffold.js";
 import { processCommand as defaultProcessCommand } from "./process-command.js";
@@ -147,7 +148,8 @@ export async function ingestCommand(
   const cwd = dependencies.cwd ?? (() => process.cwd());
   const mkdir =
     dependencies.mkdir ??
-    (async (path: string, options: { recursive: true }) => mkdirFromFs(path, options));
+    (async (path: string, options: { recursive: true }) =>
+      mkdirFromFs(path, { ...options, mode: 0o700 }));
   const processLocalEvents = dependencies.processCommand ?? defaultProcessCommand;
   const readFile = dependencies.readFile ?? (async (path: string) => readFileFromFs(path, "utf8"));
   const rename =
@@ -156,7 +158,8 @@ export async function ingestCommand(
       renameFromFs(sourcePath, destinationPath));
   const writeFile =
     dependencies.writeFile ??
-    (async (path: string, content: string) => writeFileFromFs(path, content, "utf8"));
+    (async (path: string, content: string) =>
+      writeFileFromFs(path, content, { encoding: "utf8", mode: 0o600 }));
 
   try {
     const rootDirectory = cwd();
@@ -181,7 +184,9 @@ export async function ingestCommand(
       }
       const name = buildEventFileName(events, input.filePath);
       eventFile ??= name;
-      await writeFile(join(staging, name), `${JSON.stringify(events, null, 2)}\n`);
+      // Redact sensitive secrets before writing local event batches to disk (INV-3, SEC-12).
+      const sanitizedEvents = events.map((event) => sanitizeEvent(event));
+      await writeFile(join(staging, name), `${JSON.stringify(sanitizedEvents, null, 2)}\n`);
       eventCount += events.length;
       fileCount += 1;
     };

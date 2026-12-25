@@ -58,6 +58,7 @@ import {
   getProjectOwnerEmail,
   isSharedProject
 } from "../lib/project-access.js";
+import { formatProjectEnvironmentLabel } from "../lib/project-form.js";
 import { getActiveIncidentCount } from "../lib/project-metrics.js";
 import { formatDate } from "../lib/project-presentation.js";
 import { cn } from "../lib/utils.js";
@@ -97,7 +98,10 @@ export function ProjectOverviewPage(): JSX.Element {
                 value={formatProjectWebsiteHost(project.website_url) ?? project.website_url}
               />
             ) : null}
-            <DetailItem label="Default environment" value={project.environment_default} />
+            <DetailItem
+              label="Default environment"
+              value={formatProjectEnvironmentLabel(project.environment_default)}
+            />
             <DetailItem label="Created" value={formatDate(project.created_at)} />
           </dl>
 

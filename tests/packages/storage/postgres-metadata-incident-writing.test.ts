@@ -622,7 +622,9 @@ describe("postgres metadata incident-writing", () => {
     const upsertSql = String(query.mock.calls[4]?.[0] ?? "");
     expect(upsertSql).toContain("RETURNING");
     expect(upsertSql).toContain("title,");
-    expect(upsertSql).not.toMatch(/DO UPDATE SET[\s\S]*\btitle\s*=/);
+    // Only generic placeholder titles may be upgraded on conflict; canonical stored titles are preserved.
+    expect(upsertSql).toContain("WHEN incidents.title = ANY($16::text[])");
+    expect(upsertSql).toContain("ELSE incidents.title");
     expect(result.title).toBe("Ma");
   });
 });

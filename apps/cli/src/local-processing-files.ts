@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { validateEvent } from "../../../packages/event-normalizer/src/index.js";
+import { sanitizeEvent, validateEvent } from "../../../packages/event-normalizer/src/index.js";
 import { bindLocalProjectScope } from "../../../packages/event-normalizer/src/local-correlation-scope.js";
 import { type EventEnvelope } from "../../../packages/shared-types/src/index.js";
 import { isRecord } from "./cli-fs-helpers.js";
@@ -87,7 +87,9 @@ function sortIncidentRecord(incident: LocalIncidentState): LocalIncidentState {
     ...incident,
     matched_fields: [...incident.matched_fields].sort(),
     source_event_types: [...incident.source_event_types].sort(),
-    source_events: [...incident.source_events].sort(compareEventEnvelopes)
+    source_events: [...incident.source_events]
+      .sort(compareEventEnvelopes)
+      .map((event) => sanitizeEvent(event))
   };
 }
 
@@ -98,15 +100,23 @@ export function serializeState(state: LocalProcessingState): string {
       .map(([incidentId, incident]) => [incidentId, sortIncidentRecord(incident)])
   );
 
+  const sanitizedContexts =
+    state.diagnostic_contexts === undefined
+      ? undefined
+      : state.diagnostic_contexts.map((context) => ({
+          ...context,
+          event: sanitizeEvent(context.event)
+        }));
+
   return `${JSON.stringify(
     {
       version: 1,
       last_processed_event_file: state.last_processed_event_file,
       incidents,
-      ...(state.diagnostic_contexts === undefined
+      ...(sanitizedContexts === undefined
         ? {}
         : {
-            diagnostic_contexts: state.diagnostic_contexts,
+            diagnostic_contexts: sanitizedContexts,
             diagnostic_receipts: state.diagnostic_receipts,
             diagnostic_payload_hashes: state.diagnostic_payload_hashes
           })

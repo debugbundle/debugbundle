@@ -82,7 +82,24 @@ export interface BundleBuildContextStore {
     deploy_version: string;
     branch: string;
     deployed_at: string;
+    previous_commit_sha?: string | null;
+    previous_deploy_version?: string | null;
+    github_repo_full_name?: string | null;
   } | null>;
+  listCrossServiceTraceCandidates?(input: {
+    project_id: string;
+    environment: string;
+    trace_id: string;
+    limit?: number;
+  }): Promise<
+    Array<{
+      event_id: string;
+      event_type: string;
+      service_name: string;
+      object_key: string;
+      occurred_at: string;
+    }>
+  >;
   getBundleBuildContext(input: {
     project_id: string;
     incident_id: string;

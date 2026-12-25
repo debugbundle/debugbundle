@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createWebhookManagementStore } from "./webhook-management-store.js";
 import { findLifecycleDeliveryReplay, reserveWebhookDelivery } from "./webhook-delivery-admission.js";
+import { resolveSigningSecretEncryptionKey, unsealSigningSecret } from "./signing-secret-crypto.js";
 import { runInTransaction } from "./transaction.js";
 
 import type {
@@ -34,6 +35,8 @@ async function insertLifecycleDelivery(
   webhookId: string | null,
   admittedAt: string | null
 ): Promise<void> {
+  const persistedDeliverySecret =
+    webhookId !== null && resolveSigningSecretEncryptionKey() !== null ? "" : input.signing_secret;
   await db.query(
     `INSERT INTO webhook_deliveries (
       id,webhook_id,project_id,incident_id,event_type,target_url,signing_secret,
@@ -47,7 +50,7 @@ async function insertLifecycleDelivery(
       input.incident_id,
       input.event_type,
       input.target_url,
-      input.signing_secret,
+      persistedDeliverySecret,
       input.occurred_at,
       JSON.stringify(input.payload),
       admittedAt
@@ -67,6 +70,7 @@ export function createPostgresWebhookDeliveryStore(
         webhook_id: string;
         target_url: string;
         signing_secret: string;
+        signing_secret_ciphertext?: string | null;
         filters: Record<string, unknown>;
         has_service_filter?: boolean;
       }>(
@@ -75,6 +79,7 @@ export function createPostgresWebhookDeliveryStore(
             id AS webhook_id,
             url AS target_url,
             secret_hash AS signing_secret,
+            signing_secret_ciphertext,
             CASE WHEN jsonb_typeof(filters->'service')='array' AND jsonb_array_length(filters->'service')>0
               THEN jsonb_set(filters,'{service}',to_jsonb(debugbundle_rule_service_names(COALESCE(filter_project_id,project_id),$1,filters->'service')))
               ELSE filters END AS filters,
@@ -90,7 +95,8 @@ export function createPostgresWebhookDeliveryStore(
 
       const eventSeverityRank = SEVERITY_RANK[input.severity];
 
-      return result.rows.filter((row) => {
+      return result.rows
+        .filter((row) => {
         const filters = row.filters;
         const environmentFilter = filters["environment"];
         if (Array.isArray(environmentFilter) && environmentFilter.length > 0) {
@@ -143,7 +149,15 @@ export function createPostgresWebhookDeliveryStore(
         }
 
         return true;
-      });
+      })
+        .map(({ signing_secret_ciphertext, ...row }) => ({
+          ...row,
+          signing_secret:
+            unsealSigningSecret({
+              signing_secret_ciphertext: signing_secret_ciphertext ?? null,
+              signing_secret: row.signing_secret
+            }) ?? row.signing_secret
+        }));
     },
 
     async createDeliveryIntent(input) {
@@ -207,32 +221,53 @@ export function createPostgresWebhookDeliveryStore(
         last_error: string | null;
         payload: Record<string, unknown>;
         signing_secret: string;
+        webhook_signing_secret?: string | null;
+        webhook_signing_secret_ciphertext?: string | null;
       }>(
         `
           SELECT
-            id AS delivery_id,
-            webhook_id,
-            project_id,
-            incident_id,
-            event_type,
-            status,
-            attempt_count,
-            occurred_at::text AS occurred_at,
-            target_url,
-            next_attempt_at::text AS next_attempt_at,
-            last_response_code,
-            last_attempted_at::text AS last_attempted_at,
-            last_error,
-            payload,
-            signing_secret
-          FROM webhook_deliveries
-          WHERE id = $1
+            wd.id AS delivery_id,
+            wd.webhook_id,
+            wd.project_id,
+            wd.incident_id,
+            wd.event_type,
+            wd.status,
+            wd.attempt_count,
+            wd.occurred_at::text AS occurred_at,
+            wd.target_url,
+            wd.next_attempt_at::text AS next_attempt_at,
+            wd.last_response_code,
+            wd.last_attempted_at::text AS last_attempted_at,
+            wd.last_error,
+            wd.payload,
+            wd.signing_secret,
+            aw.secret_hash AS webhook_signing_secret,
+            aw.signing_secret_ciphertext AS webhook_signing_secret_ciphertext
+          FROM webhook_deliveries wd
+          LEFT JOIN agent_webhooks aw ON aw.id = wd.webhook_id
+          WHERE wd.id = $1
           LIMIT 1
         `,
         [deliveryId]
       );
 
-      return result.rows[0] ?? null;
+      const row = result.rows[0];
+      if (row === undefined) {
+        return null;
+      }
+      const { webhook_signing_secret, webhook_signing_secret_ciphertext, ...intent } = row;
+      const resolvedSecret =
+        unsealSigningSecret({
+          signing_secret_ciphertext: webhook_signing_secret_ciphertext ?? null,
+          signing_secret:
+            intent.signing_secret.length > 0
+              ? intent.signing_secret
+              : (webhook_signing_secret ?? null)
+        }) ?? intent.signing_secret;
+      return {
+        ...intent,
+        signing_secret: resolvedSecret
+      };
     },
 
     async claimDueDeliveries(limit: number): Promise<DeliverWebhookJob[]> {

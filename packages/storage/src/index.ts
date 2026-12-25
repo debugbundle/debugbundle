@@ -94,6 +94,14 @@ export type {
 } from "./capture-rule-threshold-store.js";
 export { createPostgresCaptureRuleThresholdStore } from "./capture-rule-threshold-store.js";
 export {
+  CORE_EFFICIENCY_AND_CONTEXT_MIGRATION,
+  CORE_EFFICIENCY_AND_CONTEXT_TABLES,
+  coreEfficiencyAndContextSchemaAvailable,
+  createIncidentContextEventStore,
+  type IncidentContextEventRecord,
+  type IncidentContextEventStore
+} from "./core-efficiency-and-context-schema.js";
+export {
   NOISE_SHIELD_MIGRATION,
   NOISE_SHIELD_TABLES,
   noiseShieldSchemaAvailable
@@ -115,6 +123,7 @@ export {
 export type {
   EvaluateNoiseShieldThresholdInput,
   NoiseShieldStore,
+  RecordNoiseShieldEventInput,
   ThresholdWindowCandidateRow
 } from "./noise-shield-store.js";
 export { createPostgresNoiseShieldStore, selectThresholdWindowRows } from "./noise-shield-store.js";
@@ -285,8 +294,19 @@ export {
 export {
   createIngestionMetadataService,
   createMemberAuthService,
-  createIngestionPersistenceService
+  createIngestionPersistenceService,
+  markEventSanitized
 } from "./ingestion-services.js";
+export {
+  resolveAuditLogRetentionDays,
+  pruneExpiredOperationalRecords
+} from "./operational-retention.js";
+export {
+  resolveSigningSecretEncryptionKey,
+  sealSigningSecret,
+  unsealSigningSecret
+} from "./signing-secret-crypto.js";
+export { readSanitizedArtifact, readSanitizedArtifactAsync } from "./artifact-privacy.js";
 export { createS3ObjectStoreClient } from "./s3-client.js";
 export { buildGravatarAvatarUrl, importUserAvatarFromUrl } from "./user-avatar-service.js";
 export { createRedisQueueClient } from "./redis-queue.js";

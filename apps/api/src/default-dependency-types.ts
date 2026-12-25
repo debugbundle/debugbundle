@@ -52,6 +52,11 @@ export interface CreateApiDependenciesInput {
   objectNamespaceCleanupEnabled?: boolean;
   objectStore: ObjectStoreClient & ObjectStoreReader & ObjectStorePrefixDeleter;
   queue: QueueClient;
+  workerJobStore?: Pick<
+    import("../../../packages/storage/src/worker-job-store.js").WorkerJobStore,
+    "enqueue" | "enqueueBatch"
+  >;
+  enableReadCache?: boolean;
   db: Queryable;
   analyticsHashSecret?: string;
   frequencyCounter?: IncidentFrequencyCounter;

@@ -20,12 +20,13 @@ describe("browser resource grouping", () => {
       }))
     );
     const ordinary = { ...event, payload: { ...event.payload, browser_event: undefined } };
-    expect(fingerprintVersion(normalizeEvent(ordinary))).toBe("v4");
-    const ordinaryContext = buildEventFingerprintContext(ordinary, ["v1", "v2"]);
-    expect(ordinaryContext.fingerprint.version).toBe("v4");
+    expect(fingerprintVersion(normalizeEvent(ordinary))).toBe("v5");
+    expect(fingerprintVersion(normalizeEvent(ordinary, "v4"))).toBe("v4");
+    const ordinaryContext = buildEventFingerprintContext(ordinary, ["v1", "v2", "v4"]);
+    expect(ordinaryContext.fingerprint.version).toBe("v5");
     expect(ordinaryContext.fingerprint_aliases).toContainEqual({
-      version: "v2",
-      value: fingerprint(normalizeEvent(ordinary, "v2"))
+      version: "v4",
+      value: fingerprint(normalizeEvent(ordinary, "v4"))
     });
     const ordinaryOtherRoute = {
       ...ordinary,

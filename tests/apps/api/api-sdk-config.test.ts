@@ -119,6 +119,13 @@ describe("api SDK config", () => {
       active_probes: [],
       poll_interval_ms: 60000,
       capture_rules: [],
+      client_noise_shield: {
+        filter_bots_and_crawlers: true,
+        filter_browser_extensions: true,
+        filter_opaque_script_errors: true,
+        filter_browser_quirks_and_legacy: true,
+        drop_hidden_resources: true
+      },
       capture_policy: {
         preset: "balanced",
         capture_logs: "warning",

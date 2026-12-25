@@ -446,7 +446,70 @@ describe("event-normalizer", () => {
 
     const normalized = normalizeEvent(event);
 
-    expect(normalized.top_frames).toEqual(["at handleCheckout (/srv/app/src/checkout.ts:42:7)"]);
+    expect(normalized.top_frames).toEqual(["handleCheckout@srv/app/src/checkout.ts"]);
+    expect(normalizeEvent(event, "v2").top_frames).toEqual([
+      "at handleCheckout (/srv/app/src/checkout.ts:42:7)"
+    ]);
+  });
+
+  it("v5 separates distinct non-V8 bugs (Python/PHP/Safari) and stabilizes V8 line/hash drift", (): void => {
+    const pyBugA = createEventEnvelope({
+      event_type: "backend_exception",
+      service: { name: "api", environment: "production", runtime: "python", framework: "fastapi" },
+      payload: {
+        name: "KeyError",
+        message: "'id'",
+        stack: 'Traceback (most recent call last):\n  File "/srv/app/checkout.py", line 42, in charge\nKeyError: \'id\'',
+        handled: false,
+        request: { method: "POST", path: "/orders/ord_abc12345", query: {}, headers: {}, body: null },
+        response: { status_code: 500 },
+        runtime: { version: "3.12" }
+      }
+    });
+    const pyBugB = createEventEnvelope({
+      event_type: "backend_exception",
+      service: { name: "api", environment: "production", runtime: "python", framework: "fastapi" },
+      payload: {
+        name: "KeyError",
+        message: "'id'",
+        stack: 'Traceback (most recent call last):\n  File "/srv/app/inventory.py", line 18, in reserve\nKeyError: \'id\'',
+        handled: false,
+        request: { method: "POST", path: "/orders/ord_xyz98765", query: {}, headers: {}, body: null },
+        response: { status_code: 500 },
+        runtime: { version: "3.12" }
+      }
+    });
+    const normA = normalizeEvent(pyBugA);
+    const normB = normalizeEvent(pyBugB);
+    expect(normA.route_template).toBe("/orders/{param}");
+    expect(normA.top_frames).toEqual(["charge@srv/app/checkout.py"]);
+    expect(normB.top_frames).toEqual(["reserve@srv/app/inventory.py"]);
+    expect(fingerprint(normA)).not.toBe(fingerprint(normB));
+
+    // Chrome vs Safari same null-deref + rotated Vite chunk hash converge to one v5 incident
+    const chromeEvent = createEventEnvelope({
+      event_type: "frontend_exception",
+      service: { name: "web", environment: "production", runtime: "browser", framework: "react" },
+      payload: {
+        name: "TypeError",
+        message: "Cannot read properties of undefined (reading 'price')",
+        stack: "TypeError: ...\n    at renderCart (https://app.example.com/assets/index-CyAI93cJ.js:1:48291)",
+        route: "/cart",
+        browser: { name: "Chrome", version: "131.0" }
+      }
+    });
+    const safariEvent = createEventEnvelope({
+      event_type: "frontend_exception",
+      service: { name: "web", environment: "production", runtime: "browser", framework: "react" },
+      payload: {
+        name: "TypeError",
+        message: "undefined is not an object (evaluating 'item.price')",
+        stack: "renderCart@https://app.example.com/assets/index-Zk91Lm2P.js:1:51002",
+        route: "/checkout",
+        browser: { name: "Safari", version: "18.0" }
+      }
+    });
+    expect(fingerprint(normalizeEvent(chromeEvent))).toBe(fingerprint(normalizeEvent(safariEvent)));
   });
 
   it("should normalize equivalent routes with query/hash noise to stable templates and fingerprints", (): void => {

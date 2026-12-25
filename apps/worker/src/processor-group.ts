@@ -147,6 +147,13 @@ export async function processNextGroupIncidentJob(
       bucket_key: job.noise_shield_threshold.bucket_key
     });
     if (shieldGate.status === "pending") {
+      await dependencies.noiseShieldStore.recordNoiseShieldEvent?.({
+        project_id: job.project_id,
+        shield_key: job.noise_shield_threshold.shield_key,
+        outcome: "thresholded",
+        sample_title: derivedIncidentTitle,
+        matched_at: job.occurred_at
+      });
       return { processed: true, reason: "threshold_pending" };
     }
     if (shieldGate.status === "crossed") {
@@ -164,6 +171,12 @@ export async function processNextGroupIncidentJob(
     environment: job.environment,
     fingerprint: job.fingerprint,
     fingerprint_version: job.fingerprint_version ?? FINGERPRINT_VERSION,
+    ...(job.fingerprint_aliases !== undefined && job.fingerprint_aliases.length > 0
+      ? { fingerprint_aliases: job.fingerprint_aliases }
+      : {}),
+    ...(job.event_release_version !== undefined
+      ? { event_release_version: job.event_release_version }
+      : {}),
     ...(job.matched_fields !== undefined ? { matched_fields: job.matched_fields } : {}),
     title: derivedIncidentTitle,
     severity: job.severity,
@@ -173,6 +186,9 @@ export async function processNextGroupIncidentJob(
       : {}),
     ...(job.deploy_metadata !== undefined ? { deploy_metadata: job.deploy_metadata } : {})
   });
+  if (incident.deploy_only === true) {
+    return { processed: true, reason: "deploy_metadata_recorded" };
+  }
   const createdNow = incident.created_now ?? incident.occurrence_count === 1;
   // Existing incidents preserve their stored title on conflict; reuse it for repeats, spikes, and regressions.
   const incidentTitle =
@@ -199,6 +215,7 @@ export async function processNextGroupIncidentJob(
       event_class: job.event_class,
       occurred_at: job.occurred_at,
       ...(job.resource_route === undefined ? {} : { resource_route: job.resource_route }),
+      level: job.log_level ?? null,
       is_sampled: false
     });
   } else {
@@ -214,7 +231,7 @@ export async function processNextGroupIncidentJob(
             retain_first: createdNow,
             severity: job.severity,
             ...(job.resource_route === undefined ? {} : { resource_route: job.resource_route }),
-            level: null
+            level: job.log_level ?? null
           })
         : await (async () => {
             await dependencies.incidentStore.insertIncidentEvent({
@@ -224,6 +241,7 @@ export async function processNextGroupIncidentJob(
               event_class: job.event_class,
               occurred_at: job.occurred_at,
               ...(job.resource_route === undefined ? {} : { resource_route: job.resource_route }),
+              level: job.log_level ?? null,
               is_sampled: true
             });
 
@@ -424,7 +442,10 @@ export async function processNextGroupIncidentJob(
       ...alertOccurrenceContext,
       service_name: job.service_name,
       environment: job.environment,
-      severity: job.severity
+      severity: job.severity,
+      ...(incident.regression_count_24h === undefined
+        ? {}
+        : { regression_count_24h: incident.regression_count_24h })
     });
 
     if (incident.regressed_now) {
@@ -444,7 +465,10 @@ export async function processNextGroupIncidentJob(
         service_name: job.service_name,
         environment: job.environment,
         severity: job.severity,
-        regression_deploy: incident.regression_deploy ?? null
+        regression_deploy: incident.regression_deploy ?? null,
+        ...(incident.regression_count_24h === undefined
+          ? {}
+          : { regression_count_24h: incident.regression_count_24h })
       });
 
       if (incident.regression_deploy !== undefined && incident.regression_deploy !== null) {
@@ -464,7 +488,10 @@ export async function processNextGroupIncidentJob(
           service_name: job.service_name,
           environment: job.environment,
           severity: job.severity,
-          regression_deploy: incident.regression_deploy
+          regression_deploy: incident.regression_deploy,
+          ...(incident.regression_count_24h === undefined
+            ? {}
+            : { regression_count_24h: incident.regression_count_24h })
         });
       }
     }

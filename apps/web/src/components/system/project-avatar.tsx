@@ -82,7 +82,7 @@ export function ProjectAvatar({
         data-slot="project-avatar"
         data-project-color-tag={colorTagAttr}
         className={cn(
-          "relative inline-flex shrink-0 items-center justify-center overflow-hidden border border-border/60 bg-background",
+          "relative inline-flex shrink-0 items-center justify-center overflow-hidden",
           sizeClasses[size],
           className
         )}
@@ -92,7 +92,7 @@ export function ProjectAvatar({
           alt=""
           width={imagePx[size]}
           height={imagePx[size]}
-          className="size-full object-cover"
+          className="size-full object-contain"
           onError={() => setFailedKey(iconKey)}
         />
       </span>

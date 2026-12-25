@@ -52,7 +52,8 @@ describe("postgres account analytics store", () => {
   });
 
   it("records day, month, year, and lifetime metric periods once per dedupe key", async (): Promise<void> => {
-    const queryMock = vi.fn(async (sqlText: string) => {
+    const recordedPeriodParams: unknown[][] = [];
+    const queryMock = vi.fn(async (sqlText: string, params?: unknown[]) => {
       if (sqlText.includes("FROM account_analytics_accounts")) {
         return rowsResult([{ analytics_account_id: "analytics_123" }]);
       }
@@ -60,6 +61,7 @@ describe("postgres account analytics store", () => {
         return rowsResult([{ dedupe_key_hash: "hash_123" }]);
       }
       if (sqlText.includes("INSERT INTO account_metric_periods")) {
+        recordedPeriodParams.push(params ?? []);
         return rowsResult([]);
       }
 
@@ -83,10 +85,8 @@ describe("postgres account analytics store", () => {
     });
 
     expect(result).toBe("recorded");
-    const periodCalls = queryMock.mock.calls.filter(([sql]) =>
-      String(sql).includes("INSERT INTO account_metric_periods")
-    );
-    expect(periodCalls).toHaveLength(4);
+    expect(recordedPeriodParams).toHaveLength(1);
+    expect(recordedPeriodParams[0]?.[1]).toEqual(["day", "month", "year", "lifetime"]);
   });
 
   it("starts completeness at the analytics launch cutover for existing organizations", async (): Promise<void> => {

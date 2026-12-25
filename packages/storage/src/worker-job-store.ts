@@ -65,38 +65,113 @@ function stableJson(value: unknown): string {
     .join(",")}}`;
 }
 
-export function createWorkerJobStore(db: Queryable): WorkerJobStore {
+export function createWorkerJobStore(
+  db: Queryable,
+  hooks?: { onEnqueued?: (jobNames: readonly WorkerJobName[]) => void }
+): WorkerJobStore {
+  function prepareJobRow(
+    name: string,
+    input: unknown,
+    options: WorkerJobOptions = {}
+  ): {
+    id: string;
+    jobName: WorkerJobName;
+    projectId: string | null;
+    serialized: string;
+    dependsOn: string | null;
+  } {
+    const jobName = WorkerJobNameSchema.parse(name);
+    if (options.dedupeKey !== undefined) z.string().min(1).max(256).parse(options.dedupeKey);
+    const payload = z.record(z.string(), z.unknown()).parse(input);
+    const serialized = JSON.stringify(payload);
+    if (Buffer.byteLength(serialized) > 2 * 1024 * 1024)
+      throw new Error("worker_job_payload_too_large");
+    const id = createHash("sha256")
+      .update(
+        `${jobName}\n${stableJson(JSON.parse(serialized))}\n${options.dependsOn ?? ""}\n${options.dedupeKey ?? ""}`
+      )
+      .digest("hex");
+    const projectId =
+      payload["project_id"] === undefined ? null : z.string().guid().parse(payload["project_id"]);
+    return { id, jobName, projectId, serialized, dependsOn: options.dependsOn ?? null };
+  }
+
   return {
     async enqueue(name: string, input: unknown, options: WorkerJobOptions = {}): Promise<string> {
-      const jobName = WorkerJobNameSchema.parse(name);
-      if (options.dedupeKey !== undefined) z.string().min(1).max(256).parse(options.dedupeKey);
-      const payload = z.record(z.string(), z.unknown()).parse(input);
-      // JSON round-trip matches the persisted identity, including omitted optional fields.
-      const serialized = JSON.stringify(payload);
-      if (Buffer.byteLength(serialized) > 2 * 1024 * 1024)
-        throw new Error("worker_job_payload_too_large");
-      const id = createHash("sha256")
-        .update(
-          `${jobName}\n${stableJson(JSON.parse(serialized))}\n${options.dependsOn ?? ""}\n${options.dedupeKey ?? ""}`
-        )
-        .digest("hex");
-      const projectId =
-        payload["project_id"] === undefined ? null : z.string().guid().parse(payload["project_id"]);
-      if (options.dependsOn !== undefined) {
+      const prepared = prepareJobRow(name, input, options);
+      if (prepared.dependsOn !== null) {
         z.string()
           .regex(/^[a-f0-9]{64}$/)
-          .parse(options.dependsOn);
+          .parse(prepared.dependsOn);
         const parent = await db.query(
           "SELECT id FROM worker_jobs WHERE id = $1 AND project_id IS NOT DISTINCT FROM $2::uuid",
-          [options.dependsOn, projectId]
+          [prepared.dependsOn, prepared.projectId]
         );
         if (parent.rows.length !== 1) throw new Error("worker_dependency_scope_invalid");
       }
       await db.query(
         `INSERT INTO worker_jobs(id, job_name, project_id, payload, depends_on) SELECT $1, $2, $3::uuid, $4::jsonb, $5 WHERE $3::uuid IS NULL OR EXISTS (SELECT 1 FROM projects WHERE id = $3::uuid) ON CONFLICT (id) DO NOTHING`,
-        [id, jobName, projectId, serialized, options.dependsOn ?? null]
+        [prepared.id, prepared.jobName, prepared.projectId, prepared.serialized, prepared.dependsOn]
       );
-      return id;
+      hooks?.onEnqueued?.([prepared.jobName]);
+      return prepared.id;
+    },
+    async enqueueBatch(
+      entries: ReadonlyArray<{ name: string; input: unknown; options?: WorkerJobOptions }>
+    ): Promise<string[]> {
+      if (entries.length === 0) return [];
+      const prepared = entries.map((entry) =>
+        prepareJobRow(entry.name, entry.input, entry.options)
+      );
+      if (prepared.some((row) => row.dependsOn !== null)) {
+        const ids: string[] = [];
+        for (const entry of entries) {
+          ids.push(await this.enqueue(entry.name, entry.input, entry.options));
+        }
+        return ids;
+      }
+      await db.query(
+        `INSERT INTO worker_jobs(id, job_name, project_id, payload, depends_on)
+         SELECT b.id, b.job_name, b.project_id, b.payload, NULL
+         FROM unnest($1::text[], $2::text[], $3::uuid[], $4::jsonb[]) AS b(id, job_name, project_id, payload)
+         WHERE b.project_id IS NULL OR EXISTS (SELECT 1 FROM projects WHERE id = b.project_id)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          prepared.map((r) => r.id),
+          prepared.map((r) => r.jobName),
+          prepared.map((r) => r.projectId),
+          prepared.map((r) => r.serialized)
+        ]
+      );
+      hooks?.onEnqueued?.([...new Set(prepared.map((r) => r.jobName))]);
+      return prepared.map((r) => r.id);
+    },
+    async claimAny(names: readonly WorkerJobName[]): Promise<WorkerJobClaim | null> {
+      if (names.length === 0) return null;
+      const validNames = names.map((n) => WorkerJobNameSchema.parse(n));
+      const token = randomUUID();
+      const result = await db.query<{
+        id: string;
+        job_name: WorkerJobName;
+        payload: Record<string, unknown>;
+        attempts: number;
+      }>(
+        `
+        WITH authority AS MATERIALIZED (SELECT set_config('debugbundle.worker_job_authority','${PROJECT_JOB_AUTHORITY_PROTOCOL}',true)), candidate AS (
+          SELECT id FROM worker_jobs CROSS JOIN authority
+          WHERE job_name = ANY($1::text[]) AND attempts < $3 AND expires_at > now()
+            AND (depends_on IS NULL OR EXISTS (SELECT 1 FROM worker_jobs parent WHERE parent.id = worker_jobs.depends_on AND parent.status = 'completed'))
+            AND ((status = 'pending' AND available_at <= now()) OR (status = 'running' AND lease_expires_at <= now()))
+          ORDER BY available_at, created_at, id FOR UPDATE SKIP LOCKED LIMIT 1
+        ) UPDATE worker_jobs j SET status = 'running', attempts = attempts + 1,
+          lease_token = $2, lease_expires_at = now() + $4 * interval '1 second', updated_at = now()
+          FROM candidate c WHERE j.id = c.id RETURNING j.id, j.job_name, j.payload, j.attempts`,
+        [validNames, token, MAX_ATTEMPTS, WORKER_JOB_LEASE_SECONDS]
+      );
+      const row = result.rows[0];
+      return row === undefined
+        ? null
+        : { id: row.id, token, name: row.job_name, payload: row.payload, attempts: row.attempts };
     },
     async claim(name: string, onlyId?: string): Promise<WorkerJobClaim | null> {
       const jobName = WorkerJobNameSchema.parse(name);
@@ -254,7 +329,11 @@ export function createWorkerJobStore(db: Queryable): WorkerJobStore {
 
 export interface WorkerJobStore {
   enqueue(name: string, input: unknown, options?: WorkerJobOptions): Promise<string>;
+  enqueueBatch?(
+    entries: ReadonlyArray<{ name: string; input: unknown; options?: WorkerJobOptions }>
+  ): Promise<string[]>;
   claim(name: string, onlyId?: string): Promise<WorkerJobClaim | null>;
+  claimAny?(names: readonly WorkerJobName[]): Promise<WorkerJobClaim | null>;
   lock(claim: WorkerJobClaim): Promise<void>;
   renew(claim: WorkerJobClaim): Promise<void>;
   complete(claim: WorkerJobClaim, skippedReason?: WorkerJobSkipReason): Promise<void>;

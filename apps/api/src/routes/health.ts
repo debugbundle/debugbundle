@@ -8,6 +8,8 @@ import {
   requireProjectToken
 } from "../../../../packages/auth/src/index.js";
 import {
+  DEFAULT_NOISE_SHIELD,
+  deriveClientNoiseShieldSettings,
   getTierCapabilities,
   resolvePolicy,
   PRESET_DEFAULTS,
@@ -126,7 +128,8 @@ export function registerHealthRoutes(
     const defaultPreset = getDefaultPreset(projectAuth.context.organization_plan);
     let capturePolicy: ResolvedCapturePolicy = {
       preset: defaultPreset,
-      ...PRESET_DEFAULTS[defaultPreset]
+      ...PRESET_DEFAULTS[defaultPreset],
+      noise_shield: DEFAULT_NOISE_SHIELD
     };
     if (dependencies.capturePolicyManagement !== undefined) {
       const policyRecord = await dependencies.capturePolicyManagement.getCapturePolicyForProject({
@@ -175,6 +178,17 @@ export function registerHealthRoutes(
       }
     }
 
+    const clientNoiseShield = deriveClientNoiseShieldSettings({
+      noise_shield: capturePolicy.noise_shield ?? DEFAULT_NOISE_SHIELD,
+      has_browser_allow_rules: activeCaptureRules.some(
+        (rule) =>
+          rule.enabled &&
+          rule.action === "allow" &&
+          (rule.matcher.event_types === undefined ||
+            rule.matcher.event_types.includes("frontend_exception"))
+      )
+    });
+
     const responseBody = {
       probes_enabled: true,
       remote_probes_enabled: caps.remote_probes,
@@ -182,6 +196,7 @@ export function registerHealthRoutes(
       poll_interval_ms: 60000,
       ...(includesAnalyticsConfig ? { analytics: analyticsConfig } : {}),
       capture_policy: sdkEvidencePolicy(capturePolicy, request),
+      client_noise_shield: clientNoiseShield,
       ...evidenceCapabilityResponse(
         request,
         dependencies.ingestionPersistence.claimEvidenceReceipt !== undefined

@@ -229,8 +229,20 @@ export const IncidentContextSchema = z.object({
   suggested_next_checks: z.array(z.string())
 });
 
+export const CompactIncidentContextSchema = z.object({
+  compact: z.literal(true),
+  incident: IncidentSchema,
+  brief: z.record(z.string(), z.unknown()),
+  reproduction: IncidentContextArtifactSchema
+});
+
 type ParsedIncidentContext = z.infer<typeof IncidentContextSchema>;
 export type IncidentContextRecord = Omit<ParsedIncidentContext, "incident"> & {
+  incident: IncidentRecord;
+};
+
+type ParsedCompactIncidentContext = z.infer<typeof CompactIncidentContextSchema>;
+export type CompactIncidentContextRecord = Omit<ParsedCompactIncidentContext, "incident"> & {
   incident: IncidentRecord;
 };
 
@@ -417,7 +429,18 @@ export function createRetrievalApi(client: HttpClient): {
   getIncidentContext(input: {
     bearerToken: string;
     incidentId: string;
+    compact?: false;
   }): Promise<IncidentContextRecord>;
+  getIncidentContext(input: {
+    bearerToken: string;
+    incidentId: string;
+    compact: true;
+  }): Promise<CompactIncidentContextRecord | IncidentContextRecord>;
+  getIncidentContext(input: {
+    bearerToken: string;
+    incidentId: string;
+    compact?: boolean;
+  }): Promise<IncidentContextRecord | CompactIncidentContextRecord>;
   resolveIncident(input: { bearerToken: string; incidentId: string }): Promise<IncidentRecord>;
   resolveIncidents(input: {
     bearerToken: string;
@@ -539,17 +562,60 @@ export function createRetrievalApi(client: HttpClient): {
 
       return normalizeIncidentRecord(parsed.incident);
     },
-    async getIncidentContext(input) {
+    getIncidentContext: (async (input: {
+      bearerToken: string;
+      incidentId: string;
+      compact?: boolean;
+    }): Promise<IncidentContextRecord | CompactIncidentContextRecord> => {
+      const encodedId = encodeURIComponent(parseIncidentId(input.incidentId));
+      const path =
+        input.compact === true
+          ? `/v1/incidents/${encodedId}/context?compact=true`
+          : `/v1/incidents/${encodedId}/context`;
+      if (input.compact === true) {
+        const parsed = await expectParsed(
+          client.request({
+            method: "GET",
+            path,
+            bearerToken: input.bearerToken
+          }),
+          z.union([CompactIncidentContextSchema, IncidentContextSchema])
+        );
+        if ("compact" in parsed) {
+          return {
+            ...parsed,
+            incident: normalizeIncidentRecord(parsed.incident)
+          };
+        }
+        return normalizeIncidentContext(parsed);
+      }
+
       const parsed = await expectParsed(
         client.request({
           method: "GET",
-          path: `/v1/incidents/${encodeURIComponent(parseIncidentId(input.incidentId))}/context`,
+          path,
           bearerToken: input.bearerToken
         }),
         IncidentContextSchema
       );
 
       return normalizeIncidentContext(parsed);
+    }) as {
+      (input: {
+        bearerToken: string;
+        incidentId: string;
+        compact?: false;
+      }): Promise<IncidentContextRecord>;
+      (input: {
+        bearerToken: string;
+        incidentId: string;
+        compact: true;
+      }): Promise<CompactIncidentContextRecord | IncidentContextRecord>;
+      (input: {
+        bearerToken: string;
+        incidentId: string;
+        compact?: boolean;
+      }): Promise<IncidentContextRecord | CompactIncidentContextRecord>;
     },
     async resolveIncident(input) {
       const parsed = await expectMutation(

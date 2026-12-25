@@ -52,6 +52,7 @@ import { deleteProject, updateProject } from "../lib/api.js";
 import { showErrorToast, showSuccessToast } from "../lib/notify.js";
 import {
   CUSTOM_PROJECT_ENVIRONMENT_VALUE,
+  formatProjectEnvironmentLabel,
   PROJECT_ENVIRONMENT_OPTIONS
 } from "../lib/project-form.js";
 
@@ -256,19 +257,15 @@ export function ProjectSettingsPage(): JSX.Element {
                 guidance and project metadata.
               </CardDescription> */}
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-3">
               <div className="flex items-center gap-3 rounded-lg border border-border/80 bg-background/60 p-3.5">
                 <ProjectAvatar project={project} size="lg" />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
-                    Logo
+                    Name
                   </p>
-                  <p className="mt-0.5 truncate text-sm font-medium text-foreground">
-                    {project.icon_source === "custom"
-                      ? "Custom logo"
-                      : project.icon_source === "favicon"
-                        ? "Website logo"
-                        : "Initials fallback"}
+                  <p className="mt-1 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+                    {project.name}
                   </p>
                   {project.website_url ? (
                     <a
@@ -286,9 +283,11 @@ export function ProjectSettingsPage(): JSX.Element {
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <DetailBlock label="Name" value={project.name} />
                 <DetailBlock label="Slug" value={project.slug} />
-                <DetailBlock label="Default environment" value={project.environment_default} />
+                <DetailBlock
+                  label="Default environment"
+                  value={formatProjectEnvironmentLabel(project.environment_default)}
+                />
                 <DetailBlock label="Created" value={formatDate(project.created_at)} />
                 <DetailBlock label="Updated" value={formatDate(project.updated_at)} />
               </div>

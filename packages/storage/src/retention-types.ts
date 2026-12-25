@@ -45,6 +45,11 @@ export interface RetentionStore {
   pruneExpiredReportSourceText?(input: { now: string; limit: number }): Promise<number>;
   pruneExpiredReportLifecycleFacts?(input: { now: string; limit: number }): Promise<number>;
   pruneExpiredOrganizationCredentials?(input: { now: string; limit: number }): Promise<number>;
+  pruneExpiredOperationalRecords?(input: {
+    now: string;
+    limit: number;
+    audit_log_retention_days?: number;
+  }): Promise<number>;
   listExpiredDiagnosticRawEvents?(input: {
     now: string;
     limit: number;

@@ -1,5 +1,7 @@
 import { MutationOutcomeUnconfirmedError } from "../../../packages/retrieval-client/src/mutation-outcome.js";
 import { RetrievalApiError } from "../../../packages/retrieval-client/src/index.js";
+import { buildCompactAgentBrief } from "../../../packages/bundle-engine/src/index.js";
+import type { BundleV1 } from "../../../packages/shared-types/src/index.js";
 import { sanitizeTelemetry } from "../../../packages/redaction/src/index.js";
 import { buildIncidentContextRecord } from "../../../packages/storage/src/incident-context.js";
 import {
@@ -203,7 +205,10 @@ async function listAllCloudIncidents(
   }
 }
 
-async function readLocalIncidentContext(input: { incidentId: string }): Promise<Record<string, unknown>> {
+async function readLocalIncidentContext(input: {
+  incidentId: string;
+  compact?: boolean;
+}): Promise<Record<string, unknown>> {
   const incident = await getLocalIncident({
     incidentId: input.incidentId
   });
@@ -246,6 +251,20 @@ async function readLocalIncidentContext(input: { incidentId: string }): Promise<
     };
   }
 
+  if (
+    input.compact === true &&
+    bundle.status === "ready" &&
+    bundle.body !== null &&
+    typeof bundle.body === "object"
+  ) {
+    return {
+      compact: true,
+      incident,
+      brief: buildCompactAgentBrief(bundle.body as BundleV1),
+      reproduction
+    };
+  }
+
   return buildIncidentContextRecord({
     incident,
     bundle,
@@ -267,7 +286,11 @@ export function createRetrievalMcpTools(api: {
     limit?: number;
   }): Promise<{ incidents: unknown[]; next_cursor: string | null }>;
   getIncident(input: { bearerToken: string; incidentId: string }): Promise<unknown>;
-  getIncidentContext(input: { bearerToken: string; incidentId: string }): Promise<unknown>;
+  getIncidentContext(input: {
+    bearerToken: string;
+    incidentId: string;
+    compact?: boolean;
+  }): Promise<unknown>;
   resolveIncident(input: { bearerToken: string; incidentId: string }): Promise<unknown>;
   resolveIncidents?(input: { bearerToken: string; incidentIds: string[] }): Promise<unknown[]>;
   reopenIncident(input: { bearerToken: string; incidentId: string }): Promise<unknown>;
@@ -410,16 +433,19 @@ export function createRetrievalMcpTools(api: {
     },
     async get_incident_context(input) {
       try {
+        const compact = input["compact"] === true;
         if (await shouldUseLocalSource(input)) {
           return await readLocalIncidentContext({
-            incidentId: String(input["incidentId"])
+            incidentId: String(input["incidentId"]),
+            ...(compact ? { compact: true } : {})
           });
         }
 
         if (await shouldCombineLocalAndCloudSource(input)) {
           try {
             return await readLocalIncidentContext({
-              incidentId: String(input["incidentId"])
+              incidentId: String(input["incidentId"]),
+              ...(compact ? { compact: true } : {})
             });
           } catch (error) {
             if (!isNotFoundRetrievalError(error)) {
@@ -431,7 +457,8 @@ export function createRetrievalMcpTools(api: {
         return attachSourceToIncidentContext(
           (await api.getIncidentContext({
             bearerToken: await requireCloudBearerToken(input),
-            incidentId: String(input["incidentId"])
+            incidentId: String(input["incidentId"]),
+            ...(compact ? { compact: true } : {})
           })) as {
             incident: Record<string, unknown>;
           } & Record<string, unknown>,

@@ -286,6 +286,8 @@ describe("postgres metadata alerts", () => {
       null,
       expect.stringMatching(/^dbundle_asec_[A-Za-z0-9_-]{43}$/),
       false,
+      null,
+      null,
       null
     ]);
   });

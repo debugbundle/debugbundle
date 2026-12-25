@@ -605,41 +605,55 @@ export function createPostgresAccountAnalyticsStore(input: {
             { period_grain: "lifetime", period_starts_at: LIFETIME_PERIOD_START }
           ] as const;
 
+          const periodGrains: string[] = [];
+          const periodStartValues: string[] = [];
+          const metricKeys: string[] = [];
+          const metricValues: number[] = [];
           for (const [metricKey, metricValue] of deltaEntries) {
             for (const period of periodStarts) {
-              await tx.query(
-                `
-                  INSERT INTO account_metric_periods (
-                    analytics_account_id,
-                    period_grain,
-                    period_starts_at,
-                    metric_key,
-                    metric_value,
-                    updated_at
-                  )
-                  VALUES (
-                    $1::uuid,
-                    $2,
-                    $3::timestamptz,
-                    $4,
-                    $5::bigint,
-                    now()
-                  )
-                  ON CONFLICT (analytics_account_id, period_grain, period_starts_at, metric_key)
-                  DO UPDATE SET
-                    metric_value = account_metric_periods.metric_value + EXCLUDED.metric_value,
-                    updated_at = now()
-                `,
-                [
-                  analyticsAccount.analytics_account_id,
-                  period.period_grain,
-                  period.period_starts_at,
-                  metricKey,
-                  metricValue
-                ]
-              );
+              periodGrains.push(period.period_grain);
+              periodStartValues.push(period.period_starts_at);
+              metricKeys.push(metricKey);
+              metricValues.push(metricValue);
             }
           }
+
+          await tx.query(
+            `
+              INSERT INTO account_metric_periods (
+                analytics_account_id,
+                period_grain,
+                period_starts_at,
+                metric_key,
+                metric_value,
+                updated_at
+              )
+              SELECT
+                $1::uuid,
+                g.period_grain,
+                g.period_starts_at::timestamptz,
+                g.metric_key,
+                g.metric_value::bigint,
+                now()
+              FROM unnest($2::text[], $3::text[], $4::text[], $5::bigint[]) AS g(
+                period_grain,
+                period_starts_at,
+                metric_key,
+                metric_value
+              )
+              ON CONFLICT (analytics_account_id, period_grain, period_starts_at, metric_key)
+              DO UPDATE SET
+                metric_value = account_metric_periods.metric_value + EXCLUDED.metric_value,
+                updated_at = now()
+            `,
+            [
+              analyticsAccount.analytics_account_id,
+              periodGrains,
+              periodStartValues,
+              metricKeys,
+              metricValues
+            ]
+          );
 
           return "recorded";
         });

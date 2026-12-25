@@ -120,7 +120,8 @@ export function createMetadataIncidentRead(
             primary_signal.event_class AS incident_reason_event_class,
             primary_signal.level AS incident_reason_level
           FROM incidents i
-          JOIN projects p ON p.id = debugbundle_canonical_project(i.project_id)
+          LEFT JOIN project_legacy_bindings plb ON plb.legacy_project_id = i.project_id
+          JOIN projects p ON p.id = COALESCE(plb.canonical_project_id, i.project_id)
           LEFT JOIN services s ON s.id = i.service_id
           LEFT JOIN service_definitions sd ON sd.id=s.service_definition_id
           LEFT JOIN LATERAL (
@@ -180,7 +181,8 @@ export function createMetadataIncidentRead(
             primary_signal.event_class AS incident_reason_event_class,
             primary_signal.level AS incident_reason_level
           FROM incidents i
-          JOIN projects p ON p.id = debugbundle_canonical_project(i.project_id)
+          LEFT JOIN project_legacy_bindings plb ON plb.legacy_project_id = i.project_id
+          JOIN projects p ON p.id = COALESCE(plb.canonical_project_id, i.project_id)
           LEFT JOIN services s ON s.id = i.service_id
           LEFT JOIN service_definitions sd ON sd.id=s.service_definition_id
           LEFT JOIN LATERAL (
@@ -238,8 +240,10 @@ export function createMetadataIncidentRead(
             ie.level
           FROM incident_events ie
           JOIN incidents i ON i.id = ie.incident_id
-          JOIN projects p ON p.id = debugbundle_canonical_project(i.project_id)
+          LEFT JOIN project_legacy_bindings plb ON plb.legacy_project_id = i.project_id
+          JOIN projects p ON p.id = COALESCE(plb.canonical_project_id, i.project_id)
           WHERE i.id = $1
+            AND ie.event_type = 'log_event'
             ${scopeSql}
             AND (
               (
@@ -272,7 +276,8 @@ export function createMetadataIncidentRead(
         `
           SELECT i.bundle_failure_reason
           FROM incidents i
-          JOIN projects p ON p.id = debugbundle_canonical_project(i.project_id)
+          LEFT JOIN project_legacy_bindings plb ON plb.legacy_project_id = i.project_id
+          JOIN projects p ON p.id = COALESCE(plb.canonical_project_id, i.project_id)
           WHERE p.organization_id = $1
             AND i.id = $2
           LIMIT 1
@@ -305,7 +310,8 @@ export function createMetadataIncidentRead(
             i.occurrence_count,
             COALESCE(i.bundle_trigger, 'regeneration') AS trigger
           FROM incidents i
-          JOIN projects p ON p.id = debugbundle_canonical_project(i.project_id)
+          LEFT JOIN project_legacy_bindings plb ON plb.legacy_project_id = i.project_id
+          JOIN projects p ON p.id = COALESCE(plb.canonical_project_id, i.project_id)
           LEFT JOIN LATERAL (
             SELECT
               ie.event_id,

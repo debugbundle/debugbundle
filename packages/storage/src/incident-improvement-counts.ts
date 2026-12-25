@@ -75,7 +75,8 @@ export async function countIncidentsForOrganization(
   const result = await db.query<{ total: string }>(
     `SELECT COUNT(*) AS total
      FROM incidents i
-     JOIN projects p ON p.id = debugbundle_canonical_project(i.project_id)
+     LEFT JOIN project_legacy_bindings plb ON plb.legacy_project_id = i.project_id
+     JOIN projects p ON p.id = COALESCE(plb.canonical_project_id, i.project_id)
      LEFT JOIN services s ON s.id = i.service_id
      LEFT JOIN service_definitions sd ON sd.id=s.service_definition_id
      WHERE ${conditions.join("\n       AND ")}`,
@@ -183,7 +184,8 @@ export async function countImprovementsForOrganization(
   const result = await db.query<{ total: string }>(
     `SELECT COUNT(*) AS total
      FROM improvement_opportunities io
-     JOIN projects p ON p.id = debugbundle_canonical_project(io.project_id)
+     LEFT JOIN project_legacy_bindings plb ON plb.legacy_project_id = io.project_id
+     JOIN projects p ON p.id = COALESCE(plb.canonical_project_id, io.project_id)
      LEFT JOIN services s ON s.id = io.service_id
      LEFT JOIN service_definitions sd ON sd.id=s.service_definition_id
      WHERE ${predicates.join("\n       AND ")}`,

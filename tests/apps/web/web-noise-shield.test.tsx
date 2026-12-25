@@ -112,7 +112,7 @@ describe("web app — ProjectNoiseShieldCard and #notifications anchor", () => {
 
     render(<ProjectNoiseShieldCard projectId="proj_1" initialOpen canEdit />);
 
-    expect(await screen.findByText(/6 of 6 protections active/i)).toBeTruthy();
+    expect(await screen.findByText(/7 of 7 protections active/i)).toBeTruthy();
     expect(screen.getByText(/Filtered 42 noisy events in the last 7 days/i)).toBeTruthy();
     expect(screen.getByText(/30 dropped/i)).toBeTruthy();
     expect(screen.getByText(/Latest filtered: Window error/i)).toBeTruthy();
@@ -122,7 +122,7 @@ describe("web app — ProjectNoiseShieldCard and #notifications anchor", () => {
     });
     fireEvent.click(rateLimitSwitch);
 
-    expect(screen.getByText(/5 of 6 protections active/i)).toBeTruthy();
+    expect(screen.getByText(/6 of 7 protections active/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save Noise Shield" }));
 
     await waitFor(() => {
@@ -135,7 +135,8 @@ describe("web app — ProjectNoiseShieldCard and #notifications anchor", () => {
         filter_opaque_script_errors: true,
         filter_browser_quirks_and_legacy: true,
         smart_resource_filtering: true,
-        demote_rate_limit_429: false
+        demote_rate_limit_429: false,
+        threshold_transient_network_and_chunks: true
       }
     });
 
@@ -180,7 +181,7 @@ describe("web app — ProjectNoiseShieldCard and #notifications anchor", () => {
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save Noise Shield" })).toBeNull();
     const switches = screen.getAllByRole("switch");
-    expect(switches).toHaveLength(6);
+    expect(switches).toHaveLength(7);
     for (const toggle of switches) {
       expect((toggle as HTMLButtonElement).disabled).toBe(true);
     }

@@ -18,6 +18,7 @@ export interface NoiseShieldHitRecord {
   outcome: NoiseShieldOutcome;
   sample_title: string;
   matched_at: string;
+  count?: number;
 }
 
 /**
@@ -52,11 +53,29 @@ export function applyNoiseShieldEventClass(input: {
 }
 
 export async function recordNoiseShieldHitsBestEffort(input: {
-  store: Pick<NoiseShieldStore, "recordNoiseShieldEvent"> | undefined;
+  store: Pick<NoiseShieldStore, "recordNoiseShieldEvent" | "recordNoiseShieldEventsBatch"> | undefined;
   log: FastifyBaseLogger;
   hits: readonly NoiseShieldHitRecord[];
 }): Promise<void> {
   if (input.store === undefined || input.hits.length === 0) {
+    return;
+  }
+
+  if (input.store.recordNoiseShieldEventsBatch !== undefined) {
+    try {
+      await input.store.recordNoiseShieldEventsBatch(
+        input.hits.map((hit) => ({
+          project_id: hit.project_id,
+          shield_key: hit.shield_key,
+          outcome: hit.outcome,
+          sample_title: hit.sample_title,
+          matched_at: hit.matched_at,
+          ...(hit.count === undefined ? {} : { count: hit.count })
+        }))
+      );
+    } catch {
+      input.log.warn({ count: input.hits.length }, "noise_shield_stats_record_failed");
+    }
     return;
   }
 
@@ -67,7 +86,8 @@ export async function recordNoiseShieldHitsBestEffort(input: {
         shield_key: hit.shield_key,
         outcome: hit.outcome,
         sample_title: hit.sample_title,
-        matched_at: hit.matched_at
+        matched_at: hit.matched_at,
+        ...(hit.count === undefined ? {} : { count: hit.count })
       })
     )
   );

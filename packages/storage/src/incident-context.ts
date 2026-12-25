@@ -175,22 +175,49 @@ function buildLogsRecord(
   bundleBody: unknown,
   logsInput?: { logs: IncidentLogRecord[]; next_cursor: string | null } | null
 ): IncidentContextLogsRecord {
-  if (logsInput !== undefined && logsInput !== null && logsInput.logs.length > 0) {
-    return {
-      source: "retrieval",
-      items: logsInput.logs,
-      next_cursor: logsInput.next_cursor
-    };
-  }
-
   const bundle = isRecord(bundleBody) ? bundleBody : {};
   const context = isRecord(bundle["context"]) ? bundle["context"] : {};
   const logsContext = isRecord(context["logs"]) ? context["logs"] : {};
-  const items = Array.isArray(logsContext["items"]) ? logsContext["items"] : [];
-  if (items.length > 0) {
+  const bundleItems = Array.isArray(logsContext["items"]) ? logsContext["items"] : [];
+
+  const retrievalLogs =
+    logsInput !== undefined && logsInput !== null
+      ? logsInput.logs.filter((row) => row.event_type === "log_event")
+      : [];
+
+  if (bundleItems.length > 0 && retrievalLogs.length === 0) {
     return {
       source: "bundle_context",
-      items,
+      items: bundleItems,
+      next_cursor: null
+    };
+  }
+
+  if (retrievalLogs.length > 0) {
+    const hasRichBundleMessages = bundleItems.some(
+      (item) => isRecord(item) && typeof item["message"] === "string" && item["message"].length > 0
+    );
+    const hasRetrievalMessages = retrievalLogs.some(
+      (item) => typeof item["message"] === "string" && item["message"].length > 0
+    );
+    if (hasRichBundleMessages && !hasRetrievalMessages) {
+      return {
+        source: "bundle_context",
+        items: bundleItems,
+        next_cursor: logsInput?.next_cursor ?? null
+      };
+    }
+    return {
+      source: "retrieval",
+      items: retrievalLogs,
+      next_cursor: logsInput?.next_cursor ?? null
+    };
+  }
+
+  if (bundleItems.length > 0) {
+    return {
+      source: "bundle_context",
+      items: bundleItems,
       next_cursor: null
     };
   }

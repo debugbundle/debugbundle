@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { ruleActorAllowedSql } from "./project-rule-access.js";
 import { alertScopeProjectionSql } from "./alert-scope-projection.js";
+import { sealSigningSecret } from "./signing-secret-crypto.js";
 import {
   defaultSeverityLifecycleScopeForCondition,
   normalizeSeverityLifecycleScopeForCondition
@@ -112,6 +113,13 @@ export function createMetadataAlerts(
         scope: input.severity_lifecycle_scope
       });
 
+      const plainWebhookSecret =
+        input.channel === "webhook"
+          ? (input.signing_secret ?? `dbundle_asec_${randomBytes(32).toString("base64url")}`)
+          : null;
+      const sealedWebhookSecret =
+        plainWebhookSecret === null ? null : sealSigningSecret(plainWebhookSecret);
+
       const result = await db.query<{
         alert_id: string;
         project_id: string;
@@ -142,13 +150,14 @@ export function createMetadataAlerts(
             cooldown_seconds,
             config,
             signing_secret,
+            signing_secret_ciphertext,
             webhook_payload_version,
             is_enabled,
             created_at,
             updated_at,
             environments
           )
-          SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10::jsonb, $11, $13, $12, now(), now(), $14::text[]
+          SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10::jsonb, $11, $15, $13, $12, now(), now(), $14::text[]
           FROM management_scope WHERE ${ruleActorAllowedSql("$2::uuid", "$3::uuid", "$3::uuid")}
           RETURNING
             id AS alert_id,
@@ -177,12 +186,11 @@ export function createMetadataAlerts(
           severityLifecycleScope,
           input.cooldown_seconds,
           JSON.stringify(input.config),
-          input.channel === "webhook"
-            ? (input.signing_secret ?? `dbundle_asec_${randomBytes(32).toString("base64url")}`)
-            : null,
+          sealedWebhookSecret?.legacyValue ?? null,
           input.is_enabled,
           input.channel === "webhook" && input.signing_secret !== undefined ? 1 : 0,
-          input.environments ?? []
+          input.environments ?? [],
+          sealedWebhookSecret?.ciphertext ?? null
         ]
       );
 
@@ -203,6 +211,12 @@ export function createMetadataAlerts(
         : input.condition_type === undefined
           ? undefined
           : defaultSeverityLifecycleScopeForCondition(input.condition_type);
+
+      const sealedExplicitSecret =
+        input.signing_secret === undefined ? null : sealSigningSecret(input.signing_secret);
+      const sealedGeneratedSecret = sealSigningSecret(
+        `dbundle_asec_${randomBytes(32).toString("base64url")}`
+      );
 
       const result = await db.query<{
         alert_id: string;
@@ -240,6 +254,12 @@ export function createMetadataAlerts(
             signing_secret = CASE
               WHEN COALESCE($5::text, ar.channel) <> 'webhook' THEN NULL
               ELSE COALESCE($18::text, NULLIF(ar.signing_secret, ''), $19::text)
+            END,
+            signing_secret_ciphertext = CASE
+              WHEN COALESCE($5::text, ar.channel) <> 'webhook' THEN NULL
+              WHEN $18::text IS NOT NULL THEN $22::text
+              WHEN NULLIF(ar.signing_secret, '') IS NULL AND NULLIF(ar.signing_secret_ciphertext, '') IS NULL THEN $23::text
+              ELSE ar.signing_secret_ciphertext
             END,
             webhook_payload_version = CASE
               WHEN COALESCE($5::text, ar.channel) <> 'webhook' THEN 0
@@ -291,10 +311,12 @@ export function createMetadataAlerts(
           input.is_enabled ?? null,
           input.project_id ?? null,
           input.actor_user_id ?? null,
-          input.signing_secret ?? null,
-          `dbundle_asec_${randomBytes(32).toString("base64url")}`,
+          sealedExplicitSecret?.legacyValue ?? null,
+          sealedGeneratedSecret.legacyValue,
           input.project_scope === "current_project",
-          input.environments ?? null
+          input.environments ?? null,
+          sealedExplicitSecret?.ciphertext ?? null,
+          sealedGeneratedSecret.ciphertext
         ]
       );
 

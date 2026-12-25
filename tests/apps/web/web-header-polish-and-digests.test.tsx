@@ -290,11 +290,28 @@ describe("web app - header actions, help drawer, workspace digests, and settings
 
     const { unmount } = render(<App initialEntries={["/projects/proj_1/settings"]} />);
 
-    await screen.findByText("Project details");
-    expect(screen.getByText("Default environment")).toBeInTheDocument();
+    const projectDetailsHeading = await screen.findByText("Project details");
+    const projectDetailsCard = projectDetailsHeading.closest('[data-slot="card"]') as HTMLElement;
+    expect(projectDetailsCard).not.toBeNull();
+    expect(within(projectDetailsCard).getByText("Default environment")).toBeInTheDocument();
+    expect(within(projectDetailsCard).getByText("Production")).toBeInTheDocument();
+    expect(within(projectDetailsCard).queryByText("Logo")).toBeNull();
+    expect(within(projectDetailsCard).queryByText("Initials fallback")).toBeNull();
     expect(screen.queryByText("Project default environment")).toBeNull();
     expect(screen.queryByText("Website URL")).toBeNull();
     expect(screen.getByRole("link", { name: /storefront\.example\.test/i })).toBeInTheDocument();
+
+    const avatarRow = projectDetailsCard.querySelector('[data-slot="project-avatar"]')?.parentElement;
+    expect(avatarRow).not.toBeNull();
+    expect(within(avatarRow!).getByText("Name")).toBeInTheDocument();
+    expect(within(avatarRow!).getByText("Storefront")).toBeInTheDocument();
+    const detailGrid = avatarRow?.nextElementSibling as HTMLElement | null;
+    expect(detailGrid).toHaveClass("grid", "sm:grid-cols-2");
+    expect(detailGrid?.children).toHaveLength(4);
+    expect(detailGrid?.children[0]).toHaveTextContent(/Slug/i);
+    expect(detailGrid?.children[1]).toHaveTextContent(/Default environment.*Production/i);
+    expect(detailGrid?.children[2]).toHaveTextContent(/Created/i);
+    expect(detailGrid?.children[3]).toHaveTextContent(/Updated/i);
 
     const destructiveCard = screen.getByText("Destructive actions").closest('[data-slot="card"]');
     expect(destructiveCard).toHaveClass("ring-destructive/20", "bg-destructive/5");

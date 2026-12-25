@@ -1,12 +1,14 @@
 {
   "name": "@debugbundle/shared-types",
-  "version": "3.16.0",
+  "version": "3.17.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "license": "Apache-2.0",
   "description": "Shared DebugBundle schemas, types, and constants",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./browser-lite": "./src/browser-lite.ts"
   },
   "scripts": {
     "build": "pnpm --dir ../.. exec tsc -p packages/shared-types/tsconfig.build.json"

@@ -64,7 +64,7 @@ export const CaptureRuleEvaluationContextSchema = z.object({
   status_code: z.number().int().min(0).max(599).optional(),
   fingerprint: CaptureRuleFingerprintSchema.optional(),
   // Server-derived prior versions keep installed exact-match rules effective.
-  fingerprint_aliases: z.array(CaptureRuleFingerprintSchema).max(4).optional()
+  fingerprint_aliases: z.array(CaptureRuleFingerprintSchema).max(5).optional()
 });
 
 export type CaptureRuleEvaluationContext = z.infer<typeof CaptureRuleEvaluationContextSchema>;
@@ -297,6 +297,9 @@ export function classifyCaptureRuleClientFromUserAgent(userAgent: string | null 
     { family: "OpenAIBot", markers: ["gptbot", "oai-searchbot", "chatgpt-user"] },
     { family: "AnthropicBot", markers: ["claudebot", "claude-web", "anthropic-ai"] },
     { family: "PerplexityBot", markers: ["perplexitybot", "perplexity-user"] },
+    { family: "CommonCrawlBot", markers: ["ccbot"] },
+    { family: "CohereBot", markers: ["cohere-ai", "cohere-training-data-crawler"] },
+    { family: "DeepSeekBot", markers: ["deepseek"] },
     { family: "ByteDanceBot", markers: ["bytespider"] },
     { family: "AmazonBot", markers: ["amazonbot"] },
     { family: "AhrefsBot", markers: ["ahrefsbot"] },
@@ -304,6 +307,7 @@ export function classifyCaptureRuleClientFromUserAgent(userAgent: string | null 
     { family: "MJ12Bot", markers: ["mj12bot"] },
     { family: "PetalBot", markers: ["petalbot"] },
     { family: "SogouBot", markers: ["sogou"] },
+    { family: "MessagingPreviewBot", markers: ["whatsapp/", "telegrambot", "discordbot"] },
     {
       family: "HeadlessBrowser",
       markers: [
@@ -312,8 +316,18 @@ export function classifyCaptureRuleClientFromUserAgent(userAgent: string | null 
         "puppeteer",
         "phantomjs",
         "chrome-lighthouse",
-        "lighthouse"
+        "lighthouse",
+        "selenium",
+        "webdriver"
       ]
+    },
+    {
+      family: "SecurityScanner",
+      markers: ["nuclei", "zgrab", "nikto", "sqlmap", "censys", "shodan", "masscan", "acunetix"]
+    },
+    {
+      family: "HttpClientBot",
+      markers: ["curl/", "wget/", "python-requests", "go-http-client", "scrapy/"]
     },
     {
       family: "UptimeMonitor",

@@ -2,11 +2,12 @@ import {
   BundleRequestAllowanceError,
   type BundleRequestAllowance
 } from "../../../packages/storage/src/bundle-request-admission.js";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gunzip, gzip } from "node:zlib";
 import { isProjectJobRequestAuthorized } from "./project-job-authorization.js";
 import { collectDiagnosticContext } from "./processor-evidence-context.js";
 import { buildBundle } from "../../../packages/bundle-engine/src/index.js";
-import { buildReproduction } from "../../../packages/repro-engine/src/index.js";
+import { buildReproduction, buildReproductionV2 } from "../../../packages/repro-engine/src/index.js";
 import type {
   BuildReproductionJob,
   ObjectStoreClient
@@ -29,8 +30,13 @@ import {
   loadIncidentEnvelopes,
   collectProbeDataItems,
   collectCorrelatedLogEnvelopes,
-  collectCorrelatedRecoveryEnvelopes
+  collectCorrelatedRecoveryEnvelopes,
+  collectCrossServiceTraceEnvelopes
 } from "./processor-bundle-context.js";
+
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
+const MAX_BUNDLE_GUNZIP_BYTES = 2 * 1024 * 1024;
 import {
   type BuildBundleWorkerDependencies,
   type BuildReproductionWorkerDependencies,
@@ -170,20 +176,34 @@ export async function processNextBuildBundleJob(
       incidentId: incident.incident_id,
       projectId: incident.project_id
     });
-    const correlatedLogEnvelopes = await collectCorrelatedLogEnvelopes({
+    const [correlatedLogEnvelopes, correlatedRecoveryEnvelopes, probeDataItems] = await Promise.all(
+      [
+        collectCorrelatedLogEnvelopes({
+          dependencies,
+          incident,
+          incidentEnvelopes
+        }),
+        collectCorrelatedRecoveryEnvelopes({
+          dependencies,
+          incident,
+          incidentEnvelopes
+        }),
+        collectProbeDataItems({
+          dependencies,
+          incident,
+          incidentEnvelopes
+        })
+      ]
+    );
+    const knownEventIds = new Set([
+      ...incidentEnvelopes.map((item) => item.eventId),
+      ...correlatedLogEnvelopes.map((item) => item.eventId)
+    ]);
+    const crossServiceTraceEnvelopes = await collectCrossServiceTraceEnvelopes({
       dependencies,
       incident,
-      incidentEnvelopes
-    });
-    const correlatedRecoveryEnvelopes = await collectCorrelatedRecoveryEnvelopes({
-      dependencies,
-      incident,
-      incidentEnvelopes
-    });
-    const probeDataItems = await collectProbeDataItems({
-      dependencies,
-      incident,
-      incidentEnvelopes
+      incidentEnvelopes,
+      existingIds: knownEventIds
     });
     const workerEnv = dependencies.env ?? process.env;
     const primaryOverride =
@@ -217,7 +237,7 @@ export async function processNextBuildBundleJob(
             environment: incident.environment,
             occurred_at: primaryOverride?.at ?? bundleMetadata.source_occurred_at
           });
-    const bundle = buildBundle({
+    const builtBundle = buildBundle({
       ...(workloadDeploy == null ? {} : { configuredDeploy: workloadDeploy }),
       job: {
         trigger: bundleMetadata.trigger
@@ -231,9 +251,11 @@ export async function processNextBuildBundleJob(
         source_event_id: primaryOverride?.id ?? bundleMetadata.source_event_id,
         source_occurred_at: primaryOverride?.at ?? bundleMetadata.source_occurred_at
       },
-      sourceEnvelopes: [...incidentEnvelopes, ...correlatedLogEnvelopes].map(
-        (incidentEnvelope) => incidentEnvelope.envelope
-      ),
+      sourceEnvelopes: [
+        ...incidentEnvelopes,
+        ...correlatedLogEnvelopes,
+        ...crossServiceTraceEnvelopes
+      ].map((incidentEnvelope) => incidentEnvelope.envelope),
       failureEventIds: incidentEnvelopes
         .filter((item) => item.eventClass === "incident_signal")
         .map((item) => item.eventId),
@@ -241,8 +263,18 @@ export async function processNextBuildBundleJob(
       diagnosticContexts,
       probeDataItems: probeDataItems
     });
+    // Embed deterministic reproduction guidance directly inside the bundle artifact when
+    // actionable evidence exists (HTTP request, frontend Playwright steps, or job hint),
+    // keeping empty/metadata-only bundles byte-identical with the v1 golden fixture.
+    const embeddedReproduction = buildReproductionV2(builtBundle);
+    const bundle: BundleV1 = embeddedReproduction.possible
+      ? {
+          ...builtBundle,
+          reproduction: embeddedReproduction
+        }
+      : builtBundle;
 
-    const body = gzipSync(Buffer.from(JSON.stringify(bundle), "utf8"));
+    const body = await gzipAsync(Buffer.from(JSON.stringify(bundle), "utf8"));
     const key = buildBundleObjectKey(job.project_id, job.incident_id);
 
     if (!(await isProjectJobRequestAuthorized(dependencies.projectJobAuthorization, job)))
@@ -284,34 +316,54 @@ export async function processNextBuildBundleJob(
       dependencies.objectStore.deleteObject !== undefined
     ) {
       const hadPreBuildBillingSummary = billingSummary !== null;
-      billingSummary ??= await dependencies.billingStore.getBillingSummaryForProject({
-        project_id: incident.project_id,
-        now: new Date().toISOString()
-      });
+      let retainedLimit: number | undefined;
+      let retainedUsed: number | undefined;
 
-      const retainedAllowance = billingSummary?.allowances.retained_bundle_cap;
+      if (billingSummary !== null) {
+        retainedLimit = billingSummary.allowances.retained_bundle_cap.limit;
+        retainedUsed = billingSummary.allowances.retained_bundle_cap.used;
+      } else if (
+        dependencies.operationalEmailDeliveryStore === undefined &&
+        dependencies.billingStore.getBundleCapForProject !== undefined
+      ) {
+        const cap = await dependencies.billingStore.getBundleCapForProject({
+          project_id: incident.project_id,
+          now: new Date().toISOString()
+        });
+        retainedLimit = cap?.retained_bundle_cap;
+      } else {
+        billingSummary = await dependencies.billingStore.getBillingSummaryForProject({
+          project_id: incident.project_id,
+          now: new Date().toISOString()
+        });
+        retainedLimit = billingSummary?.allowances.retained_bundle_cap.limit;
+        retainedUsed = billingSummary?.allowances.retained_bundle_cap.used;
+      }
 
-      if (retainedAllowance !== undefined) {
-        if (dependencies.operationalEmailDeliveryStore !== undefined) {
+      if (retainedLimit !== undefined) {
+        if (
+          dependencies.operationalEmailDeliveryStore !== undefined &&
+          retainedUsed !== undefined
+        ) {
           const previousRetainedUsed = hadPreBuildBillingSummary
-            ? retainedAllowance.used
-            : Math.max(0, retainedAllowance.used - 1);
+            ? retainedUsed
+            : Math.max(0, retainedUsed - 1);
           const nextRetainedUsed = hadPreBuildBillingSummary
-            ? Math.min(retainedAllowance.limit, retainedAllowance.used + 1)
-            : retainedAllowance.used;
+            ? Math.min(retainedLimit, retainedUsed + 1)
+            : retainedUsed;
           await queueAllowanceThresholdNotifications({
             store: dependencies.operationalEmailDeliveryStore,
             project_id: incident.project_id,
             meter: "retained_bundle_cap",
             previous_used: previousRetainedUsed,
             next_used: nextRetainedUsed,
-            limit: retainedAllowance.limit
+            limit: retainedLimit
           });
         }
 
         const prunedOwners = await dependencies.incidentStore.pruneRetainedBundleOwnersForProject({
           project_id: incident.project_id,
-          retained_bundle_limit: retainedAllowance.limit
+          retained_bundle_limit: retainedLimit
         });
 
         for (const prunedOwner of prunedOwners) {
@@ -326,7 +378,7 @@ export async function processNextBuildBundleJob(
             store: dependencies.operationalEmailDeliveryStore,
             project_id: incident.project_id,
             rotated_owner_count: prunedOwners.length,
-            retained_bundle_limit: retainedAllowance.limit,
+            retained_bundle_limit: retainedLimit,
             dedupe_date: new Date().toISOString().slice(0, 10)
           });
         }
@@ -428,7 +480,10 @@ export async function processNextBuildReproductionJob(
 
   let bundle: BundleV1;
   try {
-    bundle = BundleV1Schema.parse(JSON.parse(gunzipSync(compressedBundle).toString("utf8")));
+    const decompressed = await gunzipAsync(compressedBundle, {
+      maxOutputLength: MAX_BUNDLE_GUNZIP_BYTES
+    });
+    bundle = BundleV1Schema.parse(JSON.parse(decompressed.toString("utf8")));
   } catch {
     await recordProjectMetricDeltas(dependencies, {
       projectId: job.project_id,
@@ -443,7 +498,7 @@ export async function processNextBuildReproductionJob(
   }
 
   const reproduction = buildReproduction(bundle);
-  const body = gzipSync(Buffer.from(JSON.stringify(reproduction), "utf8"));
+  const body = await gzipAsync(Buffer.from(JSON.stringify(reproduction), "utf8"));
 
   if (!(await isProjectJobRequestAuthorized(dependencies.projectJobAuthorization, job)))
     return { processed: true, reason: "initiator_access_revoked" };

@@ -201,7 +201,8 @@ describe("incident titles", () => {
     expect(normFirst.normalized_message).toBe("Ma");
     expect(normFirst.payload).toMatchObject({ name: "Error", message: "Ma" });
     expect(fingerprint(normFirst)).toBe(fingerprint(normSecond));
-    expect(fingerprintVersion(normFirst)).toBe("v4");
+    expect(fingerprintVersion(normFirst)).toBe("v5");
+    expect(fingerprintVersion(normalizeEvent(first, "v4"))).toBe("v4");
     expect(inferMatchedFields(normFirst)).toEqual(inferMatchedFields(normSecond));
     const { incident_title: firstTitle, ...normFirstWithoutTitle } = normFirst;
     expect(firstTitle).toBe("Browser error (Ma)");
