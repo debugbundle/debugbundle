@@ -13,6 +13,7 @@ import { BoundedTableTitle } from "../components/system/bounded-table-title.js";
 import { ProjectColorTagDot } from "../components/system/project-color-tag-dot.js";
 import { PageHeader } from "../components/system/page-header.js";
 import { WorkspaceIncidentsDigest } from "../components/system/workspace-incidents-digest.js";
+import { useOptionalWorkspaceProjects } from "../components/system/workspace-projects-context.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
 import {
   SelectableTableActions,
@@ -69,6 +70,7 @@ import { useCursorPagination } from "../lib/use-cursor-pagination.js";
 
 export function IncidentsPage(): JSX.Element {
   const navigate = useNavigate();
+  const workspaceProjects = useOptionalWorkspaceProjects();
   const [query, setQuery] = useSearchParams();
   const statusFilter =
     INCIDENT_STATUS_FILTER_OPTIONS.find((option) => option.value === query.get("status"))?.value ??
@@ -130,6 +132,10 @@ export function IncidentsPage(): JSX.Element {
     [sortedIncidents, selection.selectedIdSet]
   );
 
+  async function handleRefreshIncidents(): Promise<void> {
+    await Promise.all([refreshPage(), workspaceProjects?.refreshProjects({ refresh: true })]);
+  }
+
   async function handleBulkIncidentAction(action: "resolved" | "unresolved"): Promise<void> {
     const incidentsToUpdate = selectedIncidents.filter((incident) =>
       action === "resolved" ? incident.status !== "resolved" : incident.status === "resolved"
@@ -149,7 +155,7 @@ export function IncidentsPage(): JSX.Element {
 
       if (updatedIncidents.length > 0) {
         selection.clearSelection();
-        await refreshPage();
+        await handleRefreshIncidents();
       }
 
       showSuccessToast(
@@ -178,7 +184,7 @@ export function IncidentsPage(): JSX.Element {
             </CardTitle>
             <TableRefreshButton
               isLoading={isLoading}
-              onRefresh={refreshPage}
+              onRefresh={handleRefreshIncidents}
               mobileIconOnly
               className="shrink-0 sm:hidden"
             />
@@ -186,7 +192,7 @@ export function IncidentsPage(): JSX.Element {
           <div className="flex w-full items-center gap-2 sm:w-auto sm:justify-end">
             <TableRefreshButton
               isLoading={isLoading}
-              onRefresh={refreshPage}
+              onRefresh={handleRefreshIncidents}
               className="hidden sm:inline-flex"
             />
             <label

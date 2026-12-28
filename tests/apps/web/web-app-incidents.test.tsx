@@ -458,4 +458,122 @@ describe("web app — incidents", () => {
     await user.click(screen.getByRole("button", { name: /last seen/i }));
     expectFirstDataRow(/alpha failure/i);
   });
+
+  it("shows all-time open incidents by project on the incidents page and filters by project on click", async () => {
+    const user = userEvent.setup();
+    const projectHealth = createProject({
+      project_id: "proj_health",
+      name: "Healthbrain HCP",
+      slug: "healthbrain-hcp",
+      color_tag: "sky",
+      metrics: {
+        open_incidents: 30,
+        regressed_incidents: 2,
+        attention_incidents_today: 1,
+        opened_incidents_today: 1
+      }
+    });
+    const projectCore = createProject({
+      project_id: "proj_core",
+      name: "DebugBundle",
+      slug: "debugbundle",
+      color_tag: "yellow",
+      metrics: {
+        open_incidents: 5,
+        regressed_incidents: 0,
+        attention_incidents_today: 1,
+        opened_incidents_today: 1
+      }
+    });
+    const projectQuiet = createProject({
+      project_id: "proj_quiet",
+      name: "Quiet Service",
+      slug: "quiet-service",
+      color_tag: "emerald",
+      metrics: {
+        open_incidents: 0,
+        regressed_incidents: 0,
+        attention_incidents_today: 0,
+        opened_incidents_today: 0
+      }
+    });
+
+    const requestedUrls: string[] = [];
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestUrl(input);
+      requestedUrls.push(url);
+
+      if (url.endsWith("/v1/auth/session")) {
+        return jsonResponse(200, { session: createSession() });
+      }
+      if (url.endsWith("/v1/projects")) {
+        return jsonResponse(200, { projects: [projectCore, projectQuiet, projectHealth] });
+      }
+      if (url.includes("/v1/incidents?") && init?.method === undefined) {
+        return jsonResponse(200, {
+          incidents: [
+            createIncident({
+              incident_id: "inc_1",
+              project_id: projectHealth.project_id,
+              project_name: projectHealth.name,
+              title: "Worker queue stalled"
+            })
+          ],
+          next_cursor: null,
+          total_count: 37
+        });
+      }
+      return jsonResponse(404, { error: "not_found" });
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App initialEntries={["/incidents"]} />);
+
+    const digest = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-slot="workspace-incidents-digest"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    expect(within(digest).getByText("Open incidents by project")).toBeInTheDocument();
+    expect(within(digest).queryByText(/today/i)).toBeNull();
+
+    // Sorted descending by all-time active count (32 before 5); zero-count projects omitted
+    const legendButtons = within(digest).getAllByRole("button", { pressed: false });
+    expect(legendButtons).toHaveLength(2);
+    expect(legendButtons[0]).toHaveTextContent("Healthbrain HCP");
+    expect(legendButtons[0]).toHaveTextContent("32");
+    expect(legendButtons[1]).toHaveTextContent("DebugBundle");
+    expect(legendButtons[1]).toHaveTextContent("5");
+    expect(within(digest).queryByText("Quiet Service")).toBeNull();
+
+    // Does not request today's trends endpoint on /incidents
+    expect(requestedUrls.some((url) => url.includes("/v1/incidents/trends"))).toBe(false);
+
+    // Clicking a project filters the table below and exposes "Show all projects"
+    await user.click(legendButtons[0]!);
+    await waitFor(() => {
+      expect(
+        requestedUrls.some(
+          (url) =>
+            url.includes("/v1/incidents?") &&
+            url.includes("status=active") &&
+            url.includes(`project_id=${projectHealth.project_id}`)
+        )
+      ).toBe(true);
+    });
+    expect(within(digest).getByRole("button", { name: "Show all projects" })).toBeInTheDocument();
+
+    // Clicking Refresh also refreshes project counts
+    const projectFetchesBeforeRefresh = requestedUrls.filter((u) =>
+      u.endsWith("/v1/projects")
+    ).length;
+    await user.click(getPrimaryRefreshButton());
+    await waitFor(() => {
+      expect(requestedUrls.filter((u) => u.endsWith("/v1/projects")).length).toBeGreaterThan(
+        projectFetchesBeforeRefresh
+      );
+    });
+  });
 });

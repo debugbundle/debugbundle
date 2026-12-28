@@ -696,4 +696,77 @@ describe("api alert routes", () => {
       })
     );
   });
+
+  it("should allow environment filters by default and return 503 when writes are explicitly disabled", async (): Promise<void> => {
+    const createdAlert = {
+      alert_id: "22222222-2222-4222-8222-222222222222",
+      project_id: defaultProjectAccess.project_id,
+      created_by_user_id: "usr_123",
+      service_id: null,
+      channel: "email" as const,
+      condition_type: "new_incident" as const,
+      severity_min: null,
+      severity_lifecycle_scope: null,
+      cooldown_seconds: 0,
+      config: { to: "owner@example.com" },
+      environments: ["production"],
+      is_enabled: true,
+      created_at: "2026-03-15T00:00:00.000Z",
+      updated_at: "2026-03-15T00:00:00.000Z"
+    };
+    const alertManagement = {
+      listAlertsForOrganization: vi.fn().mockResolvedValue([]),
+      createAlertForOrganization: vi.fn().mockResolvedValue(createdAlert),
+      updateAlertForOrganization: vi.fn().mockResolvedValue(createdAlert),
+      deleteAlertForOrganization: vi.fn().mockResolvedValue(null)
+    };
+    const headers = { authorization: "Bearer dbundle_mem_test" };
+
+    const enabledApp = createServer({ alertManagement });
+    const createOk = await enabledApp.inject({
+      method: "POST",
+      url: "/v1/alerts",
+      headers,
+      payload: {
+        project_id: defaultProjectAccess.project_id,
+        channel: "email",
+        condition_type: "new_incident",
+        config: { to: "owner@example.com" },
+        environments: ["production", "production"]
+      }
+    });
+    expect(createOk.statusCode).toBe(201);
+    expect(alertManagement.createAlertForOrganization).toHaveBeenCalledWith(
+      expect.objectContaining({ environments: ["production"] })
+    );
+    await enabledApp.close();
+
+    const disabledApp = createServer({
+      alertManagement,
+      alertEnvironmentWritesEnabled: false
+    });
+    const createBlocked = await disabledApp.inject({
+      method: "POST",
+      url: "/v1/alerts",
+      headers,
+      payload: {
+        project_id: defaultProjectAccess.project_id,
+        channel: "email",
+        condition_type: "new_incident",
+        config: { to: "owner@example.com" },
+        environments: ["production"]
+      }
+    });
+    const updateBlocked = await disabledApp.inject({
+      method: "PATCH",
+      url: `/v1/alerts/${createdAlert.alert_id}?project_id=${defaultProjectAccess.project_id}`,
+      headers,
+      payload: { environments: ["staging"] }
+    });
+    expect(createBlocked.statusCode).toBe(503);
+    expect(createBlocked.json()).toEqual({ error: "alert_environment_writes_disabled" });
+    expect(updateBlocked.statusCode).toBe(503);
+    expect(updateBlocked.json()).toEqual({ error: "alert_environment_writes_disabled" });
+    await disabledApp.close();
+  });
 });

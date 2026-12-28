@@ -128,7 +128,7 @@ export function OtpInput({
         value={normalized}
         aria-invalid={ariaInvalid}
         aria-describedby={ariaDescribedBy}
-        className="absolute inset-0 z-20 h-full w-full cursor-text opacity-0 disabled:cursor-not-allowed"
+        className="absolute inset-0 z-20 h-full w-full cursor-text text-base opacity-0 disabled:cursor-not-allowed"
         onFocus={() => {
           setFocused(true);
           syncSelection();

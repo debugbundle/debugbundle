@@ -7,7 +7,10 @@ import { gunzip, gzip } from "node:zlib";
 import { isProjectJobRequestAuthorized } from "./project-job-authorization.js";
 import { collectDiagnosticContext } from "./processor-evidence-context.js";
 import { buildBundle } from "../../../packages/bundle-engine/src/index.js";
-import { buildReproduction, buildReproductionV2 } from "../../../packages/repro-engine/src/index.js";
+import {
+  buildReproduction,
+  buildReproductionV2
+} from "../../../packages/repro-engine/src/index.js";
 import type {
   BuildReproductionJob,
   ObjectStoreClient
@@ -101,11 +104,13 @@ export async function processNextBuildBundleJob(
     }
 
     const enforceMonthlyAllowance = dependencies.atomicMonthlyBundleAdmission === true;
-    const alreadyRecorded = !enforceMonthlyAllowance &&
+    const alreadyRecorded =
+      !enforceMonthlyAllowance &&
       ((await dependencies.incidentStore.hasBundleGenerationForSourceEvent?.({
         incident_id: job.incident_id,
         event_id: job.event_id
-      })) ?? false);
+      })) ??
+        false);
 
     const markAllowanceReached = async (allowance: BundleRequestAllowance): Promise<void> => {
       if (dependencies.operationalEmailDeliveryStore !== undefined) {
@@ -134,7 +139,9 @@ export async function processNextBuildBundleJob(
 
     let allowance: BundleRequestAllowance | undefined;
     let billingSummary: Awaited<
-      ReturnType<NonNullable<BuildBundleWorkerDependencies["billingStore"]>["getBillingSummaryForProject"]>
+      ReturnType<
+        NonNullable<BuildBundleWorkerDependencies["billingStore"]>["getBillingSummaryForProject"]
+      >
     > | null = null;
     if (!enforceMonthlyAllowance && !alreadyRecorded && dependencies.billingStore !== undefined) {
       billingSummary = await dependencies.billingStore.getBillingSummaryForProject({
@@ -237,8 +244,15 @@ export async function processNextBuildBundleJob(
             environment: incident.environment,
             occurred_at: primaryOverride?.at ?? bundleMetadata.source_occurred_at
           });
+    const configuredDeploy =
+      workloadDeploy == null
+        ? undefined
+        : {
+            ...workloadDeploy,
+            repo: workloadDeploy.github_repo_full_name ?? null
+          };
     const builtBundle = buildBundle({
-      ...(workloadDeploy == null ? {} : { configuredDeploy: workloadDeploy }),
+      ...(configuredDeploy === undefined ? {} : { configuredDeploy }),
       job: {
         trigger: bundleMetadata.trigger
       },

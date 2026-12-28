@@ -6,6 +6,20 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.41.1] - 2026-12-28
+
+### Changed
+
+- Switch the workspace Incidents project breakdown bar (`WorkspaceIncidentsDigest`) from today's trends to all-time open and regressed incident counts (`Open incidents by project`) synced with workspace project refreshes and bulk actions.
+
+### Fixed
+
+- Fix `build-bundle` worker failures caused by querying nonexistent `project_github_repos.repo_full_name` in `getDeploymentForServiceAt`; compose `pgr.repo_owner || '/' || pgr.repo_name` across merged project origins and map `github_repo_full_name` onto `configuredDeploy.repo` so `context.git.repo` and `context.suspect_deploy.compare_url` populate.
+- Classify `incident_context_events` (`CORE_EFFICIENCY_AND_CONTEXT_TABLES`) as `retained_origin` in `PROJECT_MERGE_TABLE_DISPOSITIONS` so project merges pass inventory completeness checks.
+- Map `oidc-provider` `SessionNotFound` errors on `/oauth/interaction/:uid` (`GET`/`POST`) to HTTP `400 oauth_interaction_invalid` instead of HTTP `503 oauth_consent_unavailable`, while keeping backend outages failing closed with `503`.
+- Default `ALERT_ENVIRONMENT_WRITES_ENABLED` to `true` in API defaults and self-host Compose/env templates while keeping `ALERT_ENVIRONMENT_WRITES_ENABLED=false` as an explicit kill-switch during upgrades from older runtimes.
+- Prevent the project switcher search input from auto-focusing on mobile/coarse-pointer devices, align its search and clear icons with `InputGroup`, and ensure mobile inputs stay at least `16px` (`text-base`) across the project switcher, capture policy custom fields, and OTP input to prevent iOS Safari auto-zoom.
+
 ## [1.41.0] - 2026-12-25
 
 ### Added

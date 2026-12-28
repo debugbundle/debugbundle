@@ -143,14 +143,17 @@ export function createApiDependenciesFromEnv(
   let lastS3ReadinessOkAt = 0;
   const S3_READINESS_CACHE_MS = 60_000;
 
-  const objectStore = fenceObjectNamespaceWrites(db, createS3ObjectStoreClient({
-    endpoint: s3Endpoint,
-    region: s3Region,
-    bucket: s3Bucket,
-    accessKeyId: s3AccessKeyId,
-    secretAccessKey: s3SecretAccessKey,
-    forcePathStyle: true
-  }));
+  const objectStore = fenceObjectNamespaceWrites(
+    db,
+    createS3ObjectStoreClient({
+      endpoint: s3Endpoint,
+      region: s3Region,
+      bucket: s3Bucket,
+      accessKeyId: s3AccessKeyId,
+      secretAccessKey: s3SecretAccessKey,
+      forcePathStyle: true
+    })
+  );
   const authEmails =
     env["SES_FROM_EMAIL"] !== undefined
       ? createSesEmailTransport({
@@ -217,12 +220,18 @@ export function createApiDependenciesFromEnv(
     availabilitySeverityWritesEnabled: env["AVAILABILITY_SEVERITY_WRITES_ENABLED"] === "true",
     atomicMonthlyProbeAdmission: env["PROBE_MONTHLY_ATOMIC_ADMISSION_ENABLED"] === "true",
     atomicMonthlyWebhookAdmission: env["WEBHOOK_MONTHLY_ATOMIC_ADMISSION_ENABLED"] === "true",
-    atomicMonthlyRawIngestionAdmission: env["RAW_INGESTION_MONTHLY_ATOMIC_ADMISSION_ENABLED"] === "true",
+    atomicMonthlyRawIngestionAdmission:
+      env["RAW_INGESTION_MONTHLY_ATOMIC_ADMISSION_ENABLED"] === "true",
     atomicAnalyticsMonthlyAdmission: env["ANALYTICS_MONTHLY_ATOMIC_ADMISSION_ENABLED"] === "true",
     ...(env["AVAILABILITY_MAINTENANCE_ENABLED"] === "true"
-      ? { availabilityMaintenanceOperatorEmails: readCsvEnv(env, "AVAILABILITY_MAINTENANCE_OPERATOR_EMAILS") }
+      ? {
+          availabilityMaintenanceOperatorEmails: readCsvEnv(
+            env,
+            "AVAILABILITY_MAINTENANCE_OPERATOR_EMAILS"
+          )
+        }
       : {}),
-    alertEnvironmentWritesEnabled: env["ALERT_ENVIRONMENT_WRITES_ENABLED"] === "true",
+    alertEnvironmentWritesEnabled: (env["ALERT_ENVIRONMENT_WRITES_ENABLED"] ?? "true") === "true",
     captureRuleV2WritesEnabled: (env["CAPTURE_RULE_V2_WRITES_ENABLED"] ?? "true") === "true",
     db,
     queue,

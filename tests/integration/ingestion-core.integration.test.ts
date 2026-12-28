@@ -6,7 +6,10 @@ import { expect, it, beforeAll, afterAll } from "vitest";
 
 import { createApiDependencies } from "../../apps/api/src/default-dependencies.ts";
 import { createApiServer } from "../../apps/api/src/server.js";
-import { processNextGroupIncidentJob, processNextNormalizeEventsJob } from "../../apps/worker/src/processor.js";
+import {
+  processNextGroupIncidentJob,
+  processNextNormalizeEventsJob
+} from "../../apps/worker/src/processor.js";
 import { createProcessedEventStore } from "../../apps/worker/src/runtime.js";
 import { createEventEnvelope } from "../../packages/shared-types/src/index.js";
 import {
@@ -84,7 +87,8 @@ runIntegration("ingestion integration \u2013 core pipeline", () => {
 
     const deps = createApiDependencies({
       db: {
-        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) => pool.query<Row>(sql, params)
+        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) =>
+          pool.query<Row>(sql, params)
       },
       objectStore,
       queue
@@ -156,7 +160,10 @@ runIntegration("ingestion integration \u2013 core pipeline", () => {
     expect(jobPayload.event_id).toBe(event.event_id);
     expect(jobPayload.object_key).toContain(`raw-events/${projectId}/`);
 
-    const incidentRows = await pool.query<{ id: string }>("SELECT id FROM incidents WHERE project_id = $1", [projectId]);
+    const incidentRows = await pool.query<{ id: string }>(
+      "SELECT id FROM incidents WHERE project_id = $1",
+      [projectId]
+    );
     expect(incidentRows.rows).toHaveLength(0);
 
     const eventRows = await pool.query<{ event_id: string }>(
@@ -274,7 +281,8 @@ runIntegration("ingestion integration \u2013 core pipeline", () => {
 
     const deps = createApiDependencies({
       db: {
-        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) => pool.query<Row>(sql, params)
+        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) =>
+          pool.query<Row>(sql, params)
       },
       objectStore,
       queue
@@ -332,7 +340,8 @@ runIntegration("ingestion integration \u2013 core pipeline", () => {
       queue,
       objectStore,
       processedEventStore: createProcessedEventStore({
-        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) => pool.query<Row>(sql, params)
+        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) =>
+          pool.query<Row>(sql, params)
       })
     });
 
@@ -357,13 +366,16 @@ runIntegration("ingestion integration \u2013 core pipeline", () => {
     expect(processedRows.rows[0]?.project_id).toBe(projectId);
     expect(processedRows.rows[0]?.event_type).toBe("backend_exception");
     expect(processedRows.rows[0]?.fingerprint).not.toHaveLength(0);
-    expect(processedRows.rows[0]?.normalized_message).toBe("Cannot read property 'id' of undefined");
+    expect(processedRows.rows[0]?.normalized_message).toBe(
+      "Cannot read property of null/undefined"
+    );
 
     const drainedResult = await processNextNormalizeEventsJob({
       queue,
       objectStore,
       processedEventStore: createProcessedEventStore({
-        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) => pool.query<Row>(sql, params)
+        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) =>
+          pool.query<Row>(sql, params)
       })
     });
 
@@ -416,7 +428,8 @@ runIntegration("ingestion integration \u2013 core pipeline", () => {
 
     const deps = createApiDependencies({
       db: {
-        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) => pool.query<Row>(sql, params)
+        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) =>
+          pool.query<Row>(sql, params)
       },
       objectStore,
       queue
@@ -474,7 +487,8 @@ runIntegration("ingestion integration \u2013 core pipeline", () => {
       queue,
       objectStore,
       processedEventStore: createProcessedEventStore({
-        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) => pool.query<Row>(sql, params)
+        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) =>
+          pool.query<Row>(sql, params)
       })
     });
 
@@ -496,7 +510,7 @@ runIntegration("ingestion integration \u2013 core pipeline", () => {
       occurred_at: string;
       severity: "high";
     };
-    expect(groupJob.fingerprint_version).toBe("v2");
+    expect(groupJob.fingerprint_version).toBe("v5");
     expect(groupJob.matched_fields).toEqual([
       "environment",
       "normalized_message",
@@ -510,7 +524,8 @@ runIntegration("ingestion integration \u2013 core pipeline", () => {
     const groupDependencies = {
       queue,
       incidentStore: createPostgresMetadataStore({
-        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) => pool.query<Row>(sql, params)
+        query: async <Row extends Record<string, unknown>>(sql: string, params: unknown[]) =>
+          pool.query<Row>(sql, params)
       }),
       frequencyCounter: {
         recordOccurrence: () =>
@@ -557,5 +572,4 @@ runIntegration("ingestion integration \u2013 core pipeline", () => {
     expect(eventLinkRows.rows).toHaveLength(1);
     expect(eventLinkRows.rows[0]?.incident_id).toBe(incidentRows.rows[0]?.id);
   });
-
 });

@@ -384,4 +384,73 @@ describe("web app - project switcher and adaptive sidebar", () => {
     expect(await screen.findByText(/project details/i)).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Project sections" })).toBeInTheDocument();
   });
+
+  it("does not auto-focus the filter input on phones, keeps 16px mobile text, and aligns the search icon via InputGroup", async () => {
+    const user = userEvent.setup();
+    const originalInnerWidth = window.innerWidth;
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query.includes("max-width: 767px") || query.includes("pointer: coarse"),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+    });
+
+    try {
+      const manyProjects = Array.from({ length: 8 }, (_, index) =>
+        createProject({
+          project_id: `proj_mob_${index + 1}`,
+          name: `Mobile Project ${index + 1}`,
+          slug: `mobile-project-${index + 1}`
+        })
+      );
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((input: RequestInfo | URL) => {
+          const url = requestUrl(input);
+          if (url.endsWith("/v1/auth/session")) {
+            return jsonResponse(200, { session: createSession() });
+          }
+          if (url.endsWith("/v1/projects")) {
+            return jsonResponse(200, { projects: manyProjects });
+          }
+          if (url.includes("/v1/incidents")) {
+            return jsonResponse(200, { incidents: [], next_cursor: null });
+          }
+          return jsonResponse(404, { error: "not_found" });
+        })
+      );
+
+      render(<App initialEntries={["/incidents"]} />);
+
+      // Open the mobile sidebar sheet, then open the project switcher
+      await user.click(await screen.findByRole("button", { name: /toggle sidebar/i }));
+      const trigger = await screen.findByRole("button", { name: /all projects.*switch project/i });
+      await user.click(trigger);
+
+      const filterInput = await screen.findByRole("textbox", { name: /filter projects/i });
+      expect(filterInput).not.toHaveFocus();
+      expect(filterInput.className).toContain("text-base");
+      expect(filterInput.className).not.toMatch(/(?:^|\s)text-xs(?:\s|$)/);
+      expect(filterInput.closest('[data-slot="input-group"]')).not.toBeNull();
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: originalInnerWidth
+      });
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: originalMatchMedia
+      });
+    }
+  });
 });

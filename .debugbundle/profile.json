@@ -47,6 +47,15 @@
       "depends_on": ["apps/cli", "packages/retrieval-client"]
     },
     {
+      "name": "openclaw-plugin",
+      "kind": "backend",
+      "runtime": "Node.js",
+      "framework": "OpenClaw host plugin",
+      "paths": ["apps/openclaw-plugin"],
+      "owns_routes": ["apps/openclaw-plugin/src"],
+      "depends_on": ["apps/mcp", "packages/mcp-core"]
+    },
+    {
       "name": "web",
       "kind": "frontend",
       "runtime": "Node.js",
@@ -68,7 +77,7 @@
       "name": "worker",
       "kind": "worker",
       "runtime": "Node.js",
-      "framework": "BullMQ",
+      "framework": "Durable Postgres worker_jobs + Redis wakeup",
       "paths": ["apps/worker"],
       "owns_routes": ["apps/worker/src"],
       "depends_on": [
@@ -129,8 +138,10 @@
       "contracts",
       "coverage",
       "deploy",
+      "evals",
       "examples",
       "packages",
+      "plugins",
       "rules",
       "scripts",
       "sdks",
@@ -155,9 +166,9 @@
   },
   "debugbundle": {
     "profile_owner": "debugbundle-maintainers",
-    "last_reviewed_at": "2026-11-26T00:00:00.000Z",
+    "last_reviewed_at": "2026-12-28T11:12:00.000Z",
     "validation_status": "agent-validated",
     "skill_path": ".agents/skills/debugbundle",
-    "notes": "Reviewed core services, public site, critical paths and Docker-backed workflows on 2026-11-26. The canonical skill is discoverable by Codex; the connected cloud project and SDK credential input names remain unchanged."
+    "notes": "Reviewed core services (including openclaw-plugin and durable Postgres worker), public site, critical paths and Docker-backed workflows on 2026-12-28. The connected cloud project and SDK credential input names remain unchanged."
   }
 }

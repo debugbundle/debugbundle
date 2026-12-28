@@ -70,9 +70,10 @@ provider sends retain their existing receipt. Filter edits do not enqueue histor
 or change allowance accounting.
 
 Migration `202611270001_add_alert_rule_environments` must run before the runtime
-uses the filter. Hosted composition defaults nonempty writes off. Enable
-`ALERT_ENVIRONMENT_WRITES_ENABLED=true` only after the active and retained
-rollback API/worker pairs enforce it. A runtime that predates environment
+uses the filter. Nonempty alert environment writes default on once the migration
+and compatible active and retained rollback API/worker pairs are deployed; set
+`ALERT_ENVIRONMENT_WRITES_ENABLED=false` to pause writes when upgrading from a
+runtime that predates environment matching. A runtime that predates environment
 matching cannot serve as rollback while filtered rules exist.
 
 ## Interfaces and design

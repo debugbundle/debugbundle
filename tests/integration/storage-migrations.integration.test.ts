@@ -28,6 +28,7 @@ import { PROJECT_INVITE_RESEND_MIGRATION } from "../../packages/storage/src/proj
 import { REQUEST_ROUTE_EVIDENCE_MIGRATION } from "../../packages/storage/src/request-route-evidence-schema.js";
 import { SECURITY_MIGRATION } from "../../packages/storage/src/security-schema.js";
 import { NOISE_SHIELD_MIGRATION } from "../../packages/storage/src/noise-shield-schema.js";
+import { CORE_EFFICIENCY_AND_CONTEXT_MIGRATION } from "../../packages/storage/src/core-efficiency-and-context-schema.js";
 import { INCIDENT_TRENDS_MIGRATION } from "../../packages/storage/src/incident-trends-schema.js";
 import {
   createIntegrationPool,
@@ -188,7 +189,8 @@ runIntegration("storage bootstrap integration", () => {
       REQUEST_ROUTE_EVIDENCE_MIGRATION.id,
       INCIDENT_TRENDS_MIGRATION.id,
       SECURITY_MIGRATION.id,
-      NOISE_SHIELD_MIGRATION.id
+      NOISE_SHIELD_MIGRATION.id,
+      CORE_EFFICIENCY_AND_CONTEXT_MIGRATION.id
     ];
     const projectId = randomUUID();
     await seedOwnedProject({

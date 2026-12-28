@@ -38,6 +38,7 @@ const WORKSPACE_HELP: Record<string, PageHelpEntry> = {
     summary:
       "Grouped runtime errors, crashes, and availability failures across all projects in this workspace.",
     highlights: [
+      "Click any project in Open incidents by project to filter the table below.",
       "Events with the same fingerprint are grouped into a single incident to reduce alert fatigue.",
       "Open any incident to inspect its deterministic Debug Bundle, logs, and safe reproduction steps.",
       "Select multiple incidents to resolve or reopen them in bulk."

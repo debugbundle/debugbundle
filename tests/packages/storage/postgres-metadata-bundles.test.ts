@@ -186,4 +186,41 @@ describe("postgres metadata bundles", () => {
     expect(sql).toContain("LEFT JOIN LATERAL");
     expect(sql).toContain("fallback_event");
   });
+
+  it("should compose github_repo_full_name from project_github_repos repo_owner and repo_name", async (): Promise<void> => {
+    const query = vi.fn().mockResolvedValue({
+      rows: [
+        {
+          commit_sha: "b".repeat(40),
+          deploy_version: "1.41.0",
+          branch: "main",
+          deployed_at: "2026-12-27T19:50:00.000Z",
+          previous_commit_sha: "a".repeat(40),
+          previous_deploy_version: "1.40.0",
+          github_repo_full_name: "debugbundle/debugbundle"
+        }
+      ]
+    });
+    const store = createPostgresMetadataStore({ query });
+
+    await expect(
+      store.getDeploymentForServiceAt?.({
+        project_id: "proj_123",
+        service_id: "svc_123",
+        environment: "production",
+        occurred_at: "2026-12-27T19:55:00.000Z"
+      })
+    ).resolves.toMatchObject({
+      commit_sha: "b".repeat(40),
+      previous_commit_sha: "a".repeat(40),
+      github_repo_full_name: "debugbundle/debugbundle"
+    });
+
+    const sql = String(query.mock.calls[0]?.[0] ?? "");
+    expect(sql).not.toContain("pgr.repo_full_name");
+    expect(sql).toContain("pgr.repo_owner || '/' || pgr.repo_name");
+    expect(sql).toContain(
+      "debugbundle_project_origins(debugbundle_canonical_project(d.project_id))"
+    );
+  });
 });

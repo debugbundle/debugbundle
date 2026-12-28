@@ -792,7 +792,7 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
     },
     availabilitySeverityWritesEnabled: input.availabilitySeverityWritesEnabled ?? false,
     atomicMonthlyProbeAdmission: input.atomicMonthlyProbeAdmission ?? false,
-    alertEnvironmentWritesEnabled: input.alertEnvironmentWritesEnabled ?? false,
+    alertEnvironmentWritesEnabled: input.alertEnvironmentWritesEnabled ?? true,
     captureRuleV2WritesEnabled: input.captureRuleV2WritesEnabled ?? true,
     captureRuleManagement: cachedCaptureRuleManagement,
     improvementSettingsManagement: {

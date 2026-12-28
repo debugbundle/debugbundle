@@ -284,4 +284,14 @@ describe("api-default-dependency-mocks configuration", () => {
     expect(billingAdmin).toBeDefined();
     expect(billingAdmin?.isOperatorAllowed({ email: "regular@example.com" })).toBe(false);
   });
+
+  it("should default alertEnvironmentWritesEnabled to true while allowing an explicit false override", (): void => {
+    const defaultDependencies = createApiDependenciesFromEnv({});
+    expect(defaultDependencies.alertEnvironmentWritesEnabled).toBe(true);
+
+    const disabledDependencies = createApiDependenciesFromEnv({
+      ALERT_ENVIRONMENT_WRITES_ENABLED: "false"
+    });
+    expect(disabledDependencies.alertEnvironmentWritesEnabled).toBe(false);
+  });
 });

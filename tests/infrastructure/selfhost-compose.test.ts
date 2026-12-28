@@ -10,7 +10,13 @@ const selfhostComposePath = join(repoRoot, "deploy", "selfhost", "docker-compose
 const selfhostEnvExamplePath = join(repoRoot, "deploy", "selfhost", ".env.example");
 const selfhostReadmePath = join(repoRoot, "deploy", "selfhost", "README.md");
 const makefilePath = join(repoRoot, "Makefile");
-const localstackInitHookPath = join(repoRoot, "deploy", "selfhost", "localstack-init", "01-create-bucket.sh");
+const localstackInitHookPath = join(
+  repoRoot,
+  "deploy",
+  "selfhost",
+  "localstack-init",
+  "01-create-bucket.sh"
+);
 
 describe("self-host deployment baseline", () => {
   it("pins LocalStack to the last Community image instead of the licensed latest image", () => {
@@ -29,15 +35,22 @@ describe("self-host deployment baseline", () => {
     const compose = readFileSync(selfhostComposePath, "utf8");
     const example = readFileSync(selfhostEnvExamplePath, "utf8");
     for (const flag of [
-      "ALERT_ENVIRONMENT_WRITES_ENABLED",
       "AVAILABILITY_SEVERITY_WRITES_ENABLED",
       "OBJECT_NAMESPACE_CLEANUP_ENABLED"
     ]) {
-      const settings = compose.split("\n").filter((line) => line.trimStart().startsWith(`${flag}:`));
+      const settings = compose
+        .split("\n")
+        .filter((line) => line.trimStart().startsWith(`${flag}:`));
       expect(settings).toHaveLength(flag === "OBJECT_NAMESPACE_CLEANUP_ENABLED" ? 2 : 1);
       expect(settings.every((line) => line.includes(`\${${flag}:-false}`))).toBe(true);
       expect(example).toContain(`${flag}=false`);
     }
+    const alertEnvSettings = compose
+      .split("\n")
+      .filter((line) => line.trimStart().startsWith("ALERT_ENVIRONMENT_WRITES_ENABLED:"));
+    expect(alertEnvSettings).toHaveLength(1);
+    expect(alertEnvSettings[0]).toContain("${ALERT_ENVIRONMENT_WRITES_ENABLED:-true}");
+    expect(example).toContain("ALERT_ENVIRONMENT_WRITES_ENABLED=true");
   });
 
   it("defines the full self-host service topology and bootstrap behavior", () => {

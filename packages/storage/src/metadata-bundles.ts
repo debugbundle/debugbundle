@@ -1,4 +1,8 @@
-import { reserveMeteredBundleRequest, type BundleRequestAllowance, type ReservedBundleGenerationRow } from "./bundle-request-admission.js";
+import {
+  reserveMeteredBundleRequest,
+  type BundleRequestAllowance,
+  type ReservedBundleGenerationRow
+} from "./bundle-request-admission.js";
 import { randomUUID } from "node:crypto";
 import { createEvidenceContextReader } from "./evidence-context-reader.js";
 import { pruneRetainedBundleOwnersForProject } from "./retained-bundle-pruning.js";
@@ -69,10 +73,10 @@ export function createMetadataBundles(
             LIMIT 1
           ) AS previous_deploy_version,
           (
-            SELECT pgr.repo_full_name
+            SELECT pgr.repo_owner || '/' || pgr.repo_name
             FROM project_github_repos pgr
-            WHERE pgr.project_id = d.project_id
-            ORDER BY pgr.created_at ASC, pgr.id ASC
+            WHERE pgr.project_id = ANY(debugbundle_project_origins(debugbundle_canonical_project(d.project_id)))
+            ORDER BY (pgr.project_id = d.project_id) DESC, pgr.created_at ASC, pgr.id ASC
             LIMIT 1
           ) AS github_repo_full_name
         FROM deployments d
@@ -203,7 +207,10 @@ export function createMetadataBundles(
       monthly_allowance?: BundleRequestAllowance;
     }> {
       type ReservationRow = ReservedBundleGenerationRow<BuildBundleJob["trigger"]>;
-      const persist = async (tx: Queryable, candidateId: string): Promise<ReservationRow | undefined> => {
+      const persist = async (
+        tx: Queryable,
+        candidateId: string
+      ): Promise<ReservationRow | undefined> => {
         const result = await tx.query<ReservationRow>(
           `
             WITH reserved AS (
@@ -305,7 +312,11 @@ export function createMetadataBundles(
         return result.rows[0];
       };
       const { row, allowance } = input.enforce_monthly_allowance
-        ? await reserveMeteredBundleRequest(db, { table: "incidents", id: input.incident_id }, persist)
+        ? await reserveMeteredBundleRequest(
+            db,
+            { table: "incidents", id: input.incident_id },
+            persist
+          )
         : { row: await persist(db, randomUUID()), allowance: undefined };
 
       if (row === undefined) {

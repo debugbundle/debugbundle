@@ -14,7 +14,7 @@ import { isInvalidSessionError, listProjects, type ProjectRecord } from "../../l
 export interface WorkspaceProjectsContextValue {
   projects: ProjectRecord[] | null;
   failed: boolean;
-  refreshProjects: () => Promise<ProjectRecord[] | null>;
+  refreshProjects: (options?: { refresh?: boolean }) => Promise<ProjectRecord[] | null>;
   upsertProject: (project: ProjectRecord) => void;
   removeProject: (projectId: string) => void;
 }
@@ -27,21 +27,24 @@ export function WorkspaceProjectsProvider({ children }: { children: ReactNode })
   const mountedRef = useRef(true);
   const requestSeqRef = useRef(0);
 
-  const refreshProjects = useCallback(async (): Promise<ProjectRecord[] | null> => {
-    const seq = ++requestSeqRef.current;
-    try {
-      const next = await listProjects();
-      if (!mountedRef.current || requestSeqRef.current !== seq) return null;
-      setProjects(next);
-      setFailed(false);
-      return next;
-    } catch (error) {
-      if (!mountedRef.current || requestSeqRef.current !== seq) return null;
-      if (isInvalidSessionError(error)) return null;
-      setFailed(true);
-      return null;
-    }
-  }, []);
+  const refreshProjects = useCallback(
+    async (options?: { refresh?: boolean }): Promise<ProjectRecord[] | null> => {
+      const seq = ++requestSeqRef.current;
+      try {
+        const next = await listProjects(undefined, options);
+        if (!mountedRef.current || requestSeqRef.current !== seq) return null;
+        setProjects(next);
+        setFailed(false);
+        return next;
+      } catch (error) {
+        if (!mountedRef.current || requestSeqRef.current !== seq) return null;
+        if (isInvalidSessionError(error)) return null;
+        setFailed(true);
+        return null;
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     mountedRef.current = true;

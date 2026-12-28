@@ -28,7 +28,12 @@ import {
 } from "../../lib/project-navigation.js";
 import { decodeProjectRouteKey } from "../../lib/project-url.js";
 import { cn } from "../../lib/utils.js";
-import { Input } from "../ui/input.js";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput
+} from "../ui/input-group.js";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.js";
 import { Separator } from "../ui/separator.js";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar.js";
@@ -268,6 +273,13 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
     : `Scope: All projects (${sortedProjects.length}). Switch project`;
 
   const isCollapsedDesktop = state === "collapsed" && !isMobile;
+  // Avoid auto-focusing the search box on phones/coarse-pointer touch devices so the
+  // virtual keyboard does not pop open immediately when the project menu opens.
+  const isTouchDevice =
+    isMobile ||
+    (typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches);
 
   return (
     <>
@@ -328,6 +340,10 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
               sideOffset={isMobile ? 6 : 8}
               onKeyDown={handlePopoverKeyDown}
               onOpenAutoFocus={(event) => {
+                if (isTouchDevice) {
+                  event.preventDefault();
+                  return;
+                }
                 if (showFilter) {
                   event.preventDefault();
                   filterInputRef.current?.focus();
@@ -383,34 +399,36 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
                 </div>
 
                 {showFilter ? (
-                  <div className="relative px-1 pb-1.5">
-                    <SearchIcon
-                      className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <Input
-                      ref={filterInputRef}
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                      placeholder="Filter projects…"
-                      aria-label="Filter projects"
-                      aria-controls={listboxId}
-                      aria-activedescendant={`${listboxId}-opt-${highlightedIndex}`}
-                      className="h-8 pr-7 pl-8 text-xs"
-                    />
-                    {query.length > 0 ? (
-                      <button
-                        type="button"
-                        aria-label="Clear filter"
-                        onClick={() => {
-                          setQuery("");
-                          filterInputRef.current?.focus();
-                        }}
-                        className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <XIcon className="size-3" />
-                      </button>
-                    ) : null}
+                  <div className="px-1 pb-1.5">
+                    <InputGroup className="h-10 md:h-8">
+                      <InputGroupAddon align="inline-start" className="py-0 pl-2.5">
+                        <SearchIcon className="size-4 md:size-3.5" aria-hidden="true" />
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        ref={filterInputRef}
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder="Filter projects…"
+                        aria-label="Filter projects"
+                        aria-controls={listboxId}
+                        aria-activedescendant={`${listboxId}-opt-${highlightedIndex}`}
+                        className="h-full text-base md:text-xs"
+                      />
+                      {query.length > 0 ? (
+                        <InputGroupAddon align="inline-end" className="py-0 pr-1.5">
+                          <InputGroupButton
+                            size="icon-xs"
+                            aria-label="Clear filter"
+                            onClick={() => {
+                              setQuery("");
+                              filterInputRef.current?.focus();
+                            }}
+                          >
+                            <XIcon className="size-3.5 md:size-3" />
+                          </InputGroupButton>
+                        </InputGroupAddon>
+                      ) : null}
+                    </InputGroup>
                   </div>
                 ) : null}
 

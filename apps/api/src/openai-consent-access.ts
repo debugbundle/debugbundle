@@ -48,6 +48,10 @@ export interface OpenAiConsentAuthorization {
   }): Promise<{ continueUrl: string }>;
 }
 
+function isOidcSessionNotFound(error: unknown): boolean {
+  return error instanceof Error && error.name === "SessionNotFound";
+}
+
 function validateSession(
   session: OpenAiConsentSession | undefined,
   interaction: ReturnType<typeof parseOpenAiAuthorizationInteraction>
@@ -87,7 +91,16 @@ export function createOpenAiConsentAuthorization(input: {
     request: IncomingMessage,
     response: ServerResponse
   ): Promise<ReturnType<typeof parseOpenAiAuthorizationInteraction>> {
-    const details = await input.provider.interactionDetails(request, response);
+    let details: Awaited<ReturnType<Provider["interactionDetails"]>>;
+    try {
+      details = await input.provider.interactionDetails(request, response);
+    } catch (error) {
+      // Missing or expired OIDC interaction cookies are client state errors (400), not service outages (503).
+      if (isOidcSessionNotFound(error)) {
+        throw new Error("openai_authorization_interaction_invalid");
+      }
+      throw error;
+    }
     return parseOpenAiAuthorizationInteraction(details);
   }
 
@@ -133,15 +146,23 @@ export function createOpenAiConsentAuthorization(input: {
         throw new Error("openai_authorization_interaction_invalid");
       }
       if (requestInput.decision === "deny") {
-        const continueUrl = await input.provider.interactionResult(
-          requestInput.request,
-          requestInput.response,
-          {
-            error: "access_denied",
-            error_description: "End-User denied the authorization request"
-          },
-          { mergeWithLastSubmission: false }
-        );
+        let continueUrl: string;
+        try {
+          continueUrl = await input.provider.interactionResult(
+            requestInput.request,
+            requestInput.response,
+            {
+              error: "access_denied",
+              error_description: "End-User denied the authorization request"
+            },
+            { mergeWithLastSubmission: false }
+          );
+        } catch (error) {
+          if (isOidcSessionNotFound(error)) {
+            throw new Error("openai_authorization_interaction_invalid");
+          }
+          throw error;
+        }
         return { continueUrl: requireOpenAiAuthorizationContinueUrl(continueUrl) };
       }
 
@@ -194,6 +215,9 @@ export function createOpenAiConsentAuthorization(input: {
         return { continueUrl: requireOpenAiAuthorizationContinueUrl(continueUrl) };
       } catch (error) {
         await input.oauthStore.revokeGrant(grantId, "operator_revoked");
+        if (isOidcSessionNotFound(error)) {
+          throw new Error("openai_authorization_interaction_invalid");
+        }
         throw error;
       }
     }

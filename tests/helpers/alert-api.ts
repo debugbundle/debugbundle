@@ -40,6 +40,7 @@ export function createServer(
     alertManagement?: AlertManagementDependency | undefined;
     billingManagement?: BillingManagementDependency | undefined;
     slackManagement?: SlackManagementDependency | undefined;
+    alertEnvironmentWritesEnabled?: boolean | undefined;
   } = {}
 ): ReturnType<typeof createApiServer> {
   const hasAlertManagementOverride = Object.prototype.hasOwnProperty.call(
@@ -112,6 +113,9 @@ export function createServer(
     ...(overrides.billingManagement === undefined
       ? {}
       : { billingManagement: overrides.billingManagement }),
+    ...(overrides.alertEnvironmentWritesEnabled === undefined
+      ? {}
+      : { alertEnvironmentWritesEnabled: overrides.alertEnvironmentWritesEnabled }),
     alertManagement: hasAlertManagementOverride
       ? overrides.alertManagement
       : mockedObject<NonNullable<ApiServerDependencies["alertManagement"]>>({

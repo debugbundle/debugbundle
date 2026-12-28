@@ -11,6 +11,7 @@ import {
   unsealSigningSecret,
   type Queryable
 } from "../../../packages/storage/src/index.js";
+import { PROJECT_MERGE_TABLE_DISPOSITIONS } from "../../../packages/storage/src/project-merge-inventory.js";
 
 describe("core storage efficiency, context events, and secret sealing", () => {
   it("seals and unseals webhook/alert signing secrets with AES-256-GCM when key is configured", () => {
@@ -256,5 +257,9 @@ describe("core storage efficiency, context events, and secret sealing", () => {
         message: "pg pool exhausted after 5000ms"
       }
     ]);
+  });
+
+  it("classifies incident_context_events as a retained_origin table in the project-merge inventory", () => {
+    expect(PROJECT_MERGE_TABLE_DISPOSITIONS.retained_origin).toContain("incident_context_events");
   });
 });

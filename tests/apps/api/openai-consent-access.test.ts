@@ -255,4 +255,60 @@ describe("OpenAI browser consent authorization", () => {
     expect(fixture.oauthStore.createGrant).not.toHaveBeenCalled();
     expect(fixture.provider.interactionResult).not.toHaveBeenCalled();
   });
+
+  it("maps oidc-provider SessionNotFound errors to openai_authorization_interaction_invalid without masking backend outages", async () => {
+    const missingCookieError = Object.assign(new Error("invalid_request"), {
+      name: "SessionNotFound",
+      statusCode: 400
+    });
+
+    const describeFixture = createFixture("login");
+    describeFixture.provider.interactionDetails.mockRejectedValueOnce(missingCookieError);
+    await expect(
+      describeFixture.authorization.describe({
+        request: {} as IncomingMessage,
+        response: {} as ServerResponse,
+        session: session()
+      })
+    ).rejects.toThrow("openai_authorization_interaction_invalid");
+
+    describeFixture.provider.interactionDetails.mockRejectedValueOnce(new Error("db_unreachable"));
+    await expect(
+      describeFixture.authorization.describe({
+        request: {} as IncomingMessage,
+        response: {} as ServerResponse,
+        session: session()
+      })
+    ).rejects.toThrow("db_unreachable");
+
+    const denyFixture = createFixture("consent");
+    denyFixture.provider.interactionResult.mockRejectedValueOnce(missingCookieError);
+    await expect(
+      denyFixture.authorization.complete({
+        interactionId: "interaction_123",
+        request: {} as IncomingMessage,
+        response: {} as ServerResponse,
+        session: session(),
+        decision: "deny",
+        productScopes: []
+      })
+    ).rejects.toThrow("openai_authorization_interaction_invalid");
+
+    const allowFixture = createFixture("login");
+    allowFixture.provider.interactionResult.mockRejectedValueOnce(missingCookieError);
+    await expect(
+      allowFixture.authorization.complete({
+        interactionId: "interaction_123",
+        request: {} as IncomingMessage,
+        response: {} as ServerResponse,
+        session: session(),
+        decision: "allow",
+        productScopes: ["debugbundle:projects:read"]
+      })
+    ).rejects.toThrow("openai_authorization_interaction_invalid");
+    expect(allowFixture.oauthStore.revokeGrant).toHaveBeenCalledWith(
+      "grant_123",
+      "operator_revoked"
+    );
+  });
 });

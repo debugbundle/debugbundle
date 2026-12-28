@@ -881,4 +881,49 @@ describe("OpenAI OAuth HTTP boundary", () => {
       admission: "allowed"
     });
   });
+
+  it("returns 400 oauth_interaction_invalid instead of 503 when an interaction cookie is missing or expired", async () => {
+    const app = Fastify();
+    apps.push(app);
+    registerOpenAiOAuthHttpRoutes(
+      app,
+      {
+        expectedHost: "api.debugbundle.com",
+        provider,
+        consentUiBaseUrl: "https://app.debugbundle.com",
+        consentAccess: createOpenAiConsentAuthorization({
+          provider,
+          oauthStore: {
+            createGrant: vi.fn(async () => "grant_1"),
+            revokeGrant: vi.fn(async () => undefined),
+            revokeGrantByProviderId: vi.fn(async () => false)
+          },
+          resolveOrganizationName: vi.fn(async () => "Acme Engineering")
+        })
+      },
+      {
+        resolveBrowserSession: vi.fn(async () => undefined)
+      }
+    );
+
+    const described = await app.inject({
+      method: "GET",
+      url: "/oauth/interaction/missing-or-expired-interaction",
+      headers: {
+        ...CANONICAL_HEADERS,
+        accept: "application/json"
+      }
+    });
+    expect(described.statusCode).toBe(400);
+    expect(described.json()).toEqual({ error: "oauth_interaction_invalid" });
+
+    const completed = await app.inject({
+      method: "POST",
+      url: "/oauth/interaction/missing-or-expired-interaction",
+      headers: CANONICAL_HEADERS,
+      payload: { decision: "deny", product_scopes: [] }
+    });
+    expect(completed.statusCode).toBe(400);
+    expect(completed.json()).toEqual({ error: "oauth_interaction_invalid" });
+  });
 });
