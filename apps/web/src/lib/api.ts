@@ -500,7 +500,7 @@ export async function deleteProjectWeeklyReportChannel(channelId: string): Promi
   const response = await fetch(`${API_BASE}/v1/weekly-report-channels/${channelId}`, {
     method: "DELETE",
     credentials: "include",
-    headers: buildBrowserSessionHeaders(true)
+    headers: buildBrowserSessionHeaders()
   });
 
   if (!response.ok) {

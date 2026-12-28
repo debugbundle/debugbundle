@@ -6,6 +6,12 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.41.2] - 2026-12-28
+
+### Fixed
+
+- Remove `Content-Type: application/json` (`buildBrowserSessionHeaders(true)`) from bodyless `DELETE /v1/weekly-report-channels/:id` and `POST /v1/projects/:id/agent-tokens/:id/revoke` browser requests so Fastify no longer rejects them with HTTP `400` empty-JSON-body errors.
+
 ## [1.41.1] - 2026-12-28
 
 ### Changed

@@ -43,7 +43,7 @@ export async function revokeAgentCredential(
       await readJson(
         await fetch(
           `${API_BASE}/v1/projects/${encodeURIComponent(projectId)}/agent-tokens/${encodeURIComponent(tokenId)}/revoke`,
-          { method: "POST", credentials: "include", headers: buildBrowserSessionHeaders(true) }
+          { method: "POST", credentials: "include", headers: buildBrowserSessionHeaders() }
         )
       )
     );

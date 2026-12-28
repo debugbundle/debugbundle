@@ -20,6 +20,7 @@ import {
   listProjectSlackDestinations
 } from "../../../apps/web/src/lib/slack-api.js";
 import { requestNotificationPreferences } from "../../../apps/web/src/lib/api-notification-preferences.js";
+import { revokeAgentCredential } from "../../../apps/web/src/lib/api-agent-tokens.js";
 import { createSession } from "./web-test-helpers.js";
 
 afterEach(() => {
@@ -77,6 +78,43 @@ describe("browser session API boundaries", () => {
     expect(invalidated).not.toHaveBeenCalled();
     expect(buildBrowserSessionHeaders()).toEqual({ "X-CSRF-Token": "replacement-csrf" });
   });
+  it("omits Content-Type on bodyless weekly-report deletion and agent-token revoke mutations", async () => {
+    const session = createSession();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ session })))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            token: {
+              token_id: "tok_1",
+              project_id: "proj_1",
+              issuer_user_id: "usr_1",
+              organization_id: "org_1",
+              label: "Agent",
+              scope: "incident:read-minimized",
+              policy_version: "telemetry-privacy-v1",
+              created_at: "2026-12-28T00:00:00.000Z",
+              expires_at: "2027-01-28T00:00:00.000Z",
+              revoked_at: "2026-12-28T00:00:00.000Z"
+            }
+          }),
+          { status: 200 }
+        )
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    await getSession();
+
+    await deleteProjectWeeklyReportChannel("channel_1");
+    await revokeAgentCredential("proj_1", "tok_1");
+
+    const deleteHeaders = fetchMock.mock.calls[1]?.[1]?.headers as Record<string, string>;
+    const revokeHeaders = fetchMock.mock.calls[2]?.[1]?.headers as Record<string, string>;
+    expect(deleteHeaders).toEqual({ "X-CSRF-Token": session.csrf_token });
+    expect(revokeHeaders).toEqual({ "X-CSRF-Token": session.csrf_token });
+  });
+
   it("renews with CSRF and updates only the matching session expiry", async () => {
     const session = createSession();
     const expires_at = "2026-11-24T12:00:00.000Z";
