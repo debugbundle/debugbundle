@@ -152,13 +152,18 @@ runIntegration("Rust artifact ingestion and worker pipeline", () => {
         [projectId]
       );
       expect(incidents.rows).toEqual([{ status: "open", occurrence_count: 1 }]);
-      const processed = await pool.query<{ event_id: string }>(
-        "SELECT event_id FROM processed_events WHERE project_id=$1 ORDER BY event_id",
-        [projectId]
+      const processed = await untilRuntime(
+        async () => {
+          if (worker!.child.exitCode !== null) throw new Error(worker!.output());
+          const rows = await pool.query<{ event_id: string }>(
+            "SELECT event_id FROM processed_events WHERE project_id=$1 ORDER BY event_id",
+            [projectId]
+          );
+          return rows.rows.map((row) => row.event_id).sort();
+        },
+        (ids) => ids.length === original.length
       );
-      expect(processed.rows.map((row) => row.event_id).sort()).toEqual(
-        original.map((event) => event.id).sort()
-      );
+      expect(processed).toEqual(original.map((event) => event.id).sort());
     } catch (error) {
       const retained = await pool.query(
         "SELECT event_id,kind,occurred_at,received_at,is_retained FROM evidence_context_events WHERE project_id=$1 ORDER BY occurred_at,event_id",
