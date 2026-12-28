@@ -1,5 +1,10 @@
 # DebugBundle for Gemini CLI changelog
 
+## [1.15.1] - 2026-12-28
+
+- Adopt additive `metrics.open_improvements` project metric parsing from MCP 1.38.1.
+- Use the published MCP 1.38.1.
+
 ## [1.15.0] - 2026-12-25
 
 - Adopt additive `compact` incident context brief and upgraded redaction/bundle evidence from MCP 1.38.0.
