@@ -69,13 +69,12 @@ export function renderEmailKpiGrid(tiles: EmailKpiTile[]): string {
         if (!tile) {
           return `<td width="50%" style="width:50%;${pad}"></td>`;
         }
-        const colors = TONE_PALETTE[tile.tone];
         const badgeHtml = tile.badge
           ? ` <span style="margin-left:4px;vertical-align:middle;">${renderEmailPill(tile.badge, tile.badgeTone ?? tile.tone)}</span>`
           : "";
         return [
           `<td width="50%" valign="top" style="width:50%;${pad}vertical-align:top;">`,
-          `<table role="presentation" width="100%" height="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;height:100%;border-collapse:separate;border-spacing:0;background-color:#fafaf9;border:1px solid #e7e5e4;border-top:3px solid ${colors.accent};border-radius:10px;">`,
+          `<table role="presentation" width="100%" height="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;height:100%;border-collapse:separate;border-spacing:0;background-color:#fafaf9;border:1px solid #e7e5e4;border-radius:10px;">`,
           "<tr>",
           `<td class="db-email-kpi-pad" valign="top" style="padding:11px 12px;vertical-align:top;">`,
           `<div style="color:#78716c;font-size:11px;line-height:15px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;">${escapeHtml(tile.label)}</div>`,

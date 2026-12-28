@@ -442,6 +442,23 @@ describe("web app - project switcher and adaptive sidebar", () => {
       expect(filterInput.className).toContain("text-base");
       expect(filterInput.className).not.toMatch(/(?:^|\s)text-xs(?:\s|$)/);
       expect(filterInput.closest('[data-slot="input-group"]')).not.toBeNull();
+
+      // The popover must portal inside the mobile SheetContent shard so Radix RemoveScroll
+      // allows touch scrolling inside the scrollable project list on phones.
+      const mobileSidebarSheet = document.querySelector(
+        '[data-slot="sidebar"][data-mobile="true"]'
+      );
+      const popoverContent = document.querySelector('[data-slot="popover-content"]');
+      const projectList = document.querySelector('[data-slot="project-switcher-list"]');
+      expect(mobileSidebarSheet).not.toBeNull();
+      expect(popoverContent).not.toBeNull();
+      expect(mobileSidebarSheet!.contains(popoverContent)).toBe(true);
+      expect(projectList).not.toBeNull();
+      expect(projectList!.className).toContain("overflow-y-auto");
+      expect(projectList!.className).toContain("overscroll-contain");
+      expect(projectList!.className).toContain("touch-pan-y");
+      expect(projectList!.className).toContain("min-h-0");
+      expect(projectList!.className).toContain("flex-1");
     } finally {
       Object.defineProperty(window, "innerWidth", {
         configurable: true,

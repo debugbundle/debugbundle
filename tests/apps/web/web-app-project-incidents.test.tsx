@@ -99,10 +99,97 @@ describe("web app — project incidents", () => {
     expect(await screen.findByText(/debug bundles/i)).toBeInTheDocument();
 
     await waitFor(() => {
+      expect(container.querySelector('[data-slot="table-placeholder"]')).not.toBeNull();
       expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     });
 
     expect(await screen.findByText(/typeerror in checkout handler/i)).toBeInTheDocument();
+  });
+
+  it("hydrates cached project tab data instantaneously on return without flashing a loading placeholder and keeps rows mounted while switching filters", async () => {
+    const user = userEvent.setup();
+    const project = createProject();
+    const activeIncident = createIncident({
+      incident_id: "inc_active",
+      project_id: project.project_id,
+      title: "Active checkout timeout",
+      status: "open"
+    });
+    const resolvedIncident = createIncident({
+      incident_id: "inc_resolved",
+      project_id: project.project_id,
+      title: "Resolved billing bug",
+      status: "resolved"
+    });
+
+    let releaseResolved!: () => void;
+    const resolvedGate = new Promise<void>((resolve) => {
+      releaseResolved = resolve;
+    });
+    let activeFetches = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+
+        if (url.endsWith("/v1/auth/session")) {
+          return jsonResponse(200, { session: createSession() });
+        }
+
+        if (url.endsWith("/v1/projects") && init?.method === undefined) {
+          return jsonResponse(200, { projects: [project] });
+        }
+
+        if (url.includes("/v1/incidents") && url.includes("status=resolved")) {
+          return resolvedGate.then(() =>
+            jsonResponse(200, { incidents: [resolvedIncident], next_cursor: null })
+          );
+        }
+
+        if (url.includes("/v1/incidents")) {
+          activeFetches += 1;
+          if (activeFetches === 1) {
+            return jsonResponse(200, { incidents: [activeIncident], next_cursor: null });
+          }
+          // Slow background revalidation on return must never blank out the cached rows
+          return new Promise<Response>((resolve) => {
+            window.setTimeout(() => {
+              resolve(jsonResponse(200, { incidents: [activeIncident], next_cursor: null }));
+            }, 350);
+          });
+        }
+
+        if (url.endsWith("/alerts")) {
+          return jsonResponse(200, { alerts: [] });
+        }
+
+        return jsonResponse(404, { error: "not_found" });
+      })
+    );
+
+    const { container } = render(
+      <App initialEntries={[`/projects/${project.project_id}/incidents`]} />
+    );
+
+    expect(await screen.findByText("Active checkout timeout")).toBeInTheDocument();
+
+    // Switch to another tab and back: cached rows appear immediately without skeletons
+    const projectNav = screen.getByRole("navigation", { name: "Project sections" });
+    await user.click(within(projectNav).getByRole("link", { name: "Alerts" }));
+    expect(await screen.findByText("Alert rules")).toBeInTheDocument();
+
+    await user.click(within(projectNav).getByRole("link", { name: "Incidents" }));
+    expect(screen.getByText("Active checkout timeout")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="table-placeholder"]')).toBeNull();
+
+    // Switching status filter keeps existing rows dimmed in place instead of collapsing
+    await chooseStatusFilterOption(user, "project-incidents-status-filter", /^resolved$/i);
+    expect(screen.getByText("Active checkout timeout")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="table-placeholder"]')).toBeNull();
+
+    releaseResolved();
+    expect(await screen.findByText("Resolved billing bug")).toBeInTheDocument();
   });
 
   it("sorts the project incidents table by occurrence count", async () => {

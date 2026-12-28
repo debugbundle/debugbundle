@@ -28,6 +28,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { PlaintextTokenReveal } from "../components/system/plaintext-token-reveal.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { ProjectResourceEmptyState } from "../components/system/project-resource-empty-state.js";
 import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { Badge } from "../components/ui/badge.js";
@@ -50,7 +52,6 @@ import {
   SelectTrigger,
   SelectValue
 } from "../components/ui/select.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   Table,
   TableBody,
@@ -73,7 +74,6 @@ import {
   type WebhookRecord
 } from "../lib/api.js";
 import { showErrorToast, showSuccessToast } from "../lib/notify.js";
-import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 
 type DeliveryState = Record<string, WebhookDeliveryRecord[]>;
 
@@ -104,10 +104,6 @@ export function ProjectWebhooksPage(): JSX.Element {
   const [deliveriesLoading, setDeliveriesLoading] = useState(false);
   const [endpointRevision, setEndpointRevision] = useState(0);
   const [deliveryRevision, setDeliveryRevision] = useState(0);
-  const showWebhooksLoading = useDelayedVisibility(webhooks === null && !webhooksError);
-  const showDeliveriesLoading = useDelayedVisibility(
-    (webhooks === null && !webhooksError) || deliveriesLoading
-  );
   const [deliveriesByWebhook, setDeliveriesByWebhook] = useState<DeliveryState>({});
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createdWebhook, setCreatedWebhook] = useState<CreatedWebhookRecord | null>(null);
@@ -488,12 +484,9 @@ export function ProjectWebhooksPage(): JSX.Element {
                 </Button>
               </Notice>
             ) : webhooks === null ? (
-              showWebhooksLoading ? (
-                <div className="space-y-3">
-                  <Skeleton className="h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                </div>
-              ) : null
+              <PendingContent className="min-h-[220px]" label="Loading webhook endpoints">
+                <TablePlaceholder variant="compact" rows={3} columns={4} />
+              </PendingContent>
             ) : webhooks.length === 0 ? (
               <ProjectResourceEmptyState
                 icon={ActivityIcon}
@@ -600,12 +593,9 @@ export function ProjectWebhooksPage(): JSX.Element {
                 Load webhook endpoints to view delivery history.
               </p>
             ) : webhooks === null || deliveriesLoading ? (
-              showDeliveriesLoading ? (
-                <div className="space-y-3">
-                  <Skeleton className="h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                </div>
-              ) : null
+              <PendingContent className="min-h-[220px]" label="Loading webhook deliveries">
+                <TablePlaceholder variant="compact" rows={3} columns={5} />
+              </PendingContent>
             ) : recentDeliveries.length === 0 ? (
               deliveriesError ? null : (
                 <ProjectResourceEmptyState

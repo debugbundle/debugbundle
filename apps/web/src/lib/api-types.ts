@@ -217,6 +217,7 @@ export interface ProjectRecord {
   metrics: {
     open_incidents: number;
     regressed_incidents: number;
+    open_improvements: number;
     attention_incidents_today: number;
     opened_incidents_today: number;
     opened_incidents_month: number;

@@ -358,7 +358,13 @@ function DashboardPage(): JSX.Element {
   const [pageSize, setPageSize] = useState(10);
   const { projects, metrics, refreshMetrics } = useDashboardMetrics();
   const localDay = getLocalDayWindow().startsAtIso;
-  const { trends, actions } = useDashboardInsights(session, !!projects?.length, revision, localDay);
+  const {
+    trends,
+    actions,
+    isLoading: insightsLoading,
+    trendsLoading,
+    actionsLoading
+  } = useDashboardInsights(session, !!projects?.length, revision, localDay);
   const pagination = useCursorPagination(
     (cursor) =>
       loadDashboardAttentionIncidentPage(
@@ -367,7 +373,10 @@ function DashboardPage(): JSX.Element {
         pageSize,
         projectId ?? undefined
       ),
-    [pageSize, projectId, localDay]
+    [pageSize, projectId, localDay],
+    {
+      cacheKey: `/v1/incidents?view=dashboard-today&day=${localDay}&limit=${pageSize}&project=${projectId ?? "all"}`
+    }
   );
   const refresh = useEffectEvent(() => {
     setRevision((value) => value + 1);
@@ -457,10 +466,14 @@ function DashboardPage(): JSX.Element {
         actions={actions}
         selected={projectId}
         select={showIncidents}
+        isLoading={projects === null || (projects.length > 0 && insightsLoading)}
+        trendsLoading={projects === null || (projects.length > 0 && trendsLoading)}
+        actionsLoading={projects === null || (projects.length > 0 && actionsLoading)}
       />
       <DashboardIncidentsToday
         pageSize={pageSize}
         setPageSize={setPageSize}
+        expectedCount={attentionToday ?? metrics?.attentionIncidentsToday}
         pagination={pagination}
         projectName={
           projectId

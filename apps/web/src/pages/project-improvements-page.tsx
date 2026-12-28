@@ -8,6 +8,7 @@ import { CursorPaginationControls } from "../components/system/cursor-pagination
 import { TableListFooter } from "../components/system/table-list-footer.js";
 import { inventoryTitle } from "../lib/inventory-title.js";
 import { HostedImprovementsUpgradeCallout } from "../components/system/hosted-improvements-upgrade-callout.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
 import {
   SelectableTableActions,
@@ -40,7 +41,6 @@ import {
   SelectTrigger,
   SelectValue
 } from "../components/ui/select.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import { listProjectImprovements, reopenImprovement, resolveImprovement } from "../lib/api.js";
 import { showErrorToast, showInfoToast, showSuccessToast } from "../lib/notify.js";
 import { runRateLimitedBulkAction } from "../lib/rate-limited-bulk-actions.js";
@@ -75,6 +75,7 @@ export function ProjectImprovementsPage(): JSX.Element {
   const {
     items: improvements,
     isLoading,
+    isTransitioning,
     page,
     totalPages,
     totalCount,
@@ -105,7 +106,12 @@ export function ProjectImprovementsPage(): JSX.Element {
         totalCount: response.totalCount
       };
     },
-    [projectId, statusFilter, hostedImprovementsEnabled, pageSize]
+    [projectId, statusFilter, hostedImprovementsEnabled, pageSize],
+    hostedImprovementsEnabled
+      ? {
+          cacheKey: `/v1/improvements?view=project&project=${projectId}&status=${statusFilter}&limit=${pageSize}`
+        }
+      : {}
   );
 
   const sortedImprovements = useMemo(() => {
@@ -266,11 +272,14 @@ export function ProjectImprovementsPage(): JSX.Element {
           <CardContent>
             <ResourceListState
               items={improvements}
+              isRefreshing={isTransitioning}
               loading={
-                <div className="space-y-3">
-                  <Skeleton className="h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                </div>
+                <TablePlaceholder
+                  variant="inventory"
+                  selectable
+                  showProjectColumn={false}
+                  rows={5}
+                />
               }
               empty={
                 <Empty>

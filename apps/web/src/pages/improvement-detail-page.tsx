@@ -6,6 +6,8 @@ import { CalloutCard } from "../components/system/callout-card.js";
 import { useRegisterBreadcrumbTitle } from "../components/system/site-header-context.js";
 import { ImprovementSnoozeDialog } from "../components/system/improvement-snooze-dialog.js";
 import { HighlightedCodeBlock } from "../components/system/highlighted-code-block.js";
+import { DetailPagePlaceholder } from "../components/system/loading-placeholders.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
@@ -15,7 +17,6 @@ import {
   CardHeader,
   CardTitle
 } from "../components/ui/card.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   getImprovement,
   getImprovementBundle,
@@ -39,7 +40,6 @@ export function ImprovementDetailPage(): JSX.Element {
   const [improvement, setImprovement] = useState<ImprovementRecord | null | undefined>(undefined);
   const [error, setError] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
-  const showLoading = useDelayedVisibility(improvement === undefined);
   const { canMutate } = useProjectMutationAccess(improvement?.project_id);
   useRegisterBreadcrumbTitle(improvement?.title);
   const backDestination =
@@ -85,12 +85,9 @@ export function ImprovementDetailPage(): JSX.Element {
       </div>
 
       {improvement === undefined ? (
-        showLoading ? (
-          <div className="space-y-4">
-            <Skeleton className="h-10 w-96" />
-            <Skeleton className="h-64 w-full" />
-          </div>
-        ) : null
+        <PendingContent className="min-h-[420px]" label="Loading improvement">
+          <DetailPagePlaceholder showTabs={false} />
+        </PendingContent>
       ) : error || improvement === null ? (
         <CalloutCard
           eyebrow="Not found"

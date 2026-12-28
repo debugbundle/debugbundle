@@ -4,7 +4,12 @@ import { Link } from "react-router-dom";
 
 import type { AnalyticsUsageSeries } from "../../../../../packages/shared-types/src/analytics.js";
 import type { ProjectRecord } from "../../lib/api.js";
-import { getProjectAnalyticsSeries, getProjectAnalyticsSettings } from "../../lib/api-analytics.js";
+import {
+  getProjectAnalyticsSeries,
+  getProjectAnalyticsSettings,
+  peekProjectAnalyticsSettings
+} from "../../lib/api-analytics.js";
+import { getDashboardReadScope, peekCachedView, writeCachedView } from "../../lib/api-client.js";
 import { isSharedProjectAccessSuspended } from "../../lib/project-access.js";
 import { getProjectColorTagHex, PROJECT_COLOR_TAG_OPTIONS } from "../../lib/project-color-tags.js";
 import { projectPath } from "../../lib/project-url.js";
@@ -28,6 +33,7 @@ import {
 } from "../ui/select.js";
 import { Skeleton } from "../ui/skeleton.js";
 import { CountLineChart, type CountSeries } from "./count-line-chart.js";
+import { ChartPlaceholder } from "./loading-placeholders.js";
 import { PendingContent } from "./pending-content.js";
 
 const METRIC_LABELS = {
@@ -80,6 +86,19 @@ interface ProjectSeriesEntry {
   color: string;
 }
 
+function peekEnabledAnalyticsProjects(projects: ProjectRecord[]): ProjectRecord[] | null {
+  if (projects.length === 0) return [];
+  const enabled: ProjectRecord[] = [];
+  for (const project of projects) {
+    const cached = peekProjectAnalyticsSettings(project.project_id);
+    if (cached === undefined) return null;
+    if (cached.analytics_available && cached.settings.enabled) {
+      enabled.push(project);
+    }
+  }
+  return enabled;
+}
+
 export function WorkspaceAnalyticsTrafficCard({
   projects
 }: {
@@ -89,9 +108,6 @@ export function WorkspaceAnalyticsTrafficCard({
   const [metric, setMetric] = useState<TrafficMetric>("sessions");
   const [windowRange, setWindowRange] = useState<TrafficWindow>("7d");
   const [focusedProjectId, setFocusedProjectId] = useState<string | null>(null);
-  const [enabledProjects, setEnabledProjects] = useState<ProjectRecord[] | null>(null);
-  const [settingsUnavailable, setSettingsUnavailable] = useState(false);
-  const [seriesEntries, setSeriesEntries] = useState<ProjectSeriesEntry[] | null>(null);
 
   const eligibleProjects = useMemo(
     () =>
@@ -103,6 +119,27 @@ export function WorkspaceAnalyticsTrafficCard({
 
   const projectIdsKey = eligibleProjects.map((project) => project.project_id).join(",");
 
+  const initialEnabledProjects = peekEnabledAnalyticsProjects(eligibleProjects);
+  const initialEnabledKey =
+    initialEnabledProjects?.map((project) => project.project_id).join(",") ?? "";
+  const initialSeriesCacheKey =
+    initialEnabledKey.length > 0
+      ? `/v1/analytics/workspace-traffic?projects=${initialEnabledKey}&window=7d`
+      : null;
+
+  const [enabledProjects, setEnabledProjects] = useState<ProjectRecord[] | null>(
+    () => initialEnabledProjects
+  );
+  const [settingsUnavailable, setSettingsUnavailable] = useState(false);
+  const [seriesEntries, setSeriesEntries] = useState<ProjectSeriesEntry[] | null>(() => {
+    if (initialEnabledProjects !== null && initialEnabledProjects.length === 0) return [];
+    if (initialSeriesCacheKey !== null) {
+      return peekCachedView<ProjectSeriesEntry[]>(initialSeriesCacheKey) ?? null;
+    }
+    return null;
+  });
+  const [isRefetching, setIsRefetching] = useState(false);
+
   useEffect(() => {
     let active = true;
     setSettingsUnavailable(false);
@@ -113,7 +150,15 @@ export function WorkspaceAnalyticsTrafficCard({
       return;
     }
 
-    setEnabledProjects(null);
+    const cachedEnabled = peekEnabledAnalyticsProjects(eligibleProjects);
+    if (cachedEnabled !== null) {
+      setEnabledProjects(cachedEnabled);
+      if (cachedEnabled.length === 0) {
+        setSeriesEntries([]);
+      }
+    } else {
+      setEnabledProjects(null);
+    }
 
     void Promise.allSettled(
       eligibleProjects.map(async (project) => ({
@@ -148,11 +193,22 @@ export function WorkspaceAnalyticsTrafficCard({
 
   const enabledProjectIdsKey =
     enabledProjects?.map((project) => project.project_id).join(",") ?? "";
+  const seriesCacheKey =
+    enabledProjectIdsKey.length > 0
+      ? `/v1/analytics/workspace-traffic?projects=${enabledProjectIdsKey}&window=${windowRange}`
+      : null;
 
   useEffect(() => {
-    if (enabledProjects === null || enabledProjects.length === 0) return;
+    if (enabledProjects === null || enabledProjects.length === 0 || seriesCacheKey === null) return;
     let active = true;
-    setSeriesEntries(null);
+    const scope = getDashboardReadScope();
+    const cached = peekCachedView<ProjectSeriesEntry[]>(seriesCacheKey);
+    if (cached !== undefined) {
+      setSeriesEntries(cached);
+      setIsRefetching(false);
+    } else {
+      setIsRefetching(true);
+    }
 
     void Promise.allSettled(
       enabledProjects.map(async (project, index) => ({
@@ -170,13 +226,17 @@ export function WorkspaceAnalyticsTrafficCard({
       const loaded = results.flatMap((result) =>
         result.status === "fulfilled" ? [result.value] : []
       );
+      if (getDashboardReadScope() === scope) {
+        writeCachedView(seriesCacheKey, loaded);
+      }
       setSeriesEntries(loaded);
+      setIsRefetching(false);
     });
 
     return () => {
       active = false;
     };
-  }, [enabledProjectIdsKey, windowRange]);
+  }, [enabledProjectIdsKey, seriesCacheKey, windowRange]);
 
   useEffect(() => {
     if (
@@ -357,21 +417,36 @@ export function WorkspaceAnalyticsTrafficCard({
 
       <CardContent className="space-y-4">
         {isLoading ? (
-          <PendingContent className="space-y-3" label="Loading workspace traffic chart">
+          <PendingContent
+            className="min-h-[340px] space-y-4"
+            label="Loading workspace traffic chart"
+            delayMs={0}
+          >
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-              <Skeleton className="h-16 w-full rounded-lg" />
-              <Skeleton className="h-16 w-full rounded-lg" />
-              <Skeleton className="h-16 w-full rounded-lg" />
-              <Skeleton className="h-16 w-full rounded-lg" />
+              {Array.from({ length: 4 }, (_, index) => (
+                <div
+                  key={index}
+                  className="flex flex-col gap-1.5 rounded-lg border border-border/80 bg-background/60 px-3 py-2.5"
+                >
+                  <Skeleton className="h-3 w-20" />
+                  <Skeleton className="h-6 w-16" />
+                </div>
+              ))}
             </div>
-            <Skeleton className="h-56 w-full rounded-lg" />
+            <ChartPlaceholder presentation="detail" />
           </PendingContent>
         ) : chartModel === null ? (
           <p className="text-sm text-muted-foreground">
             Traffic history is currently unavailable for the enabled projects.
           </p>
         ) : (
-          <>
+          <div
+            aria-busy={isRefetching || undefined}
+            className={cn(
+              "space-y-4 transition-opacity duration-150 motion-reduce:transition-none",
+              isRefetching && "pointer-events-none opacity-60"
+            )}
+          >
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
               <DigestTile
                 label="Tracked projects"
@@ -459,7 +534,7 @@ export function WorkspaceAnalyticsTrafficCard({
                 </span>
               ) : null}
             </div>
-          </>
+          </div>
         )}
       </CardContent>
     </Card>

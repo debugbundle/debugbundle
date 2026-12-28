@@ -110,7 +110,7 @@ export function ReportContentView({
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {/* Band 1: Header card */}
-      <Card className="border-t-2 border-t-foreground">
+      <Card>
         <CardHeader className="flex flex-col gap-3">
           <TitleBadgeRow
             title={<h2 className="text-2xl font-semibold tracking-tight">{doc.name}</h2>}

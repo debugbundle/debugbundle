@@ -58,6 +58,7 @@ describe("postgres metadata project-metrics", () => {
         metrics: {
           open_incidents: 5,
           regressed_incidents: 1,
+          open_improvements: 0,
           attention_incidents_today: 2,
           opened_incidents_today: 2,
           opened_incidents_month: 7,
@@ -179,6 +180,8 @@ describe("postgres metadata project-metrics", () => {
     expect(listProjectsCall!.sql).toContain("AND i.status = 'open'");
     expect(listProjectsCall!.sql).toContain("'regressed_incidents'");
     expect(listProjectsCall!.sql).toContain("AND i.status = 'regressed'");
+    expect(listProjectsCall!.sql).toContain("'open_improvements'");
+    expect(listProjectsCall!.sql).toContain("FROM improvement_opportunities io");
     expect(listProjectsCall!.sql).not.toContain("AND i.status <> 'resolved'");
   });
 
@@ -272,6 +275,7 @@ describe("postgres metadata project-metrics", () => {
         metrics: {
           open_incidents: 0,
           regressed_incidents: 0,
+          open_improvements: 0,
           attention_incidents_today: 0,
           opened_incidents_today: 0,
           opened_incidents_month: 0,

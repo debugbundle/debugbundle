@@ -239,7 +239,8 @@ describe("web app - project analytics overview", () => {
     try {
       const loading = await screen.findByLabelText("Loading analytics overview");
       expect(loading.closest('[aria-busy="true"]')).toBeInTheDocument();
-      expect(loading.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(4);
+      expect(loading).toHaveAttribute("data-slot", "analytics-overview-placeholder");
+      expect(loading.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThanOrEqual(4);
       expect(screen.queryByText("1,280")).not.toBeInTheDocument();
       releaseSummary();
       expect(await screen.findByText("1,280")).toBeInTheDocument();

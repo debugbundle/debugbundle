@@ -23,9 +23,9 @@ import {
   EmptyMedia,
   EmptyTitle
 } from "../ui/empty.js";
+import { TablePlaceholder } from "./loading-placeholders.js";
 import { ProjectColorTagDot } from "./project-color-tag-dot.js";
 import { ResourceListState } from "./resource-list-state.js";
-import { Skeleton } from "../ui/skeleton.js";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.js";
 
 export function DashboardIncidentsToday({
@@ -33,18 +33,33 @@ export function DashboardIncidentsToday({
   setPageSize,
   projectName,
   clearFilter,
+  expectedCount,
   pagination
 }: {
   projectName?: string | undefined;
   clearFilter?: () => void;
   pageSize: number;
   setPageSize: (size: number) => void;
+  expectedCount?: number | undefined;
   pagination: ReturnType<typeof useCursorPagination<IncidentRecord>>;
 }): JSX.Element {
+  const placeholderRows =
+    expectedCount === undefined
+      ? Math.min(pageSize, 6)
+      : expectedCount === 0
+        ? 3
+        : Math.min(pageSize, expectedCount);
+  const loadingClassName =
+    expectedCount === 0
+      ? "min-h-[240px]"
+      : placeholderRows >= 8
+        ? "min-h-[540px]"
+        : "min-h-[380px]";
   const navigate = useNavigate();
   const {
     items: incidents,
     isLoading,
+    isTransitioning,
     page,
     totalPages,
     totalCount,
@@ -86,12 +101,10 @@ export function DashboardIncidentsToday({
       <CardContent>
         <ResourceListState
           items={incidents}
-          loading={
-            <div className="space-y-3">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
-          }
+          isRefreshing={isTransitioning}
+          loadingClassName={loadingClassName}
+          loadingDelayMs={0}
+          loading={<TablePlaceholder variant="inventory" rows={placeholderRows} />}
           empty={
             <Empty>
               <EmptyHeader>

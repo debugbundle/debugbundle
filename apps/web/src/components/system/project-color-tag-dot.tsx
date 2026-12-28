@@ -13,11 +13,9 @@ export function ProjectColorTagDot({
     return (
       <span
         aria-hidden="true"
+        data-slot="project-color-tag-dot"
         data-project-color-tag="default"
-        className={cn(
-          "inline-flex size-3 shrink-0 rounded-full border border-background/70 bg-muted-foreground/45",
-          className
-        )}
+        className={cn("inline-flex size-3 shrink-0 rounded-full bg-muted-foreground/45", className)}
       />
     );
   }
@@ -25,8 +23,9 @@ export function ProjectColorTagDot({
   return (
     <span
       aria-hidden="true"
+      data-slot="project-color-tag-dot"
       data-project-color-tag={colorTag}
-      className={cn("inline-flex size-3 shrink-0 rounded-full border border-background/70", className)}
+      className={cn("inline-flex size-3 shrink-0 rounded-full", className)}
       style={{ backgroundColor: getProjectColorTagHex(colorTag) }}
     />
   );

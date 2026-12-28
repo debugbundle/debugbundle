@@ -11,8 +11,8 @@ import { Button } from "../ui/button.js";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card.js";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty.js";
 import { Notice } from "../ui/notice.js";
-import { Skeleton } from "../ui/skeleton.js";
 import { AnalyticsOpportunitiesTable } from "./analytics-opportunities-table.js";
+import { TablePlaceholder } from "./loading-placeholders.js";
 import { AppliedAnalyticsFilterList } from "./analytics-filter-panel.js";
 import { CursorPaginationControls } from "./cursor-pagination-controls.js";
 import { TableListFooter } from "./table-list-footer.js";
@@ -51,7 +51,10 @@ export function WorkspaceAnalyticsOpportunities({
         totalCount: response.total_count
       };
     },
-    [filters, pageSize]
+    [filters, pageSize],
+    {
+      cacheKey: `/v1/analytics/opportunities?view=workspace&filters=${JSON.stringify(filters)}&limit=${pageSize}`
+    }
   );
 
   function resetFilters(): void {
@@ -118,7 +121,14 @@ export function WorkspaceAnalyticsOpportunities({
         ) : (
           <ResourceListState
             items={pagination.items}
-            loading={<InventorySkeleton />}
+            isRefreshing={pagination.isTransitioning}
+            loading={
+              <TablePlaceholder
+                variant="inventory"
+                rows={5}
+                ariaLabel="Loading analytics opportunities"
+              />
+            }
             empty={
               <Empty>
                 <EmptyHeader>
@@ -209,14 +219,4 @@ function normalizeFilters(filters: WorkspaceAnalyticsFilterValues): WorkspaceAna
     service: filters.service.trim(),
     environment: filters.environment.trim()
   };
-}
-
-function InventorySkeleton(): JSX.Element {
-  return (
-    <div className="flex flex-col gap-3" aria-label="Loading analytics opportunities">
-      <Skeleton className="h-12 w-full" />
-      <Skeleton className="h-12 w-full" />
-      <Skeleton className="h-12 w-full" />
-    </div>
-  );
 }

@@ -2,6 +2,11 @@ import { projectActorAllowedSql } from "./project-read-scope.js";
 import type { ImprovementOpportunityStore } from "./improvement-opportunity-store.js";
 import type { PostgresMetadataStore, Queryable } from "./types.js";
 import { appendProjectReadScope, appendServiceDefinitionFilter } from "./project-read-scope.js";
+import {
+  buildEffectiveImprovementStatusSql,
+  buildImprovementScannerNoiseExclusionSql,
+  buildImprovementVisibilityPredicateSql
+} from "./improvement-opportunity-shared.js";
 
 type IncidentCountInput = Omit<
   Parameters<PostgresMetadataStore["listIncidentsForOrganization"]>[0],
@@ -103,64 +108,8 @@ export async function countImprovementsForOrganization(
         )
       )
     )`,
-    `(
-      io.status <> 'open'
-      OR io.kind = 'post_deploy_regression'
-      OR (
-        io.kind = 'recurring_incident'
-        AND COALESCE(
-          CASE
-            WHEN COALESCE(io.evidence->>'incident_occurrence_count', '') ~ '^[0-9]+$'
-              THEN (io.evidence->>'incident_occurrence_count')::int
-          END,
-          io.occurrence_count
-        )
-          >= COALESCE(
-            CASE
-              WHEN COALESCE(io.evidence->>'threshold', '') ~ '^[0-9]+$'
-                THEN (io.evidence->>'threshold')::int
-            END,
-            1
-          )
-      )
-      OR io.bundle_generation_number > 0
-      OR io.bundle_failure_reason IS NOT NULL
-    )`,
-    `NOT (
-      io.kind = 'request_failure_pattern'
-      AND COALESCE(io.evidence->>'response_status', '') ~ '^[0-9]+$'
-      AND (io.evidence->>'response_status')::int = 404
-      AND upper(COALESCE(io.evidence->>'http_method', '')) = 'GET'
-      AND (
-        lower(regexp_replace(COALESCE(io.evidence->>'route_template', ''), '/+$', '')) IN (
-          '/.env',
-          '/__debug__/render_panel',
-          '/actuator',
-          '/autodiscover/autodiscover.json',
-          '/containers/json',
-          '/cpanel',
-          '/favicon.ico',
-          '/geoserver/web',
-          '/logon/logonpoint/index.html',
-          '/owa/auth/logon.aspx',
-          '/robots.txt',
-          '/rdweb/pages',
-          '/web',
-          '/webclient/login.xhtml',
-          '/webconsole',
-          '/webui',
-          '/whm',
-          '/wp-admin',
-          '/wp-login.php',
-          '/wsman',
-          '/xmlrpc.php'
-        )
-        OR lower(COALESCE(io.evidence->>'route_template', '')) LIKE '/owa/%'
-        OR lower(COALESCE(io.evidence->>'route_template', '')) LIKE '/rdweb/%'
-        OR lower(COALESCE(io.evidence->>'route_template', '')) LIKE '/vpn/%'
-        OR lower(COALESCE(io.evidence->>'route_template', '')) LIKE '/wp-%'
-      )
-    )`
+    buildImprovementVisibilityPredicateSql("io"),
+    buildImprovementScannerNoiseExclusionSql("io")
   ];
 
   const projectParameter = appendProjectReadScope(parameters, predicates, input, "io.project_id");
@@ -171,7 +120,7 @@ export async function countImprovementsForOrganization(
   appendServiceDefinitionFilter(parameters, predicates, input, projectParameter, "io.service_name");
   if (input.status !== undefined) {
     parameters.push(input.status);
-    predicates.push(`${effectiveImprovementStatusSql()} = $${parameters.length}`);
+    predicates.push(`${buildEffectiveImprovementStatusSql("io")} = $${parameters.length}`);
   }
   if (input.severity !== undefined) {
     parameters.push(input.severity);
@@ -192,16 +141,4 @@ export async function countImprovementsForOrganization(
     parameters
   );
   return Number(result.rows[0]?.total ?? 0);
-}
-
-function effectiveImprovementStatusSql(): string {
-  return `
-    CASE
-      WHEN io.status = 'snoozed'
-        AND io.snoozed_until IS NOT NULL
-        AND io.snoozed_until <= now()
-        THEN 'open'
-      ELSE io.status
-    END
-  `;
 }

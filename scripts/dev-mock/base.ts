@@ -40,6 +40,7 @@ export const base = {
     metrics: {
       open_incidents: 3,
       regressed_incidents: 1,
+      open_improvements: 2,
       attention_incidents_today: 23,
       opened_incidents_today: 23,
       opened_incidents_month: 5,

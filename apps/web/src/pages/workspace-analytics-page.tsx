@@ -1,16 +1,27 @@
-import { PendingContent } from "../components/system/pending-content.js";
 import { useEffect, useState } from "react";
 
+import { WorkspaceAnalyticsPlaceholder } from "../components/system/loading-placeholders.js";
 import { PageHeader } from "../components/system/page-header.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { WorkspaceAnalyticsOpportunities } from "../components/system/workspace-analytics-opportunities.js";
 import { WorkspaceAnalyticsTrafficCard } from "../components/system/workspace-analytics-traffic-card.js";
+import { useOptionalWorkspaceProjects } from "../components/system/workspace-projects-context.js";
 import { Notice } from "../components/ui/notice.js";
-import { Skeleton } from "../components/ui/skeleton.js";
-import { listProjects, type ProjectRecord } from "../lib/api.js";
+import { listProjects, peekProjects, type ProjectRecord } from "../lib/api.js";
 
 export function WorkspaceAnalyticsPage(): JSX.Element {
-  const [projects, setProjects] = useState<ProjectRecord[] | null>(null);
+  const workspaceProjects = useOptionalWorkspaceProjects();
+  const [projects, setProjects] = useState<ProjectRecord[] | null>(
+    () => workspaceProjects?.projects ?? peekProjects() ?? null
+  );
   const [projectsUnavailable, setProjectsUnavailable] = useState(false);
+
+  useEffect(() => {
+    if (workspaceProjects?.projects !== null && workspaceProjects?.projects !== undefined) {
+      setProjects(workspaceProjects.projects);
+      setProjectsUnavailable(false);
+    }
+  }, [workspaceProjects?.projects]);
 
   useEffect(() => {
     let active = true;
@@ -20,7 +31,7 @@ export function WorkspaceAnalyticsPage(): JSX.Element {
       })
       .catch(() => {
         if (active) {
-          setProjects([]);
+          setProjects((current) => current ?? []);
           setProjectsUnavailable(true);
         }
       });
@@ -41,12 +52,8 @@ export function WorkspaceAnalyticsPage(): JSX.Element {
       ) : null}
 
       {projects === null ? (
-        <PendingContent
-          className="flex min-h-96 flex-col gap-3"
-          label="Loading workspace analytics"
-        >
-          <Skeleton className="h-28 w-full" />
-          <Skeleton className="h-64 w-full" />
+        <PendingContent className="min-h-[560px]" label="Loading workspace analytics">
+          <WorkspaceAnalyticsPlaceholder />
         </PendingContent>
       ) : (
         <>

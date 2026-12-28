@@ -218,6 +218,7 @@ describe("postgres metadata project-management", () => {
       metrics: {
         open_incidents: 0,
         regressed_incidents: 0,
+        open_improvements: 0,
         attention_incidents_today: 0,
         opened_incidents_today: 0,
         opened_incidents_month: 0,
@@ -303,6 +304,7 @@ describe("postgres metadata project-management", () => {
       metrics: {
         open_incidents: 5,
         regressed_incidents: 1,
+        open_improvements: 0,
         attention_incidents_today: 2,
         opened_incidents_today: 2,
         opened_incidents_month: 7,
@@ -390,6 +392,7 @@ describe("postgres metadata project-management", () => {
       metrics: {
         open_incidents: 5,
         regressed_incidents: 1,
+        open_improvements: 0,
         attention_incidents_today: 2,
         opened_incidents_today: 2,
         opened_incidents_month: 7,

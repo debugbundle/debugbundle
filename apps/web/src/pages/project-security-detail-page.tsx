@@ -6,6 +6,8 @@ import {
   type SecurityFinding
 } from "../../../../packages/shared-types/src/security-events.js";
 import { CalloutCard } from "../components/system/callout-card.js";
+import { DetailPagePlaceholder } from "../components/system/loading-placeholders.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { useRegisterBreadcrumbTitle } from "../components/system/site-header-context.js";
 import { MetadataSeparator } from "../components/system/metadata-separator.js";
 import { PendingButton } from "../components/system/pending-button.js";
@@ -22,10 +24,8 @@ import { SnoozeDialog } from "../components/system/snooze-dialog.js";
 import { TitleBadgeRow } from "../components/system/title-badge-row.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import { securityErrorMessage, sendSecurityOperation } from "../lib/api-security.js";
 import { showErrorToast, showSuccessToast } from "../lib/notify.js";
-import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 
 export function ProjectSecurityDetailPage(): JSX.Element {
   const { findingId } = useParams<{ findingId: string }>();
@@ -34,7 +34,6 @@ export function ProjectSecurityDetailPage(): JSX.Element {
   const [finding, setFinding] = useState<SecurityFinding | null | undefined>(undefined);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
-  const showLoading = useDelayedVisibility(finding === undefined);
   const generation = useRef(0);
   useRegisterBreadcrumbTitle(finding ? findingLabel(finding) : null);
 
@@ -101,13 +100,9 @@ export function ProjectSecurityDetailPage(): JSX.Element {
       </div>
 
       {finding === undefined ? (
-        showLoading ? (
-          <div className="space-y-4">
-            <Skeleton className="h-10 w-80" />
-            <Skeleton className="h-24 w-full" />
-            <Skeleton className="h-64 w-full" />
-          </div>
-        ) : null
+        <PendingContent className="min-h-[420px]" label="Loading security finding">
+          <DetailPagePlaceholder showTabs={false} />
+        </PendingContent>
       ) : finding === null ? (
         <CalloutCard
           eyebrow="Not found"

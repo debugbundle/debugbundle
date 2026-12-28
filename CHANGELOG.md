@@ -6,6 +6,26 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.42.0] - 2026-12-28
+
+### Added
+
+- Add additive `metrics.open_improvements` (`integer >= 0`, default `0`) to project list, detail, and update responses (`GET /v1/projects`, `GET /v1/projects/:id`, `PATCH /v1/projects/:id`), OpenAPI, storage, and `project-management-client`, reusing the visible-open and 404 scanner-noise SQL predicates shared with the improvements inventory (`@debugbundle/cli` `1.38.1`, `@debugbundle/mcp` `1.38.1`, `@debugbundle/openclaw-plugin` `1.38.1`).
+- Add the `Open improvements by project` top breakdown bar (`WorkspaceImprovementsDigest`, sharing `WorkspaceProjectDigest` with Incidents) on the workspace Improvements page with `?status=` and `?project_id=` URL sync and preserved filters across Opportunities and Weekly reviews tabs.
+- Add dedicated layout-matched loading placeholders (`TablePlaceholder`, `StatCardsPlaceholder`, `HealthStatusPlaceholder`, `DetailPagePlaceholder`, `AnalyticsOverviewPlaceholder`, `AnalyticsLayoutPlaceholder`, `AnalyticsAudiencesPlaceholder`, `WorkspaceAnalyticsPlaceholder`, `ProjectSectionPlaceholder`, `BillingPagePlaceholder`, `ReportsPagePlaceholder`, `SettingsCardPlaceholder`, `DashboardIncidentStripPlaceholder`, `WorkspaceProjectDigestPlaceholder`, `ChartPlaceholder`) and session-scoped SWR cache hydration (`peekDashboardJson`, `peekCachedView`, `writeCachedView`) across Dashboard, Project Overview, Analytics, Health Status, Incidents, Improvements, Reviews, and Settings views.
+
+### Changed
+
+- Remove top border accents from main heading cards and KPI tiles in Reports and Weekly Improvement Reviews across the web dashboard, standalone HTML/PDF exports, and email templates so cards use a uniform border frame matching Dashboard's stat cards.
+- Add distinct light and dark CSS tokens for charts (`--chart-1`..`--chart-5`), semantic statuses (`--info`, `--warning`, `--warning-foreground`, `--success`), and skeletons (`--skeleton`), tighten light-mode warning accents, fix `sidebar-border` oklch usage, and improve dark-mode contrast for minor daily health badges.
+- Remove the secondary colored border around `ProjectColorTagDot` (`data-slot="project-color-tag-dot"`).
+- Lock `SectionCards` row height, show height-matched inline skeletons instead of `"—"` / `"Loading…"`, synchronously hydrate `useDashboardInsights` and `WorkspaceProjectsProvider` without `setTimeout(0)`, keep previous table/chart rows softly dimmed during filter/timeframe transitions, and lower the default deferred-skeleton reveal delay to `150ms` (`delayMs={0}` on cold Dashboard/Overview blocks).
+
+### Fixed
+
+- Enable touch scrolling inside the mobile project switcher popover by portaling `PopoverContent` into the enclosing mobile sidebar Sheet (`[data-slot="sidebar"][data-mobile="true"]`), bounding popover height to `--radix-popover-content-available-height`, and applying `overscroll-contain touch-pan-y` to `[data-slot="project-switcher-list"]`.
+- Invalidate `/v1/projects` cache entries on improvement resolve/reopen/snooze and invalidate dependent `setup-summary`, `overview-health`, and `workspace-traffic` cached views on settings and availability-check mutations.
+
 ## [1.41.2] - 2026-12-28
 
 ### Fixed

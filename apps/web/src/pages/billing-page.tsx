@@ -15,7 +15,9 @@ import { CreditCardIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CalloutCard } from "../components/system/callout-card.js";
+import { BillingPagePlaceholder } from "../components/system/loading-placeholders.js";
 import { PageHeader } from "../components/system/page-header.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { PlanBadge } from "../components/system/plan-badge.js";
 import { UsageMeter } from "../components/system/usage-meter.js";
 import { Button } from "../components/ui/button.js";
@@ -26,7 +28,6 @@ import {
   CardHeader,
   CardTitle
 } from "../components/ui/card.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   getBillingSummary,
   openBillingPortal,
@@ -36,7 +37,6 @@ import {
 } from "../lib/api.js";
 import { showErrorToast, showSuccessToast } from "../lib/notify.js";
 import { useSession } from "../lib/session.js";
-import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 import { RawIngestedEventsBreakdownDialog } from "./billing-usage-breakdown-dialog.js";
 import {
   CapacityDialog,
@@ -125,7 +125,6 @@ export function BillingPage(): JSX.Element {
     setIsForbidden,
     setSearchParams
   });
-  const showBillingLoading = useDelayedVisibility(billing === null && !isForbidden && !loadError);
 
   useEffect(() => {
     const usageWindowEndsAt = billing?.usage_window.ends_at;
@@ -438,11 +437,10 @@ export function BillingPage(): JSX.Element {
           tone="warning"
         />
       ) : billing === null ? (
-        showBillingLoading ? (
-          <div className="space-y-4">
-            <Skeleton className="h-28 w-full" />
-            <Skeleton className="h-48 w-full" />
-          </div>
+        !loadError ? (
+          <PendingContent className="min-h-[420px]" label="Loading billing summary">
+            <BillingPagePlaceholder />
+          </PendingContent>
         ) : null
       ) : (
         <>

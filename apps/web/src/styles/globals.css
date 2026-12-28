@@ -42,12 +42,13 @@ table[data-actions-pinned] {
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
-  --success: oklch(0.64 0.16 151);
+  --success: oklch(0.58 0.165 152);
   --success-foreground: oklch(0.18 0.03 154);
-  --warning: oklch(0.79 0.16 83);
-  --warning-foreground: oklch(0.3 0.05 65);
-  --info: oklch(0.7 0.11 230);
+  --warning: oklch(0.72 0.165 76);
+  --warning-foreground: oklch(0.24 0.05 62);
+  --info: oklch(0.55 0.17 248);
   --info-foreground: oklch(0.19 0.03 244);
+  --skeleton: oklch(0.925 0 0);
   /* Match the public programme card's --site-docs-link in both themes. */
   --referral-accent: oklch(0.56 0.17 252);
   --sidebar: oklch(0.985 0 0);
@@ -58,10 +59,10 @@ table[data-actions-pinned] {
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
-  --chart-4: oklch(0.488 0.243 264.376);
+  --chart-1: oklch(0.546 0.215 260);
+  --chart-2: oklch(0.585 0.195 255);
+  --chart-3: oklch(0.488 0.225 264);
+  --chart-4: oklch(0.62 0.17 245);
   --chart-5: oklch(0.424 0.199 265.638);
 }
 
@@ -87,10 +88,11 @@ table[data-actions-pinned] {
   --ring: oklch(0.556 0 0);
   --success: oklch(0.73 0.15 154);
   --success-foreground: oklch(0.18 0.03 154);
-  --warning: oklch(0.76 0.15 83);
+  --warning: oklch(0.78 0.15 83);
   --warning-foreground: oklch(0.2 0.03 70);
   --info: oklch(0.74 0.12 229);
   --info-foreground: oklch(0.17 0.03 244);
+  --skeleton: oklch(0.275 0 0);
   --referral-accent: oklch(0.75 0.12 240);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
@@ -100,11 +102,11 @@ table[data-actions-pinned] {
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
-  --chart-4: oklch(0.488 0.243 264.376);
-  --chart-5: oklch(0.424 0.199 265.638);
+  --chart-1: oklch(0.76 0.13 248);
+  --chart-2: oklch(0.7 0.17 255);
+  --chart-3: oklch(0.64 0.19 260);
+  --chart-4: oklch(0.79 0.11 242);
+  --chart-5: oklch(0.58 0.2 264);
 }
 
 @theme inline {
@@ -133,6 +135,7 @@ table[data-actions-pinned] {
   --color-warning-foreground: var(--warning-foreground);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
+  --color-skeleton: var(--skeleton);
   --color-referral-accent: var(--referral-accent);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -159,19 +162,11 @@ table[data-actions-pinned] {
 }
 
 .auth-brand-glow {
-  background: radial-gradient(
-    85% 65% at 15% 12%,
-    rgba(90, 106, 133, 0.08) 0%,
-    transparent 68%
-  );
+  background: radial-gradient(85% 65% at 15% 12%, rgba(90, 106, 133, 0.08) 0%, transparent 68%);
 }
 
 .dark .auth-brand-glow {
-  background: radial-gradient(
-    85% 65% at 15% 12%,
-    rgba(148, 163, 184, 0.08) 0%,
-    transparent 68%
-  );
+  background: radial-gradient(85% 65% at 15% 12%, rgba(148, 163, 184, 0.08) 0%, transparent 68%);
 }
 
 .auth-brand-signal {

@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
 
-const DEFAULT_DELAY_MS = 300;
+const DEFAULT_DELAY_MS = 150;
 
 export function useDelayedVisibility(isVisible: boolean, delayMs = DEFAULT_DELAY_MS): boolean {
-  const [isDelayedVisible, setIsDelayedVisible] = useState(false);
+  const [isDelayedVisible, setIsDelayedVisible] = useState(() => isVisible && delayMs <= 0);
 
   useEffect(() => {
     if (!isVisible) {
       setIsDelayedVisible(false);
+      return;
+    }
+
+    if (delayMs <= 0) {
+      setIsDelayedVisible(true);
       return;
     }
 
@@ -20,5 +25,5 @@ export function useDelayedVisibility(isVisible: boolean, delayMs = DEFAULT_DELAY
     };
   }, [delayMs, isVisible]);
 
-  return isVisible && isDelayedVisible;
+  return isVisible && (delayMs <= 0 || isDelayedVisible);
 }

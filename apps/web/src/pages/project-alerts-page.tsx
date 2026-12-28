@@ -24,6 +24,8 @@ import { getTierCapabilities } from "../../../../packages/shared-types/src/index
 import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { CalloutCard } from "../components/system/callout-card.js";
 import { ConnectedSlackDestinationField } from "../components/system/connected-slack-destination-field.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { ProjectResourceEmptyState } from "../components/system/project-resource-empty-state.js";
 import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { Button } from "../components/ui/button.js";
@@ -37,8 +39,6 @@ import {
 import { Dialog, DialogTrigger } from "../components/ui/dialog.js";
 import { Field, FieldDescription, FieldLabel } from "../components/ui/field.js";
 import { Input } from "../components/ui/input.js";
-
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   createProjectAlert,
   deleteAlert,
@@ -64,7 +64,6 @@ import {
   getSlackDestinationErrorMessage,
   resolveSlackDestinationSelection
 } from "../lib/slack-destinations.js";
-import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 
 const ALERT_RULE_LIST_LIMIT = 100;
 
@@ -83,7 +82,6 @@ export function ProjectAlertsPage({
   const alertsReadGeneration = useRef(0);
   const alertsLoaded = useRef(false);
   const deletedAlertIds = useRef(new Set<string>());
-  const showAlertsLoading = useDelayedVisibility(alerts === null && !alertsError);
   const [slackDestinations, setSlackDestinations] = useState<SlackDestinationRecord[]>([]);
   const [slackDestinationsLoaded, setSlackDestinationsLoaded] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -755,11 +753,10 @@ export function ProjectAlertsPage({
               </div>
             ) : null}
             {alerts === null ? (
-              showAlertsLoading && !alertsError ? (
-                <div className="space-y-3">
-                  <Skeleton className="h-12 w-full" />
-                  <Skeleton className="h-12 w-full" />
-                </div>
+              !alertsError ? (
+                <PendingContent className="min-h-[260px]" label="Loading alert rules">
+                  <TablePlaceholder variant="compact" rows={4} columns={5} />
+                </PendingContent>
               ) : null
             ) : alerts.length === 0 ? (
               <ProjectResourceEmptyState

@@ -12,6 +12,7 @@ import {
   StatCardGrid
 } from "../components/system/section-cards.js";
 import { StatusHistoryStrip } from "../components/system/health-status-view.js";
+import { ChartPlaceholder } from "../components/system/loading-placeholders.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import { Skeleton } from "../components/ui/skeleton.js";
 import { Button } from "../components/ui/button.js";
@@ -21,8 +22,18 @@ import {
   type SecuritySummary as SecuritySummaryData
 } from "../../../../packages/shared-types/src/security-events.js";
 import { sendSecurityOperation } from "../lib/api-security.js";
-import { readDashboardJson } from "../lib/api-client.js";
-import { getProjectAnalyticsSettings, getProjectAnalyticsSeries } from "../lib/api-analytics.js";
+import {
+  getDashboardReadScope,
+  peekCachedView,
+  peekDashboardJson,
+  readDashboardJson,
+  writeCachedView
+} from "../lib/api-client.js";
+import {
+  getProjectAnalyticsSeries,
+  getProjectAnalyticsSettings,
+  peekProjectAnalyticsSettings
+} from "../lib/api-analytics.js";
 import {
   IncidentTrendsSchema,
   type IncidentTrends
@@ -128,20 +139,32 @@ function SecuritySummary({
   projectId: string;
   projectPath: string;
 }): JSX.Element {
-  const [summary, setSummary] = useState<SecuritySummaryData | "error">();
+  const cacheKey = `/v1/projects/${projectId}/security-summary`;
+  const [summary, setSummary] = useState<SecuritySummaryData | "error" | undefined>(() =>
+    peekCachedView<SecuritySummaryData>(cacheKey)
+  );
   useEffect(() => {
     let current = true;
+    const scope = getDashboardReadScope();
+    const cached = peekCachedView<SecuritySummaryData>(cacheKey);
+    if (cached !== undefined) setSummary(cached);
     void sendSecurityOperation(projectId, { op: "summary" })
       .then((result) => {
-        if (current) setSummary(SecuritySummarySchema.parse(result));
+        if (!current) return;
+        const parsed = SecuritySummarySchema.parse(result);
+        if (getDashboardReadScope() === scope) {
+          writeCachedView(cacheKey, parsed);
+        }
+        setSummary(parsed);
       })
       .catch(() => {
-        if (current) setSummary("error");
+        if (current)
+          setSummary((previous) => (previous && previous !== "error" ? previous : "error"));
       });
     return () => {
       current = false;
     };
-  }, [projectId]);
+  }, [cacheKey, projectId]);
   return (
     <Card>
       <CardHeader>
@@ -153,8 +176,8 @@ function SecuritySummary({
         </div>
         <CardDescription>
           {summary === undefined ? (
-            <PendingContent className="min-h-5" label="Loading security summary">
-              <Skeleton className="h-5 w-44" />
+            <PendingContent className="min-h-5" label="Loading security summary" delayMs={0}>
+              <Skeleton className="h-4 w-56" />
             </PendingContent>
           ) : summary === "error" ? (
             "Finding count unavailable."
@@ -216,16 +239,36 @@ function ProjectOverviewInsights({
   project: ProjectRecord;
   projectPath: string;
 }): JSX.Element {
-  const [health, setHealth] = useState<Awaited<ReturnType<typeof loadProjectHealth>> | "error">();
-  const [trends, setTrends] = useState<IncidentTrends | "error">();
-  const [usage, setUsage] = useState<AnalyticsUsageSeries | "loading" | "error">();
-  useEffect(() => {
-    let current = true;
-    const query = new URLSearchParams({
+  const trendsPath =
+    "/v1/incidents/trends?" +
+    new URLSearchParams({
       project_id: project.project_id,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-    });
-    void readDashboardJson("/v1/incidents/trends?" + query.toString(), "live")
+    }).toString();
+  const healthCacheKey = `/v1/projects/${project.project_id}/overview-health`;
+  const usageCacheKey = `/v1/projects/${project.project_id}/overview-usage-7d`;
+
+  const [health, setHealth] = useState<
+    Awaited<ReturnType<typeof loadProjectHealth>> | "error" | undefined
+  >(() => peekCachedView<Awaited<ReturnType<typeof loadProjectHealth>>>(healthCacheKey));
+  const [trends, setTrends] = useState<IncidentTrends | "error" | undefined>(() => {
+    const cached = peekDashboardJson(trendsPath);
+    if (cached === undefined) return undefined;
+    const parsed = IncidentTrendsSchema.safeParse(cached);
+    return parsed.success ? parsed.data : undefined;
+  });
+  const [usage, setUsage] = useState<AnalyticsUsageSeries | "loading" | "error" | undefined>(() => {
+    const cachedSettings = peekProjectAnalyticsSettings(project.project_id);
+    if (!cachedSettings?.analytics_available || !cachedSettings.settings.enabled) {
+      return undefined;
+    }
+    return peekCachedView<AnalyticsUsageSeries>(usageCacheKey) ?? "loading";
+  });
+
+  useEffect(() => {
+    let current = true;
+    const scope = getDashboardReadScope();
+    void readDashboardJson(trendsPath, "live")
       .then((value) => {
         if (current) setTrends(IncidentTrendsSchema.parse(value));
       })
@@ -234,27 +277,48 @@ function ProjectOverviewInsights({
       });
     void loadProjectHealth(project)
       .then((value) => {
-        if (current) setHealth(value);
+        if (!current) return;
+        if (getDashboardReadScope() === scope) {
+          writeCachedView(healthCacheKey, value, 60_000);
+        }
+        setHealth(value);
       })
       .catch(() => {
         if (current) setHealth("error");
       });
     void getProjectAnalyticsSettings(project.project_id)
       .then(async ({ analytics_available, settings }) => {
-        if (!current || !analytics_available || !settings.enabled) return;
-        setUsage("loading");
+        if (!current) return;
+        if (!analytics_available || !settings.enabled) {
+          setUsage(undefined);
+          return;
+        }
+        const cachedSeries = peekCachedView<AnalyticsUsageSeries>(usageCacheKey);
+        if (cachedSeries !== undefined) {
+          setUsage(cachedSeries);
+        } else {
+          setUsage((previous) => (previous === undefined ? "loading" : previous));
+        }
         try {
           const series = await getProjectAnalyticsSeries(project.project_id, { last: "7d" });
-          if (current) setUsage(series);
+          if (!current) return;
+          if (getDashboardReadScope() === scope) {
+            writeCachedView(usageCacheKey, series);
+          }
+          setUsage(series);
         } catch {
-          if (current) setUsage("error");
+          if (current) {
+            setUsage((previous) =>
+              previous && previous !== "loading" && previous !== "error" ? previous : "error"
+            );
+          }
         }
       })
       .catch(() => {});
     return () => {
       current = false;
     };
-  }, [project.project_id, project.organization_plan]);
+  }, [healthCacheKey, project.organization_plan, project.project_id, trendsPath, usageCacheKey]);
 
   const incidentData = trends === "error" ? undefined : trends;
   const currentHealth = health === "error" ? undefined : health;
@@ -335,8 +399,8 @@ function ProjectOverviewInsights({
           </CardHeader>
           <CardContent className="mt-auto">
             {trends === undefined ? (
-              <PendingContent className="min-h-40">
-                <Skeleton className="h-40 w-full" />
+              <PendingContent className="min-h-40 sm:min-h-48" delayMs={0}>
+                <ChartPlaceholder presentation="compact" />
               </PendingContent>
             ) : days ? (
               <CountLineChart
@@ -364,8 +428,8 @@ function ProjectOverviewInsights({
             </CardHeader>
             <CardContent className="mt-auto">
               {usage === "loading" ? (
-                <PendingContent className="min-h-40">
-                  <Skeleton className="h-40 w-full" />
+                <PendingContent className="min-h-40 sm:min-h-48" delayMs={0}>
+                  <ChartPlaceholder presentation="compact" />
                 </PendingContent>
               ) : usage === "error" ? (
                 <p className="text-sm text-muted-foreground">Session history is unavailable.</p>
@@ -385,8 +449,15 @@ function ProjectOverviewInsights({
         </CardHeader>
         <CardContent className="space-y-2">
           {health === undefined ? (
-            <PendingContent className="min-h-5">
-              <Skeleton className="h-5 w-full" />
+            <PendingContent className="min-h-14" label="Loading 30-day uptime" delayMs={0}>
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-36" />
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: 30 }, (_, index) => (
+                    <Skeleton key={index} className="h-6 flex-1 rounded-[2px]" />
+                  ))}
+                </div>
+              </div>
             </PendingContent>
           ) : currentHealth?.history ? (
             <>

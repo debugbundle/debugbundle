@@ -15,6 +15,7 @@ import { CalloutCard } from "../components/system/callout-card.js";
 import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { PageHeader } from "../components/system/page-header.js";
 import { PlaintextTokenReveal } from "../components/system/plaintext-token-reveal.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
 import { Button } from "../components/ui/button.js";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card.js";
@@ -35,7 +36,6 @@ import {
   FieldLabel
 } from "../components/ui/field.js";
 import { Input } from "../components/ui/input.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   Table,
   TableBody,
@@ -48,6 +48,8 @@ import {
   createMemberToken,
   listMemberTokens,
   listProjects,
+  peekMemberTokens,
+  peekProjects,
   revokeMemberToken,
   type CreatedMemberToken,
   type MemberTokenRecord,
@@ -59,7 +61,9 @@ import { useSession } from "../lib/session.js";
 export function MemberTokensPage(): JSX.Element {
   const { session } = useSession();
   const { pending: isCreating, run: runCreate } = usePendingAction();
-  const [tokens, setTokens] = useState<MemberTokenRecord[] | null>(null);
+  const [tokens, setTokens] = useState<MemberTokenRecord[] | null>(
+    () => peekMemberTokens(true) ?? null
+  );
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [replacementFor, setReplacementFor] = useState<string | null>(null);
   const [label, setLabel] = useState("");
@@ -70,7 +74,7 @@ export function MemberTokensPage(): JSX.Element {
     permissions: defaultProjectPermissions(session?.role)
   });
   const [expiryDays, setExpiryDays] = useState(90);
-  const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [projects, setProjects] = useState<ProjectRecord[]>(() => peekProjects() ?? []);
   const [loadError, setLoadError] = useState(false);
   const [projectLoadError, setProjectLoadError] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -85,8 +89,10 @@ export function MemberTokensPage(): JSX.Element {
     }
 
     let active = true;
-    setTokens(null);
-    setProjects([]);
+    const cachedTokens = peekMemberTokens(true);
+    const cachedProjects = peekProjects();
+    setTokens(cachedTokens ?? null);
+    setProjects(cachedProjects ?? []);
     setLoadError(false);
     setProjectLoadError(false);
     setCreatedToken(null);
@@ -314,12 +320,7 @@ export function MemberTokensPage(): JSX.Element {
         <CardContent>
           <ResourceListState
             items={tokens}
-            loading={
-              <div className="space-y-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-            }
+            loading={<TablePlaceholder variant="compact" rows={4} columns={5} />}
             empty={
               <Empty>
                 <EmptyHeader>

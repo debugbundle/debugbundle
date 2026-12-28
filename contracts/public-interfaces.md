@@ -1462,7 +1462,7 @@ All update fields are optional, but at least one field must be present. Set `col
 
 `organization_plan` is the owning organization's active billing tier projected onto project-shaped responses for capability decisions. It is not a project-specific subscription. `sharing_state` exists in addition to `relationship` so owners can tell when one of their own projects has already been shared with collaborators.
 
-Project `metrics.attention_incidents_today` counts incidents first opened today or regressed today. `metrics.opened_incidents_today` remains first-opened-only for compatibility.
+Project `metrics.attention_incidents_today` counts incidents first opened today or regressed today. `metrics.opened_incidents_today` remains first-opened-only for compatibility. `metrics.open_improvements` counts visible open and expired-snoozed improvement opportunities matching the workspace improvements inventory.
 
 - Authorization failure: `401 { "error": "invalid_member_token" }`
 - Forbidden for non-owner callers: `403 { "error": "forbidden" }`

@@ -502,4 +502,110 @@ describe("web app — improvements", () => {
       expect(getImprovementLinks()[0]).toHaveTextContent(/^alpha recurring incident$/i);
     });
   });
+
+  it("shows open improvements by project on the workspace improvements page and filters by project on click", async () => {
+    const user = userEvent.setup();
+    const projectHealth = createProject({
+      project_id: "proj_health",
+      name: "Healthbrain HCP",
+      slug: "healthbrain-hcp",
+      color_tag: "sky",
+      metrics: { open_improvements: 9 }
+    });
+    const projectCore = createProject({
+      project_id: "proj_core",
+      name: "DebugBundle",
+      slug: "debugbundle",
+      color_tag: "yellow",
+      metrics: { open_improvements: 3 }
+    });
+    const projectQuiet = createProject({
+      project_id: "proj_quiet",
+      name: "Quiet Service",
+      slug: "quiet-service",
+      color_tag: "emerald",
+      metrics: { open_improvements: 0 }
+    });
+
+    const requestedUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        requestedUrls.push(url);
+
+        if (url.endsWith("/v1/auth/session")) {
+          return jsonResponse(200, { session: createSession({ organization_plan: "team" }) });
+        }
+        if (url.endsWith("/v1/projects")) {
+          return jsonResponse(200, { projects: [projectCore, projectQuiet, projectHealth] });
+        }
+        if (url.includes("/v1/improvements?") && init?.method === undefined) {
+          const parsed = new URL(url, "https://app.debugbundle.test");
+          const filteredProjectId = parsed.searchParams.get("project_id");
+          const items =
+            filteredProjectId === projectCore.project_id
+              ? [
+                  createImprovement({
+                    improvement_id: "imp_core",
+                    project_id: projectCore.project_id,
+                    project_name: projectCore.name,
+                    title: "Core slow request"
+                  })
+                ]
+              : [
+                  createImprovement({
+                    improvement_id: "imp_health",
+                    project_id: projectHealth.project_id,
+                    project_name: projectHealth.name,
+                    title: "HCP query bottleneck"
+                  })
+                ];
+          return jsonResponse(200, { improvements: items, next_cursor: null, total_count: 12 });
+        }
+        return jsonResponse(404, { error: "not_found" });
+      })
+    );
+
+    render(<App initialEntries={["/improvements"]} />);
+
+    const digest = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-slot="workspace-improvements-digest"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    expect(within(digest).getByText("Open improvements by project")).toBeInTheDocument();
+
+    // Project color dots render without an extra translucent border halo
+    const dots = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-slot="project-color-tag-dot"]')
+    );
+    expect(dots.length).toBeGreaterThan(0);
+    for (const dot of dots) {
+      expect(dot.className).not.toMatch(/\bborder\b/);
+    }
+
+    const legendButtons = within(digest).getAllByRole("button", { pressed: false });
+    expect(legendButtons).toHaveLength(2);
+    expect(legendButtons[0]).toHaveTextContent("Healthbrain HCP");
+    expect(legendButtons[0]).toHaveTextContent("9");
+    expect(legendButtons[1]).toHaveTextContent("DebugBundle");
+    expect(legendButtons[1]).toHaveTextContent("3");
+    expect(within(digest).queryByText("Quiet Service")).toBeNull();
+
+    // Clicking a project legend entry filters the improvements request by project_id
+    await user.click(legendButtons[1]!);
+    expect(await screen.findByText("Core slow request")).toBeInTheDocument();
+    expect(
+      requestedUrls.some(
+        (url) =>
+          url.includes("/v1/improvements?") && url.includes(`project_id=${projectCore.project_id}`)
+      )
+    ).toBe(true);
+
+    // Clicking "Show all projects" clears the project filter
+    await user.click(within(digest).getByRole("button", { name: /show all projects/i }));
+    expect(await screen.findByText("HCP query bottleneck")).toBeInTheDocument();
+  });
 });

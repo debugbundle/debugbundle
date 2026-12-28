@@ -1,3 +1,4 @@
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import { WaypointsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -13,7 +14,6 @@ import {
   EmptyTitle
 } from "../components/ui/empty.js";
 import { Notice } from "../components/ui/notice.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   Table,
   TableBody,
@@ -26,26 +26,44 @@ import {
   getProjectAnalyticsRoutes,
   type ProjectAnalyticsRouteMetricsResponse
 } from "../lib/api.js";
+import { getDashboardReadScope, peekCachedView, writeCachedView } from "../lib/api-client.js";
+import { cn } from "../lib/utils.js";
 import type { ProjectAnalyticsContext } from "./project-analytics-layout.js";
 
 const INTEGER_FORMAT = new Intl.NumberFormat();
 
 export function ProjectAnalyticsRoutesPage(): JSX.Element {
   const { projectId, query } = useOutletContext<ProjectAnalyticsContext>();
-  const [response, setResponse] = useState<ProjectAnalyticsRouteMetricsResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const queryKey = JSON.stringify(query);
+  const cacheKey = `/v1/analytics/routes?project=${projectId}&query=${queryKey}`;
+  const initialCached = peekCachedView<ProjectAnalyticsRouteMetricsResponse>(cacheKey);
+  const [response, setResponse] = useState<ProjectAnalyticsRouteMetricsResponse | null>(
+    () => initialCached ?? null
+  );
+  const [isLoading, setIsLoading] = useState(initialCached === undefined);
   const [hasError, setHasError] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const queryKey = JSON.stringify(query);
 
   useEffect(() => {
     let active = true;
-    setIsLoading(true);
+    const scope = getDashboardReadScope();
+    const cached =
+      attempt === 0 ? peekCachedView<ProjectAnalyticsRouteMetricsResponse>(cacheKey) : undefined;
+    if (cached !== undefined) {
+      setResponse(cached);
+      setIsLoading(false);
+    } else {
+      setIsLoading(true);
+    }
     setHasError(false);
 
     void getProjectAnalyticsRoutes(projectId, query)
       .then((result) => {
-        if (active) setResponse(result);
+        if (!active) return;
+        if (getDashboardReadScope() === scope) {
+          writeCachedView(cacheKey, result);
+        }
+        setResponse(result);
       })
       .catch(() => {
         if (active) {
@@ -60,7 +78,7 @@ export function ProjectAnalyticsRoutesPage(): JSX.Element {
     return () => {
       active = false;
     };
-  }, [attempt, projectId, queryKey]);
+  }, [attempt, cacheKey, projectId, queryKey]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -72,8 +90,8 @@ export function ProjectAnalyticsRoutesPage(): JSX.Element {
       />
 
       {isLoading && response === null ? (
-        <PendingContent className="min-h-64">
-          <Skeleton className="h-64 w-full" />
+        <PendingContent className="min-h-[320px]" label="Loading route analytics">
+          <TablePlaceholder variant="compact" rows={6} columns={5} />
         </PendingContent>
       ) : null}
 
@@ -108,34 +126,42 @@ export function ProjectAnalyticsRoutesPage(): JSX.Element {
       ) : null}
 
       {response !== null && response.routes.length > 0 ? (
-        <Table aria-label="Route metrics">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Route</TableHead>
-              <TableHead className="text-right">Page views</TableHead>
-              <TableHead className="text-right">Unique sessions</TableHead>
-              <TableHead className="text-right">Entrances</TableHead>
-              <TableHead className="text-right">Exits</TableHead>
-              <TableHead className="text-right">Bounces</TableHead>
-              <TableHead className="text-right">Incident-linked sessions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {response.routes.map((route) => (
-              <TableRow key={route.route_key}>
-                <TableCell className="max-w-72 truncate font-mono text-xs">
-                  {route.route_key}
-                </TableCell>
-                <MetricCell value={route.pageviews} />
-                <MetricCell value={route.unique_sessions} />
-                <MetricCell value={route.entrances} />
-                <MetricCell value={route.exits} />
-                <MetricCell value={route.bounces} />
-                <MetricCell value={route.linked_incident_sessions} />
+        <div
+          aria-busy={isLoading || undefined}
+          className={cn(
+            "transition-opacity duration-150 motion-reduce:transition-none",
+            isLoading && "pointer-events-none opacity-60"
+          )}
+        >
+          <Table aria-label="Route metrics">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Route</TableHead>
+                <TableHead className="text-right">Page views</TableHead>
+                <TableHead className="text-right">Unique sessions</TableHead>
+                <TableHead className="text-right">Entrances</TableHead>
+                <TableHead className="text-right">Exits</TableHead>
+                <TableHead className="text-right">Bounces</TableHead>
+                <TableHead className="text-right">Incident-linked sessions</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {response.routes.map((route) => (
+                <TableRow key={route.route_key}>
+                  <TableCell className="max-w-72 truncate font-mono text-xs">
+                    {route.route_key}
+                  </TableCell>
+                  <MetricCell value={route.pageviews} />
+                  <MetricCell value={route.unique_sessions} />
+                  <MetricCell value={route.entrances} />
+                  <MetricCell value={route.exits} />
+                  <MetricCell value={route.bounces} />
+                  <MetricCell value={route.linked_incident_sessions} />
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       ) : null}
     </div>
   );

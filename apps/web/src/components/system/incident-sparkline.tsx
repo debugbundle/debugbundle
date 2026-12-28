@@ -33,7 +33,10 @@ export function IncidentSparkline({
       role="img"
       aria-label={label}
       viewBox="0 0 72 26"
-      className={cn("ml-auto h-5 w-11 shrink-0 text-chart-1 sm:h-6 sm:w-16 xl:w-20", className)}
+      className={cn(
+        "ml-auto h-5 w-11 shrink-0 text-chart-1 animate-in fade-in-0 duration-150 motion-reduce:animate-none sm:h-6 sm:w-16 xl:w-20",
+        className
+      )}
     >
       <title>{label}</title>
       <path

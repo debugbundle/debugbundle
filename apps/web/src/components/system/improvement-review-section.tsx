@@ -24,12 +24,15 @@ import {
   CardAction,
   CardContent
 } from "../ui/card.js";
+import { getDashboardReadScope, peekCachedView, writeCachedView } from "../../lib/api-client.js";
+import { cn } from "../../lib/utils.js";
 import { Button } from "../ui/button.js";
 import { Badge } from "../ui/badge.js";
-import { Skeleton } from "../ui/skeleton.js";
 import { Notice } from "../ui/notice.js";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet.js";
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from "../ui/table.js";
+import { TablePlaceholder } from "./loading-placeholders.js";
+import { PendingContent } from "./pending-content.js";
 import { ResourceEmptyState } from "./resource-empty-state.js";
 import { PendingButton } from "./pending-button.js";
 import { ImprovementReviewSettingsDialog } from "./improvement-review-settings-dialog.js";
@@ -70,7 +73,10 @@ function ImprovementReviewInventory({
   session: SessionRecord;
   projectId?: string;
 }): JSX.Element {
-  const [data, setData] = useState<Data | null>(null),
+  const cacheKey = `/v1/organizations/${encodeURIComponent(session.organization_id)}/improvement-reviews?project=${projectId ?? "all"}`;
+  const initialCached = peekCachedView<Data>(cacheKey);
+  const [data, setData] = useState<Data | null>(() => initialCached ?? null),
+    [isRefreshing, setIsRefreshing] = useState(false),
     [error, setError] = useState<string | null>(null),
     [revision, setRevision] = useState(0),
     [settingsOpen, setSettingsOpen] = useState(false);
@@ -90,30 +96,45 @@ function ImprovementReviewInventory({
     canManageSettings && policy.available && data?.settings?.enabled === false;
   useEffect(() => {
     let active = true;
-    setData(null);
+    const scope = getDashboardReadScope();
+    const cached = revision === 0 ? peekCachedView<Data>(cacheKey) : undefined;
+    if (cached !== undefined) {
+      setData(cached);
+      setIsRefreshing(false);
+    } else if (revision > 0) {
+      setIsRefreshing(true);
+    } else {
+      setData(null);
+      setIsRefreshing(false);
+    }
     setError(null);
-    setPage(0);
-    const scope = reportScope(session.organization_id);
+    if (revision === 0) setPage(0);
+    const scopeArg = reportScope(session.organization_id);
     void Promise.allSettled([
       loadImprovementReviewInventory(session.organization_id, projectId, () => active),
-      improvementReviewApi.settings(scope),
-      improvementReviewApi.allowance(scope)
+      improvementReviewApi.settings(scopeArg),
+      improvementReviewApi.allowance(scopeArg)
     ]).then(([reviews, settings, allowance]) => {
       if (!active) return;
+      setIsRefreshing(false);
       if (reviews.status !== "fulfilled") {
         setError(improvementReviewError(reviews.reason));
         return;
       }
-      setData({
+      const nextData: Data = {
         reviews: reviews.value,
         settings: settings.status === "fulfilled" ? settings.value : null,
         allowance: allowance.status === "fulfilled" ? allowance.value : null
-      });
+      };
+      if (getDashboardReadScope() === scope) {
+        writeCachedView(cacheKey, nextData);
+      }
+      setData(nextData);
     });
     return () => {
       active = false;
     };
-  }, [key, session.organization_id, projectId, revision]);
+  }, [cacheKey, key, session.organization_id, projectId, revision]);
   useEffect(() => {
     let active = true;
     setBundle(null);
@@ -182,9 +203,17 @@ function ImprovementReviewInventory({
             {error}
           </Notice>
         ) : !data ? (
-          <Skeleton className="h-16" />
+          <PendingContent className="min-h-[260px]" label="Loading weekly reviews">
+            <TablePlaceholder variant="compact" rows={4} columns={3} />
+          </PendingContent>
         ) : (
-          <>
+          <div
+            aria-busy={isRefreshing || undefined}
+            className={cn(
+              "flex flex-col gap-4 transition-opacity duration-150 motion-reduce:transition-none",
+              isRefreshing && "pointer-events-none opacity-60"
+            )}
+          >
             {data.settings?.requires_review ? (
               <Notice tone="warning" title="Review settings need attention">
                 The Owner must review the selected scope and consent before automatic reviews
@@ -262,7 +291,7 @@ function ImprovementReviewInventory({
                 </TableBody>
               </Table>
             )}
-          </>
+          </div>
         )}
       </CardContent>
       <TableListFooter

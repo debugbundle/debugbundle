@@ -134,7 +134,7 @@ export function ImprovementReviewDetailPage(): JSX.Element {
         />
       ) : bundle ? (
         <>
-          <Card className="border-t-2 border-t-foreground">
+          <Card>
             <CardHeader className="flex flex-col gap-2">
               <TitleBadgeRow
                 title={

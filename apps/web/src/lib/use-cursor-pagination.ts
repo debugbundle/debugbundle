@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
+import {
+  getDashboardReadScope,
+  isInvalidSessionError,
+  peekCachedView,
+  writeCachedView
+} from "./api-client.js";
 import { showErrorToast } from "./notify.js";
-import { isInvalidSessionError } from "./api-client.js";
 
 export interface CursorPageResult<TItem> {
   items: TItem[];
@@ -17,6 +22,11 @@ interface CachedCursorPage<TItem> {
   totalCount?: number | undefined;
 }
 
+export interface UseCursorPaginationOptions {
+  /** Optional session-scoped SWR cache key for instant return shifts without a blank frame. */
+  cacheKey?: string;
+}
+
 const EMPTY_PAGE: CachedCursorPage<never> = {
   items: [],
   nextCursor: null
@@ -24,10 +34,12 @@ const EMPTY_PAGE: CachedCursorPage<never> = {
 
 export function useCursorPagination<TItem>(
   loadPage: (cursor: string | null) => Promise<CursorPageResult<TItem>>,
-  dependencies: ReadonlyArray<unknown>
+  dependencies: ReadonlyArray<unknown>,
+  options: UseCursorPaginationOptions = {}
 ): {
   items: TItem[] | null;
   isLoading: boolean;
+  isTransitioning: boolean;
   hasError: boolean;
   page: number;
   totalPages: number;
@@ -37,43 +49,83 @@ export function useCursorPagination<TItem>(
   goToPreviousPage: () => void;
   refreshPage: (mode?: "foreground" | "background") => Promise<void>;
 } {
-  const [pages, setPages] = useState<CachedCursorPage<TItem>[]>([]);
+  const cacheKey = options.cacheKey;
+  const initialCached =
+    cacheKey !== undefined ? peekCachedView<CachedCursorPage<TItem>>(cacheKey) : undefined;
+  const [pages, setPages] = useState<CachedCursorPage<TItem>[]>(() =>
+    initialCached !== undefined ? [initialCached] : []
+  );
   const [pageIndex, setPageIndex] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(initialCached === undefined);
+  const [isTransitioning, setIsTransitioning] = useState(false);
   const [hasError, setHasError] = useState(false);
   const dependencySignature = JSON.stringify(dependencies);
   const generation = useRef(0);
   const pending = useRef<"foreground" | "background" | null>(null);
+  const hasLoadedOnceRef = useRef(initialCached !== undefined);
 
   useEffect(() => {
     let isCancelled = false;
     generation.current += 1;
-    pending.current = "foreground";
+    const scope = getDashboardReadScope();
+    const cached =
+      cacheKey !== undefined ? peekCachedView<CachedCursorPage<TItem>>(cacheKey) : undefined;
 
-    setPages([]);
-    setPageIndex(0);
-    setIsLoading(true);
-    setHasError(false);
+    if (cached !== undefined) {
+      hasLoadedOnceRef.current = true;
+      pending.current = "background";
+      setPages([cached]);
+      setPageIndex(0);
+      setIsLoading(false);
+      setIsTransitioning(false);
+      setHasError(false);
+    } else if (hasLoadedOnceRef.current) {
+      // Preserve the previous rows softly dimmed while a filter or page-size change loads
+      // so the table height and footer do not collapse and jump.
+      pending.current = "foreground";
+      setIsLoading(true);
+      setIsTransitioning(true);
+      setHasError(false);
+    } else {
+      pending.current = "foreground";
+      setPages([]);
+      setPageIndex(0);
+      setIsLoading(true);
+      setIsTransitioning(false);
+      setHasError(false);
+    }
+
+    const hadCached = cached !== undefined;
 
     void (async () => {
       try {
         const firstPage = await loadPage(null);
 
         if (!isCancelled) {
+          hasLoadedOnceRef.current = true;
+          if (cacheKey !== undefined && getDashboardReadScope() === scope) {
+            writeCachedView(cacheKey, firstPage);
+          }
           setPages([firstPage]);
           setPageIndex(0);
           setHasError(false);
         }
-      } catch {
+      } catch (error) {
         if (!isCancelled) {
-          setPages([EMPTY_PAGE as CachedCursorPage<TItem>]);
-          setHasError(true);
-          showErrorToast("Could not load the current page.");
+          if (!hadCached) {
+            setPages([EMPTY_PAGE as CachedCursorPage<TItem>]);
+            setPageIndex(0);
+            setHasError(true);
+            if (!isInvalidSessionError(error)) {
+              showErrorToast("Could not load the current page.");
+            }
+          }
         }
       } finally {
         if (!isCancelled) {
           pending.current = null;
           setIsLoading(false);
+          setIsTransitioning(false);
         }
       }
     })();
@@ -82,7 +134,7 @@ export function useCursorPagination<TItem>(
       isCancelled = true;
       generation.current += 1;
     };
-  }, [dependencySignature]);
+  }, [dependencySignature, cacheKey]);
 
   const currentPage = pages[pageIndex];
 
@@ -106,6 +158,7 @@ export function useCursorPagination<TItem>(
 
     pending.current = "foreground";
     setIsLoading(true);
+    setIsTransitioning(true);
 
     try {
       const nextPage = await loadPage(currentPage.nextCursor);
@@ -137,6 +190,7 @@ export function useCursorPagination<TItem>(
       if (generation.current === requestGeneration) {
         pending.current = null;
         setIsLoading(false);
+        setIsTransitioning(false);
       }
     }
   }
@@ -159,8 +213,12 @@ export function useCursorPagination<TItem>(
     const cursor = pageIndex === 0 ? null : (pages[pageIndex - 1]?.nextCursor ?? null);
 
     const requestGeneration = ++generation.current;
+    const scope = getDashboardReadScope();
     pending.current = mode;
-    if (mode === "foreground") setIsLoading(true);
+    if (mode === "foreground") {
+      setIsLoading(true);
+      setIsTransitioning(true);
+    }
 
     try {
       const [firstPage, refreshedPage] =
@@ -168,6 +226,9 @@ export function useCursorPagination<TItem>(
           ? await loadPage(null).then((page) => [page, page] as const)
           : await Promise.all([loadPage(null), loadPage(cursor)]);
       if (generation.current !== requestGeneration) return;
+      if (cacheKey !== undefined && getDashboardReadScope() === scope) {
+        writeCachedView(cacheKey, firstPage);
+      }
       // A changed first-page boundary invalidates the cached cursor chain.
       const firstPageBoundaryChanged =
         pageIndex > 0 && firstPage.nextCursor !== pages[0]?.nextCursor;
@@ -193,7 +254,10 @@ export function useCursorPagination<TItem>(
     } finally {
       if (generation.current === requestGeneration) {
         pending.current = null;
-        if (mode === "foreground") setIsLoading(false);
+        if (mode === "foreground") {
+          setIsLoading(false);
+          setIsTransitioning(false);
+        }
       }
     }
   }
@@ -201,6 +265,7 @@ export function useCursorPagination<TItem>(
   return {
     items: currentPage?.items ?? null,
     isLoading,
+    isTransitioning,
     hasError,
     totalCount: hasError
       ? null

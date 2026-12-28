@@ -4,6 +4,7 @@ import {
   buildBrowserSessionHeaders,
   clearDashboardReads,
   invalidateDashboardReads,
+  peekDashboardJson,
   readDashboardJson,
   readJson,
   resetBrowserSessionClientState
@@ -176,6 +177,13 @@ export async function sendSystemEmailPreview(
   return body;
 }
 
+export function peekMemberTokens(includeScope = false): MemberTokenRecord[] | undefined {
+  return peekDashboardJson<{ tokens: MemberTokenRecord[] }>(
+    `/v1/member/tokens${includeScope ? "?include_scope=true" : ""}`,
+    { allowStale: true }
+  )?.tokens;
+}
+
 export async function listMemberTokens(includeScope = false): Promise<MemberTokenRecord[]> {
   const body = await readDashboardJson<{ tokens: MemberTokenRecord[] }>(
     `/v1/member/tokens${includeScope ? "?include_scope=true" : ""}`,
@@ -213,6 +221,18 @@ export async function getAdminAnalyticsAccessStatus(): Promise<AdminAnalyticsAcc
       signal: AbortSignal.timeout(15_000)
     })
   );
+}
+
+export function peekProjects(projectId?: string): ProjectRecord[] | undefined {
+  const body = peekDashboardJson<{
+    projects: Array<
+      Omit<ProjectRecord, "metrics"> & { metrics?: Partial<ProjectRecord["metrics"]> }
+    >;
+  }>(
+    `/v1/projects${projectId === undefined ? "" : `?${new URLSearchParams({ project_id: projectId })}`}`,
+    { allowStale: true }
+  );
+  return body?.projects.map(normalizeProjectRecord);
 }
 
 export async function listProjects(
@@ -394,6 +414,7 @@ export async function updateProjectCapturePolicy(
     })
   );
   invalidateDashboardReads(`/v1/projects/${projectId}/capture-policy`);
+  invalidateDashboardReads(`/v1/projects/${projectId}/setup-summary`);
   return updated;
 }
 
@@ -419,6 +440,7 @@ export async function updateProjectImprovementSettings(
     })
   );
   invalidateDashboardReads(`/v1/projects/${projectId}/improvement-settings`);
+  invalidateDashboardReads(`/v1/projects/${projectId}/setup-summary`);
   return updated;
 }
 
@@ -654,6 +676,9 @@ export async function createProjectAvailabilityCheck(
   );
 
   invalidateDashboardReads(`/v1/projects/${projectId}/availability-checks`);
+  invalidateDashboardReads(`/v1/projects/${projectId}/overview-health`);
+  invalidateDashboardReads(`/v1/projects/${projectId}/setup-summary`);
+  invalidateDashboardReads("/v1/projects", "resource");
   return body.check;
 }
 
@@ -686,6 +711,9 @@ export async function updateProjectAvailabilityCheck(
   );
 
   invalidateDashboardReads(`/v1/projects/${projectId}/availability-checks`);
+  invalidateDashboardReads(`/v1/projects/${projectId}/overview-health`);
+  invalidateDashboardReads(`/v1/projects/${projectId}/setup-summary`);
+  invalidateDashboardReads("/v1/projects", "resource");
   return body.check;
 }
 
@@ -701,6 +729,9 @@ export async function deleteProjectAvailabilityCheck(
     })
   );
   invalidateDashboardReads(`/v1/projects/${projectId}/availability-checks`);
+  invalidateDashboardReads(`/v1/projects/${projectId}/overview-health`);
+  invalidateDashboardReads(`/v1/projects/${projectId}/setup-summary`);
+  invalidateDashboardReads("/v1/projects", "resource");
 }
 
 export async function testProjectAvailabilityCheck(

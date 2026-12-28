@@ -1,4 +1,5 @@
 import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
 import { FunnelIcon, ListTreeIcon } from "lucide-react";
@@ -16,7 +17,6 @@ import {
   EmptyTitle
 } from "../components/ui/empty.js";
 import { Notice } from "../components/ui/notice.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   Table,
   TableBody,
@@ -33,6 +33,8 @@ import {
   type ProjectAnalyticsFunnelStepMetric,
   type ProjectAnalyticsFunnelsResponse
 } from "../lib/api.js";
+import { getDashboardReadScope, peekCachedView, writeCachedView } from "../lib/api-client.js";
+import { cn } from "../lib/utils.js";
 import type { ProjectAnalyticsContext } from "./project-analytics-layout.js";
 
 const INTEGER_FORMAT = new Intl.NumberFormat();
@@ -43,21 +45,36 @@ const PERCENT_FORMAT = new Intl.NumberFormat(undefined, {
 
 export function ProjectAnalyticsFunnelsPage(): JSX.Element {
   const { projectId, query } = useOutletContext<ProjectAnalyticsContext>();
-  const [response, setResponse] = useState<ProjectAnalyticsFunnelsResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const queryKey = JSON.stringify(query);
+  const cacheKey = `/v1/analytics/funnels?project=${projectId}&query=${queryKey}`;
+  const initialCached = peekCachedView<ProjectAnalyticsFunnelsResponse>(cacheKey);
+  const [response, setResponse] = useState<ProjectAnalyticsFunnelsResponse | null>(
+    () => initialCached ?? null
+  );
+  const [isLoading, setIsLoading] = useState(initialCached === undefined);
   const [hasError, setHasError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [selectedFunnelKey, setSelectedFunnelKey] = useState<string | null>(null);
-  const queryKey = JSON.stringify(query);
 
   useEffect(() => {
     let active = true;
-    setIsLoading(true);
+    const scope = getDashboardReadScope();
+    const cached =
+      attempt === 0 ? peekCachedView<ProjectAnalyticsFunnelsResponse>(cacheKey) : undefined;
+    if (cached !== undefined) {
+      setResponse(cached);
+      setIsLoading(false);
+    } else {
+      setIsLoading(true);
+    }
     setHasError(false);
 
     void getProjectAnalyticsFunnels(projectId, query)
       .then((result) => {
         if (active) {
+          if (getDashboardReadScope() === scope) {
+            writeCachedView(cacheKey, result);
+          }
           setResponse(result);
           setSelectedFunnelKey((current) =>
             current !== null && !result.funnels.some((funnel) => funnel.funnel_key === current)
@@ -79,7 +96,7 @@ export function ProjectAnalyticsFunnelsPage(): JSX.Element {
     return () => {
       active = false;
     };
-  }, [attempt, projectId, queryKey]);
+  }, [attempt, cacheKey, projectId, queryKey]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -91,8 +108,8 @@ export function ProjectAnalyticsFunnelsPage(): JSX.Element {
       />
 
       {isLoading && response === null ? (
-        <PendingContent className="min-h-64">
-          <Skeleton className="h-64 w-full" />
+        <PendingContent className="min-h-[320px]" label="Loading funnel analytics">
+          <TablePlaceholder variant="compact" rows={5} columns={5} />
         </PendingContent>
       ) : null}
 
@@ -117,7 +134,13 @@ export function ProjectAnalyticsFunnelsPage(): JSX.Element {
       {response !== null && response.funnels.length === 0 ? <FunnelEmptyState /> : null}
 
       {response !== null && response.funnels.length > 0 ? (
-        <>
+        <div
+          aria-busy={isLoading || undefined}
+          className={cn(
+            "flex flex-col gap-6 transition-opacity duration-150 motion-reduce:transition-none",
+            isLoading && "pointer-events-none opacity-60"
+          )}
+        >
           <FunnelSummaryTable
             funnels={response.funnels}
             selectedFunnelKey={selectedFunnelKey}
@@ -133,7 +156,7 @@ export function ProjectAnalyticsFunnelsPage(): JSX.Element {
               queryKey={queryKey}
             />
           )}
-        </>
+        </div>
       ) : null}
     </div>
   );
@@ -251,7 +274,11 @@ function FunnelStepAnalysis({
         />
       </div>
 
-      {isLoading ? <Skeleton className="h-48 w-full" /> : null}
+      {isLoading ? (
+        <PendingContent className="min-h-[200px]" label="Loading funnel steps">
+          <TablePlaceholder variant="compact" rows={4} columns={5} />
+        </PendingContent>
+      ) : null}
       {hasError ? (
         <Notice title={`Could not load ${funnelKey} steps`} tone="destructive">
           <Button

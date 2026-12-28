@@ -8,13 +8,13 @@ import {
   type ProjectSection
 } from "../../lib/project-navigation.js";
 import { decodeProjectRouteKey, projectPath } from "../../lib/project-url.js";
-import { useDelayedVisibility } from "../../lib/use-delayed-visibility.js";
 import { CalloutCard } from "./callout-card.js";
+import { ProjectSectionPlaceholder } from "./loading-placeholders.js";
+import { PendingContent } from "./pending-content.js";
 import { useProjectRoute } from "./project-route-context.js";
 import { useOptionalSiteHeader } from "./site-header-context.js";
 import { useOptionalWorkspaceProjects } from "./workspace-projects-context.js";
 import { Button } from "../ui/button.js";
-import { Skeleton } from "../ui/skeleton.js";
 import { listProjects, type ProjectRecord } from "../../lib/api.js";
 import {
   getProjectEffectiveRole,
@@ -88,7 +88,6 @@ function ProjectScope({
       : activeSection === "security"
         ? new URLSearchParams(location.search).get("finding")
         : null;
-  const showLoading = useDelayedVisibility(project === undefined);
   const canonicalPath = project ? projectPath(project) : null;
 
   useEffect(() => {
@@ -221,14 +220,9 @@ function ProjectScope({
 
   if (project === undefined) {
     return (
-      <div className="min-h-64 space-y-4" aria-busy="true">
-        {showLoading && (
-          <>
-            <Skeleton className="h-10 w-64" />
-            <Skeleton className="h-44 w-full" />
-          </>
-        )}
-      </div>
+      <PendingContent className="min-h-[420px]" label="Loading project">
+        <ProjectSectionPlaceholder />
+      </PendingContent>
     );
   }
 

@@ -4,6 +4,10 @@ import {
   ProjectIconSourceSchema,
   type ProjectIconSource
 } from "../../shared-types/src/index.js";
+import {
+  buildImprovementScannerNoiseExclusionSql,
+  buildImprovementVisibilityPredicateSql
+} from "./improvement-opportunity-shared.js";
 import type {
   ProjectRecord,
   ProjectAccessRecord,
@@ -84,6 +88,17 @@ export function buildProjectMetricsJsonSql(input: {
         FROM incidents i
         WHERE i.project_id = ANY(${input.originIdsSql ?? `debugbundle_project_origins(${input.projectIdSql})`})
           AND i.status = 'regressed'
+      ),
+      'open_improvements', (
+        SELECT COUNT(*)::int
+        FROM improvement_opportunities io
+        WHERE io.project_id = ANY(${input.originIdsSql ?? `debugbundle_project_origins(${input.projectIdSql})`})
+          AND (
+            io.status = 'open'
+            OR (io.status = 'snoozed' AND io.snoozed_until IS NOT NULL AND io.snoozed_until <= now())
+          )
+          AND ${buildImprovementVisibilityPredicateSql("io")}
+          AND ${buildImprovementScannerNoiseExclusionSql("io")}
       ),
       'opened_incidents_today', (
         SELECT COUNT(*)::int
@@ -221,6 +236,7 @@ export function normalizeProjectMetrics(value: unknown): ProjectRecord["metrics"
     return {
       open_incidents: 0,
       regressed_incidents: 0,
+      open_improvements: 0,
       attention_incidents_today: 0,
       opened_incidents_today: 0,
       opened_incidents_month: 0,
@@ -236,6 +252,7 @@ export function normalizeProjectMetrics(value: unknown): ProjectRecord["metrics"
   return {
     open_incidents: metrics.open_incidents ?? 0,
     regressed_incidents: metrics.regressed_incidents ?? 0,
+    open_improvements: metrics.open_improvements ?? 0,
     attention_incidents_today:
       metrics.attention_incidents_today ?? metrics.opened_incidents_today ?? 0,
     opened_incidents_today: metrics.opened_incidents_today ?? 0,

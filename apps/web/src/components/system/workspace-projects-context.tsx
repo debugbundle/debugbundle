@@ -9,7 +9,12 @@ import {
   type ReactNode
 } from "react";
 
-import { isInvalidSessionError, listProjects, type ProjectRecord } from "../../lib/api.js";
+import {
+  isInvalidSessionError,
+  listProjects,
+  peekProjects,
+  type ProjectRecord
+} from "../../lib/api.js";
 
 export interface WorkspaceProjectsContextValue {
   projects: ProjectRecord[] | null;
@@ -22,7 +27,7 @@ export interface WorkspaceProjectsContextValue {
 const WorkspaceProjectsContext = createContext<WorkspaceProjectsContextValue | null>(null);
 
 export function WorkspaceProjectsProvider({ children }: { children: ReactNode }): JSX.Element {
-  const [projects, setProjects] = useState<ProjectRecord[] | null>(null);
+  const [projects, setProjects] = useState<ProjectRecord[] | null>(() => peekProjects() ?? null);
   const [failed, setFailed] = useState(false);
   const mountedRef = useRef(true);
   const requestSeqRef = useRef(0);

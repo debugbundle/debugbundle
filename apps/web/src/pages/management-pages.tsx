@@ -7,13 +7,16 @@ import { FolderIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import { CreateProjectDialog } from "../components/system/create-project-dialog.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
 import { PageHeader } from "../components/system/page-header.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { ProjectAgentCredentialsCard } from "../components/system/project-agent-credentials-card.js";
 import { PlaintextTokenReveal } from "../components/system/plaintext-token-reveal.js";
 import { ProjectNameWithAccessIndicator } from "../components/system/project-name-with-access-indicator.js";
 import { ProjectResourceEmptyState } from "../components/system/project-resource-empty-state.js";
 import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
+import { useOptionalWorkspaceProjects } from "../components/system/workspace-projects-context.js";
 import {
   SortableTableHead,
   toggleSort,
@@ -39,7 +42,6 @@ import {
 } from "../components/ui/empty.js";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "../components/ui/field.js";
 import { Input } from "../components/ui/input.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   Table,
   TableBody,
@@ -55,6 +57,7 @@ import {
   isInvalidSessionError,
   listProjects,
   listProjectTokens,
+  peekProjects,
   revokeProjectToken,
   type CreatedProjectToken,
   type ProjectRecord,
@@ -67,7 +70,10 @@ export { BillingPage } from "./billing-page.js";
 
 export function ProjectsPage(): JSX.Element {
   const navigate = useNavigate();
-  const [projects, setProjects] = useState<ProjectRecord[] | null>(null);
+  const workspaceProjects = useOptionalWorkspaceProjects();
+  const [projects, setProjects] = useState<ProjectRecord[] | null>(
+    () => workspaceProjects?.projects ?? peekProjects() ?? null
+  );
   const [sort, setSort] = useState<SortState<ProjectSortField>>({
     field: "name",
     direction: "asc"
@@ -75,10 +81,17 @@ export function ProjectsPage(): JSX.Element {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
 
   useEffect(() => {
+    if (workspaceProjects?.projects !== null && workspaceProjects?.projects !== undefined) {
+      setProjects(workspaceProjects.projects);
+    }
+  }, [workspaceProjects?.projects]);
+
+  useEffect(() => {
+    let active = true;
     void (async () => {
       try {
         const nextProjects = await listProjects();
-        setProjects(nextProjects);
+        if (active) setProjects(nextProjects);
       } catch (error) {
         if (isInvalidSessionError(error)) {
           return;
@@ -87,6 +100,9 @@ export function ProjectsPage(): JSX.Element {
         throw error;
       }
     })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const sortedProjects = useMemo(() => sortProjects(projects, sort), [projects, sort]);
@@ -107,6 +123,7 @@ export function ProjectsPage(): JSX.Element {
         onOpenChange={setIsCreateOpen}
         onCreated={(created) => {
           setProjects((current) => [...(current ?? []), created]);
+          workspaceProjects?.upsertProject(created);
         }}
       />
 
@@ -117,12 +134,7 @@ export function ProjectsPage(): JSX.Element {
         <CardContent>
           <ResourceListState
             items={projects}
-            loading={
-              <div className="space-y-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-            }
+            loading={<TablePlaceholder variant="projects" rows={5} />}
             empty={
               <Empty>
                 <EmptyHeader>
@@ -352,10 +364,9 @@ export function ProjectTokensPage(): JSX.Element {
         </CardHeader>
         <CardContent>
           {tokens === null ? (
-            <div className="space-y-3">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
+            <PendingContent className="min-h-[220px]" label="Loading project tokens">
+              <TablePlaceholder variant="compact" rows={4} columns={4} />
+            </PendingContent>
           ) : tokens.length === 0 ? (
             <ProjectResourceEmptyState
               icon={KeyRoundIcon}

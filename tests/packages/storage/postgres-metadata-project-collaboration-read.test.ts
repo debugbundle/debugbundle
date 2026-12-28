@@ -246,6 +246,7 @@ describe("postgres metadata project collaboration reads", () => {
         metrics: {
           open_incidents: 4,
           regressed_incidents: 1,
+          open_improvements: 0,
           attention_incidents_today: 1,
           opened_incidents_today: 1,
           opened_incidents_month: 6,
@@ -372,6 +373,7 @@ describe("postgres metadata project collaboration reads", () => {
         metrics: {
           open_incidents: 0,
           regressed_incidents: 0,
+          open_improvements: 0,
           attention_incidents_today: 0,
           opened_incidents_today: 0,
           opened_incidents_month: 0,

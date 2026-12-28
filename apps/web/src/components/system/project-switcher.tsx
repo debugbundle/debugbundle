@@ -9,7 +9,7 @@ import {
   UsersRoundIcon,
   XIcon
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import type { ProjectRecord, SessionRecord } from "../../lib/api.js";
@@ -61,9 +61,22 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const listboxId = useId();
+
+  // On phones the sidebar renders inside a modal Radix Sheet whose RemoveScroll blocks
+  // touch/wheel scrolling outside SheetContent. Portaling the popover into the enclosing
+  // SheetContent/DialogContent keeps the project list inside RemoveScroll's allowed shard.
+  useLayoutEffect(() => {
+    const enclosingOverlay =
+      menuRef.current?.closest<HTMLElement>(
+        '[data-slot="sidebar"][data-mobile="true"], [data-slot="sheet-content"], [data-slot="dialog-content"], [role="dialog"]'
+      ) ?? null;
+    setPortalContainer(enclosingOverlay);
+  }, [isMobile, open]);
 
   const projects = workspaceProjects?.projects ?? null;
   const failed = workspaceProjects?.failed ?? false;
@@ -283,7 +296,7 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
 
   return (
     <>
-      <SidebarMenu>
+      <SidebarMenu ref={menuRef}>
         <SidebarMenuItem>
           <Popover open={open} onOpenChange={setOpen}>
             <Tooltip>
@@ -338,6 +351,8 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
               side={isMobile ? "bottom" : "right"}
               align="start"
               sideOffset={isMobile ? 6 : 8}
+              collisionPadding={8}
+              container={portalContainer ?? undefined}
               onKeyDown={handlePopoverKeyDown}
               onOpenAutoFocus={(event) => {
                 if (isTouchDevice) {
@@ -349,10 +364,15 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
                   filterInputRef.current?.focus();
                 }
               }}
-              className="w-64 gap-1.5 p-1.5"
+              className="flex max-h-[min(28rem,calc(var(--radix-popover-content-available-height,28rem)-0.5rem))] w-64 flex-col gap-1.5 overflow-hidden p-1.5"
               aria-label="Switch project"
             >
-              <div id={listboxId} role="listbox" aria-label="Workspace scope and projects">
+              <div
+                id={listboxId}
+                role="listbox"
+                aria-label="Workspace scope and projects"
+                className="flex min-h-0 flex-1 flex-col"
+              >
                 <button
                   ref={(el) => {
                     optionRefs.current[0] = el;
@@ -364,7 +384,7 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
                   onMouseEnter={() => setHighlightedIndex(0)}
                   onClick={handleSelectAllProjects}
                   className={cn(
-                    "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex w-full shrink-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                     highlightedIndex === 0
                       ? "bg-accent text-accent-foreground"
                       : "hover:bg-accent/70"
@@ -387,9 +407,9 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
                   ) : null}
                 </button>
 
-                <Separator className="my-1.5" />
+                <Separator className="my-1.5 shrink-0" />
 
-                <div className="flex items-center justify-between px-2 pb-1">
+                <div className="flex shrink-0 items-center justify-between px-2 pb-1">
                   <span className="text-xs font-medium text-muted-foreground">Projects</span>
                   {projects !== null ? (
                     <span className="text-xs tabular-nums text-muted-foreground">
@@ -399,7 +419,7 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
                 </div>
 
                 {showFilter ? (
-                  <div className="px-1 pb-1.5">
+                  <div className="shrink-0 px-1 pb-1.5">
                     <InputGroup className="h-10 md:h-8">
                       <InputGroupAddon align="inline-start" className="py-0 pl-2.5">
                         <SearchIcon className="size-4 md:size-3.5" aria-hidden="true" />
@@ -432,7 +452,10 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
                   </div>
                 ) : null}
 
-                <div className="max-h-64 space-y-0.5 overflow-y-auto">
+                <div
+                  data-slot="project-switcher-list"
+                  className="min-h-0 max-h-64 flex-1 space-y-0.5 overflow-y-auto overscroll-contain touch-pan-y"
+                >
                   {projects === null && !failed ? (
                     <div className="space-y-1.5 px-1 py-1" aria-busy="true">
                       <Skeleton className="h-9 w-full rounded-md" />
@@ -544,9 +567,9 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
                 </div>
               </div>
 
-              <Separator className="my-1" />
+              <Separator className="my-1 shrink-0" />
 
-              <div data-switcher-footer="" className="space-y-0.5">
+              <div data-switcher-footer="" className="shrink-0 space-y-0.5">
                 {canCreateProject ? (
                   <button
                     type="button"

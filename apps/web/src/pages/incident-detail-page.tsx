@@ -13,6 +13,8 @@ import {
 } from "../components/system/incident-evidence-tabs.js";
 import { IncidentAnalyticsImpact } from "../components/system/incident-analytics-impact.js";
 import { HighlightedCodeBlock } from "../components/system/highlighted-code-block.js";
+import { DetailPagePlaceholder } from "../components/system/loading-placeholders.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
@@ -22,7 +24,6 @@ import {
   CardHeader,
   CardTitle
 } from "../components/ui/card.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import { Tabs, TabsContent, TabsList, TabsScrollArea, TabsTrigger } from "../components/ui/tabs.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip.js";
 import {
@@ -50,7 +51,6 @@ export function IncidentDetailPage(): JSX.Element {
   const [isCaptureRulesOpen, setIsCaptureRulesOpen] = useState(false);
   const backDestination = resolveIncidentBackDestination(location.pathname, projectId);
   const backLabel = resolveIncidentBackLabel(location.pathname, projectId);
-  const showIncidentLoading = useDelayedVisibility(incident === undefined);
   const { canMutate, canManage } = useProjectMutationAccess(incident?.project_id);
   useRegisterBreadcrumbTitle(incident?.title);
 
@@ -93,12 +93,9 @@ export function IncidentDetailPage(): JSX.Element {
       </div>
 
       {incident === undefined ? (
-        showIncidentLoading ? (
-          <div className="space-y-4">
-            <Skeleton className="h-10 w-96" />
-            <Skeleton className="h-64 w-full" />
-          </div>
-        ) : null
+        <PendingContent className="min-h-[420px]" label="Loading incident">
+          <DetailPagePlaceholder />
+        </PendingContent>
       ) : error || incident === null ? (
         <CalloutCard
           eyebrow="Not found"

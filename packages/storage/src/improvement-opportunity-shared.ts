@@ -148,16 +148,80 @@ export async function getImprovementLifecycleState(
 export type ImprovementOpportunityRow = ImprovementOpportunityRecord & Record<string, unknown>;
 export type ImprovementRetrievalRow = ImprovementRetrievalRecord & Record<string, unknown>;
 
-export function buildEffectiveImprovementStatusSql(): string {
+export function buildEffectiveImprovementStatusSql(alias = "io"): string {
   return `
     CASE
-      WHEN io.status = 'snoozed'
-        AND io.snoozed_until IS NOT NULL
-        AND io.snoozed_until <= now()
+      WHEN ${alias}.status = 'snoozed'
+        AND ${alias}.snoozed_until IS NOT NULL
+        AND ${alias}.snoozed_until <= now()
         THEN 'open'
-      ELSE io.status
+      ELSE ${alias}.status
     END
   `;
+}
+
+export function buildImprovementVisibilityPredicateSql(alias = "io"): string {
+  return `(
+    ${alias}.status <> 'open'
+    OR ${alias}.kind = 'post_deploy_regression'
+    OR (
+      ${alias}.kind = 'recurring_incident'
+      AND COALESCE(
+        CASE
+          WHEN COALESCE(${alias}.evidence->>'incident_occurrence_count', '') ~ '^[0-9]+$'
+            THEN (${alias}.evidence->>'incident_occurrence_count')::int
+        END,
+        ${alias}.occurrence_count
+      )
+        >= COALESCE(
+          CASE
+            WHEN COALESCE(${alias}.evidence->>'threshold', '') ~ '^[0-9]+$'
+              THEN (${alias}.evidence->>'threshold')::int
+          END,
+          1
+        )
+    )
+    OR ${alias}.bundle_generation_number > 0
+    OR ${alias}.bundle_failure_reason IS NOT NULL
+  )`;
+}
+
+export function buildImprovementScannerNoiseExclusionSql(alias = "io"): string {
+  return `NOT (
+    ${alias}.kind = 'request_failure_pattern'
+    AND COALESCE(${alias}.evidence->>'response_status', '') ~ '^[0-9]+$'
+    AND (${alias}.evidence->>'response_status')::int = 404
+    AND upper(COALESCE(${alias}.evidence->>'http_method', '')) = 'GET'
+    AND (
+      lower(regexp_replace(COALESCE(${alias}.evidence->>'route_template', ''), '/+$', '')) IN (
+        '/.env',
+        '/__debug__/render_panel',
+        '/actuator',
+        '/autodiscover/autodiscover.json',
+        '/containers/json',
+        '/cpanel',
+        '/favicon.ico',
+        '/geoserver/web',
+        '/logon/logonpoint/index.html',
+        '/owa/auth/logon.aspx',
+        '/robots.txt',
+        '/rdweb/pages',
+        '/web',
+        '/webclient/login.xhtml',
+        '/webconsole',
+        '/webui',
+        '/whm',
+        '/wp-admin',
+        '/wp-login.php',
+        '/wsman',
+        '/xmlrpc.php'
+      )
+      OR lower(COALESCE(${alias}.evidence->>'route_template', '')) LIKE '/owa/%'
+      OR lower(COALESCE(${alias}.evidence->>'route_template', '')) LIKE '/rdweb/%'
+      OR lower(COALESCE(${alias}.evidence->>'route_template', '')) LIKE '/vpn/%'
+      OR lower(COALESCE(${alias}.evidence->>'route_template', '')) LIKE '/wp-%'
+    )
+  )`;
 }
 
 export function buildEffectiveImprovementSnoozedUntilSql(): string {

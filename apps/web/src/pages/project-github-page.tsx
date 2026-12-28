@@ -5,6 +5,8 @@ import { PendingButton } from "../components/system/pending-button.js";
 import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { CalloutCard } from "../components/system/callout-card.js";
+import { SettingsCardPlaceholder } from "../components/system/loading-placeholders.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { BoundedTableTitle } from "../components/system/bounded-table-title.js";
 import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { GitHubMark } from "../components/system/github-mark.js";
@@ -36,7 +38,6 @@ import {
   SelectTrigger,
   SelectValue
 } from "../components/ui/select.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   Table,
   TableBody,
@@ -45,7 +46,6 @@ import {
   TableHeader,
   TableRow
 } from "../components/ui/table.js";
-import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 import {
   createProjectGitHubRule,
   deleteProjectGitHubRule,
@@ -116,9 +116,6 @@ export function ProjectGitHubPage(): JSX.Element {
   const { session } = useSession();
   const [githubSettings, setGitHubSettings] = useState<GitHubSettingsState | null>(null);
   const [githubErrorMessage, setGitHubErrorMessage] = useState<string | null>(null);
-  const showGitHubSettingsLoading = useDelayedVisibility(
-    githubSettings === null && githubErrorMessage === null
-  );
   const [githubSettingsReloadKey, setGitHubSettingsReloadKey] = useState(0);
   const [retryingDeliveryId, setRetryingDeliveryId] = useState<string | null>(null);
   const [clearedDeliveryState, setClearedDeliveryState] = useState<{
@@ -496,13 +493,9 @@ export function ProjectGitHubPage(): JSX.Element {
               tone="warning"
             />
           ) : githubSettings === null ? (
-            showGitHubSettingsLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-16 w-full" />
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-28 w-full" />
-              </div>
-            ) : null
+            <PendingContent className="min-h-[260px]" label="Loading GitHub automation settings">
+              <SettingsCardPlaceholder rows={3} />
+            </PendingContent>
           ) : githubSettings.installation === null ? (
             githubAutomationEnabled ? (
               <CalloutCard

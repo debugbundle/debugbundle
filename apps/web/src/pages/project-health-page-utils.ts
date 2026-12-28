@@ -135,7 +135,9 @@ export function buildCheckDraft(formState: AvailabilityCheckFormState): {
     failure_threshold: failureThreshold,
     recovery_threshold: recoveryThreshold,
     enabled: formState.enabled,
-    ...(formState.incident_severity === undefined ? {} : { incident_severity: formState.incident_severity }),
+    ...(formState.incident_severity === undefined
+      ? {}
+      : { incident_severity: formState.incident_severity }),
     ...(formState.environment.trim() === "" ? {} : { environment: formState.environment.trim() }),
     ...(formState.service_name.trim() === ""
       ? { service_name: null }
@@ -199,7 +201,7 @@ export function dailyStateClassName(
     return "bg-warning text-warning-foreground";
   }
   if (impact === "minor") {
-    return "bg-warning/55 text-warning-foreground";
+    return "bg-warning/35 text-warning-foreground dark:bg-warning/20 dark:text-warning";
   }
   return undefined;
 }
@@ -304,7 +306,10 @@ export async function loadProjectAvailabilityChecks(input: {
   setLoadErrorMessage: (value: string | null) => void;
 }): Promise<void> {
   try {
-    const response = await listProjectAvailabilityChecks(input.projectId, 50, { includeIncidentSeverity: true, includeMaintenance: true });
+    const response = await listProjectAvailabilityChecks(input.projectId, 50, {
+      includeIncidentSeverity: true,
+      includeMaintenance: true
+    });
     input.setChecks(response.checks);
     input.setLimits(response.limits);
     input.setLoadErrorMessage(null);
@@ -323,7 +328,11 @@ export async function refreshProjectAvailabilityChecks(input: {
   preferredCheckId: string | null;
   setSelectedCheckId: (value: string | null) => void;
 }): Promise<AvailabilityChecksRefreshState> {
-  const response = await listProjectAvailabilityChecks(input.projectId, 50, { refresh: true, includeIncidentSeverity: true, includeMaintenance: true });
+  const response = await listProjectAvailabilityChecks(input.projectId, 50, {
+    refresh: true,
+    includeIncidentSeverity: true,
+    includeMaintenance: true
+  });
   input.setChecks(response.checks);
   input.setLimits(response.limits);
   input.setLoadErrorMessage(null);
@@ -370,6 +379,7 @@ export async function loadProjectAvailabilityCheckHistory(input: {
   input.setRollups(rollups.status === "fulfilled" ? rollups.value : []);
   input.setHistoryError?.(
     rollups.status === "rejected" && !isInvalidSessionError(rollups.reason)
-      ? getAvailabilityErrorMessage(rollups.reason) : null
+      ? getAvailabilityErrorMessage(rollups.reason)
+      : null
   );
 }

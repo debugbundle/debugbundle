@@ -17,6 +17,8 @@ import { Link, useOutletContext } from "react-router-dom";
 import { DialogFormContent } from "../components/system/dialog-form-content.js";
 import { PlanUpgradeCallout } from "../components/system/plan-upgrade-callout.js";
 import { useProjectScopeOptions } from "../components/system/project-scope-controls.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { ProjectResourceEmptyState } from "../components/system/project-resource-empty-state.js";
 import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { Badge } from "../components/ui/badge.js";
@@ -106,7 +108,6 @@ export function ProjectHealthPage(): JSX.Element {
   const [historyKey, setHistoryKey] = useState("");
   const selectedHistoryKey = `${projectId}:${selectedCheckId ?? ""}`;
   const historyIsCurrent = selectedHistoryKey === historyKey;
-  const showChecksLoading = useDelayedVisibility(checks === null);
   const showResultsLoading = useDelayedVisibility(!historyIsCurrent || results === null);
   const showRollupsLoading = useDelayedVisibility(!historyIsCurrent || rollups === null);
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -583,13 +584,11 @@ export function ProjectHealthPage(): JSX.Element {
               />
             ) : null}
 
-            {showChecksLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-            ) : checks !== null && checks.length === 0 ? (
+            {checks === null ? (
+              <PendingContent className="min-h-[240px]" label="Loading health checks">
+                <TablePlaceholder variant="compact" rows={4} columns={5} />
+              </PendingContent>
+            ) : checks.length === 0 ? (
               <ProjectResourceEmptyState
                 icon={ShieldAlertIcon}
                 title="No health checks yet"

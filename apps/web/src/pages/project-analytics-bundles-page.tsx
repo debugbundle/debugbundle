@@ -13,6 +13,7 @@ import { Card, CardContent } from "../components/ui/card.js";
 import type { AnalyticsBundleInventoryQuery } from "../lib/api.js";
 import { AnalyticsSectionHeader } from "../components/system/analytics-section-header.js";
 import { CursorPaginationControls } from "../components/system/cursor-pagination-controls.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
 import { Button } from "../components/ui/button.js";
 import {
@@ -23,7 +24,6 @@ import {
   EmptyTitle
 } from "../components/ui/empty.js";
 import { Notice } from "../components/ui/notice.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import { listAnalyticsBundles } from "../lib/api.js";
 import { useCursorPagination } from "../lib/use-cursor-pagination.js";
 import type { ProjectAnalyticsContext } from "./project-analytics-layout.js";
@@ -125,7 +125,15 @@ export function ProjectAnalyticsBundlesPage(): JSX.Element {
           ) : (
             <ResourceListState
               items={pagination.items}
-              loading={<InventorySkeleton />}
+              isRefreshing={pagination.isTransitioning}
+              loading={
+                <TablePlaceholder
+                  variant="compact"
+                  rows={5}
+                  columns={5}
+                  ariaLabel="Loading project analytics bundles"
+                />
+              }
               empty={
                 <Empty>
                   <EmptyHeader>
@@ -172,16 +180,6 @@ export function ProjectAnalyticsBundlesPage(): JSX.Element {
         </TableListFooter>
       </Card>
       <Outlet context={{ ...context, createTriggerRef } satisfies AnalyticsBundlesOutletContext} />
-    </div>
-  );
-}
-
-function InventorySkeleton(): JSX.Element {
-  return (
-    <div className="flex flex-col gap-3" aria-label="Loading project analytics bundles">
-      <Skeleton className="h-12 w-full" />
-      <Skeleton className="h-12 w-full" />
-      <Skeleton className="h-12 w-full" />
     </div>
   );
 }

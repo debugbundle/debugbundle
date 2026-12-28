@@ -1,3 +1,4 @@
+import { AnalyticsAudiencesPlaceholder } from "../components/system/loading-placeholders.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import { formatAnalyticsDimensionValue } from "../lib/analytics-presentation.js";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
@@ -14,7 +15,6 @@ import {
   EmptyTitle
 } from "../components/ui/empty.js";
 import { Notice } from "../components/ui/notice.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   Table,
   TableBody,
@@ -30,6 +30,8 @@ import {
   type ProjectAnalyticsDeviceMetricsResponse,
   type ProjectAnalyticsReferrerMetricsResponse
 } from "../lib/api.js";
+import { getDashboardReadScope, peekCachedView, writeCachedView } from "../lib/api-client.js";
+import { cn } from "../lib/utils.js";
 import type { ProjectAnalyticsContext } from "./project-analytics-layout.js";
 
 interface AudienceData {
@@ -41,14 +43,23 @@ const INTEGER_FORMAT = new Intl.NumberFormat();
 
 export function ProjectAnalyticsAudiencesPage(): JSX.Element {
   const { projectId, query } = useOutletContext<ProjectAnalyticsContext>();
-  const [data, setData] = useState<AudienceData | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   const queryKey = JSON.stringify(query);
+  const cacheKey = `/v1/analytics/audiences?project=${projectId}&query=${queryKey}`;
+  const initialCached = peekCachedView<AudienceData>(cacheKey);
+  const [data, setData] = useState<AudienceData | null>(() => initialCached ?? null);
+  const [isLoading, setIsLoading] = useState(initialCached === undefined);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
-    setIsLoading(true);
+    const scope = getDashboardReadScope();
+    const cached = attempt === 0 ? peekCachedView<AudienceData>(cacheKey) : undefined;
+    if (cached !== undefined) {
+      setData(cached);
+      setIsLoading(false);
+    } else {
+      setIsLoading(true);
+    }
 
     void Promise.allSettled([
       getProjectAnalyticsDevices(projectId, query),
@@ -56,10 +67,17 @@ export function ProjectAnalyticsAudiencesPage(): JSX.Element {
     ])
       .then(([devicesResult, referrersResult]) => {
         if (!active) return;
-        setData({
+        const nextData: AudienceData = {
           devices: devicesResult.status === "fulfilled" ? devicesResult.value : null,
           referrers: referrersResult.status === "fulfilled" ? referrersResult.value : null
-        });
+        };
+        if (
+          getDashboardReadScope() === scope &&
+          (nextData.devices !== null || nextData.referrers !== null)
+        ) {
+          writeCachedView(cacheKey, nextData);
+        }
+        setData(nextData);
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -68,7 +86,7 @@ export function ProjectAnalyticsAudiencesPage(): JSX.Element {
     return () => {
       active = false;
     };
-  }, [attempt, projectId, queryKey]);
+  }, [attempt, cacheKey, projectId, queryKey]);
 
   const completeData =
     data?.devices !== null && data?.devices !== undefined && data.referrers !== null
@@ -90,8 +108,8 @@ export function ProjectAnalyticsAudiencesPage(): JSX.Element {
       />
 
       {isLoading && data === null ? (
-        <PendingContent className="min-h-44">
-          <AudienceSkeleton />
+        <PendingContent className="min-h-[380px]">
+          <AnalyticsAudiencesPlaceholder />
         </PendingContent>
       ) : null}
 
@@ -123,7 +141,13 @@ export function ProjectAnalyticsAudiencesPage(): JSX.Element {
       ) : null}
 
       {data !== null && !isEmpty && !isUnavailable ? (
-        <div className="grid gap-6 xl:grid-cols-2">
+        <div
+          aria-busy={isLoading || undefined}
+          className={cn(
+            "grid gap-6 transition-opacity duration-150 motion-reduce:transition-none xl:grid-cols-2",
+            isLoading && "pointer-events-none opacity-60"
+          )}
+        >
           {data.devices === null ? (
             <UnavailableSection message="Device and platform metrics unavailable." />
           ) : (
@@ -229,14 +253,4 @@ function AudienceSection({
 
 function UnavailableSection({ message }: { message: string }): JSX.Element {
   return <p className="text-sm text-muted-foreground">{message}</p>;
-}
-
-function AudienceSkeleton(): JSX.Element {
-  return (
-    <div className="grid gap-6 xl:grid-cols-2" aria-label="Loading audience analytics">
-      {Array.from({ length: 4 }, (_, index) => (
-        <Skeleton key={index} className="h-44 w-full" />
-      ))}
-    </div>
-  );
 }

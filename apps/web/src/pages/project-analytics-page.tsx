@@ -1,4 +1,5 @@
 import { AnalyticsUsageChart } from "../components/system/analytics-usage-chart.js";
+import { AnalyticsOverviewPlaceholder } from "../components/system/loading-placeholders.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import {
   formatAnalyticsLabel,
@@ -38,7 +39,6 @@ import {
   EmptyTitle
 } from "../components/ui/empty.js";
 import { Notice } from "../components/ui/notice.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   Table,
   TableBody,
@@ -55,6 +55,8 @@ import {
   type ProjectAnalyticsRouteMetricsResponse,
   type ProjectAnalyticsUsageSummaryResponse
 } from "../lib/api.js";
+import { getDashboardReadScope, peekCachedView, writeCachedView } from "../lib/api-client.js";
+import { cn } from "../lib/utils.js";
 import type { ProjectAnalyticsContext } from "./project-analytics-layout.js";
 
 interface AnalyticsOverviewData {
@@ -78,19 +80,30 @@ const DEVICE_ICONS = new Map([
 
 export function ProjectAnalyticsPage(): JSX.Element {
   const { projectId, query } = useOutletContext<ProjectAnalyticsContext>();
-  const [overview, setOverview] = useState<AnalyticsOverviewData | null>(null);
+  const queryKey = JSON.stringify(query);
+  const cacheKey = `/v1/analytics/overview?project=${projectId}&query=${queryKey}`;
+  const initialCached = peekCachedView<AnalyticsOverviewData>(cacheKey);
+  const [overview, setOverview] = useState<AnalyticsOverviewData | null>(
+    () => initialCached ?? null
+  );
   const [overviewError, setOverviewError] = useState(false);
   const [overviewAttempt, setOverviewAttempt] = useState(0);
-  const [isOverviewLoading, setIsOverviewLoading] = useState(false);
-  const queryKey = JSON.stringify(query);
+  const [isOverviewLoading, setIsOverviewLoading] = useState(initialCached === undefined);
   const lastRefresh = useRef(0);
 
   useEffect(() => {
     let active = true;
-    setIsOverviewLoading(true);
-    setOverviewError(false);
+    const scope = getDashboardReadScope();
     const refresh = overviewAttempt !== lastRefresh.current;
     lastRefresh.current = overviewAttempt;
+    const cached = refresh ? undefined : peekCachedView<AnalyticsOverviewData>(cacheKey);
+    if (cached !== undefined) {
+      setOverview(cached);
+      setIsOverviewLoading(false);
+    } else {
+      setIsOverviewLoading(true);
+    }
+    setOverviewError(false);
 
     void Promise.allSettled([
       getProjectAnalyticsSummary(projectId, query, {
@@ -108,14 +121,18 @@ export function ProjectAnalyticsPage(): JSX.Element {
           return;
         }
 
-        setOverview({
+        const nextOverview: AnalyticsOverviewData = {
           summary: summaryResult.value,
           routes: routesResult.status === "fulfilled" ? routesResult.value : null,
           opportunities:
             opportunitiesResult.status === "fulfilled"
               ? opportunitiesResult.value.opportunities
               : null
-        });
+        };
+        if (getDashboardReadScope() === scope) {
+          writeCachedView(cacheKey, nextOverview);
+        }
+        setOverview(nextOverview);
       })
       .finally(() => {
         if (active) setIsOverviewLoading(false);
@@ -124,7 +141,7 @@ export function ProjectAnalyticsPage(): JSX.Element {
     return () => {
       active = false;
     };
-  }, [overviewAttempt, projectId, queryKey]);
+  }, [cacheKey, overviewAttempt, projectId, queryKey]);
 
   const isEmpty =
     overview !== null &&
@@ -153,8 +170,8 @@ export function ProjectAnalyticsPage(): JSX.Element {
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {isOverviewLoading && overview === null ? (
-          <PendingContent className="min-h-44">
-            <AnalyticsOverviewSkeleton />
+          <PendingContent className="min-h-[460px]">
+            <AnalyticsOverviewPlaceholder />
           </PendingContent>
         ) : null}
 
@@ -200,7 +217,18 @@ export function ProjectAnalyticsPage(): JSX.Element {
         ) : null}
 
         {overview !== null && !isEmpty ? (
-          <AnalyticsOverviewContent overview={overview} routeFiltered={query.route !== undefined} />
+          <div
+            aria-busy={isOverviewLoading || undefined}
+            className={cn(
+              "flex flex-col gap-6 transition-opacity duration-150 motion-reduce:transition-none",
+              isOverviewLoading && "pointer-events-none opacity-60"
+            )}
+          >
+            <AnalyticsOverviewContent
+              overview={overview}
+              routeFiltered={query.route !== undefined}
+            />
+          </div>
         ) : null}
       </CardContent>
     </Card>
@@ -455,16 +483,6 @@ function MetricCard({ label, value }: { label: string; value: number }): JSX.Ele
       <p className="text-xl font-medium tabular-nums text-foreground sm:text-2xl">
         {INTEGER_FORMAT.format(value)}
       </p>
-    </div>
-  );
-}
-
-function AnalyticsOverviewSkeleton(): JSX.Element {
-  return (
-    <div className={METRIC_GRID} aria-label="Loading analytics overview">
-      {Array.from({ length: 4 }, (_, index) => (
-        <Skeleton key={index} className="h-24 w-full" />
-      ))}
     </div>
   );
 }

@@ -33,17 +33,9 @@ export function reportToneBadgeVariant(
   }
 }
 
-const TOP_ACCENT_CLASS: Record<ReportSemanticTone, string> = {
-  positive: "border-t-emerald-600 dark:border-t-emerald-400",
-  warning: "border-t-amber-500 dark:border-t-amber-400",
-  destructive: "border-t-destructive",
-  info: "border-t-chart-2",
-  neutral: "border-t-border"
-};
-
 const LEFT_ACCENT_CLASS: Record<ReportSemanticTone, string> = {
   positive: "border-l-emerald-600 dark:border-l-emerald-400",
-  warning: "border-l-amber-500 dark:border-l-amber-400",
+  warning: "border-l-amber-600 dark:border-l-amber-400",
   destructive: "border-l-destructive",
   info: "border-l-chart-2",
   neutral: "border-l-foreground/40"
@@ -51,7 +43,7 @@ const LEFT_ACCENT_CLASS: Record<ReportSemanticTone, string> = {
 
 const DOT_CLASS: Record<ReportSemanticTone, string> = {
   positive: "bg-emerald-600 dark:bg-emerald-400",
-  warning: "bg-amber-500 dark:bg-amber-400",
+  warning: "bg-amber-600 dark:bg-amber-400",
   destructive: "bg-destructive",
   info: "bg-chart-2",
   neutral: "bg-muted-foreground/50"
@@ -124,13 +116,7 @@ export function ReportKpiStrip({
       {items.map((item) => {
         const Icon = item.icon;
         return (
-          <Card
-            key={item.id}
-            className={cn(
-              "h-full gap-2 border-t-2 py-3 sm:gap-2.5 sm:py-4",
-              TOP_ACCENT_CLASS[item.tone]
-            )}
-          >
+          <Card key={item.id} className="h-full gap-2 py-3 sm:gap-2.5 sm:py-4">
             <CardHeader className="flex flex-row items-start justify-between gap-2 px-3 sm:px-4">
               <CardDescription className="text-xs font-medium">{item.label}</CardDescription>
               {Icon ? (

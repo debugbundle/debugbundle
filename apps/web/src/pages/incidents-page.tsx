@@ -14,6 +14,7 @@ import { ProjectColorTagDot } from "../components/system/project-color-tag-dot.j
 import { PageHeader } from "../components/system/page-header.js";
 import { WorkspaceIncidentsDigest } from "../components/system/workspace-incidents-digest.js";
 import { useOptionalWorkspaceProjects } from "../components/system/workspace-projects-context.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
 import {
   SelectableTableActions,
@@ -49,7 +50,6 @@ import {
   SelectTrigger,
   SelectValue
 } from "../components/ui/select.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   Table,
   TableBody,
@@ -97,6 +97,7 @@ export function IncidentsPage(): JSX.Element {
   const {
     items: incidents,
     isLoading,
+    isTransitioning,
     page,
     totalPages,
     totalCount,
@@ -119,7 +120,10 @@ export function IncidentsPage(): JSX.Element {
         totalCount: response.totalCount
       };
     },
-    [statusFilter, projectFilter, pageSize]
+    [statusFilter, projectFilter, pageSize],
+    {
+      cacheKey: `/v1/incidents?view=workspace&status=${statusFilter}&project=${projectFilter ?? "all"}&limit=${pageSize}`
+    }
   );
 
   const sortedIncidents = useMemo(() => sortIncidents(incidents, sort), [incidents, sort]);
@@ -225,12 +229,8 @@ export function IncidentsPage(): JSX.Element {
         <CardContent>
           <ResourceListState
             items={incidents}
-            loading={
-              <div className="space-y-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-            }
+            isRefreshing={isTransitioning}
+            loading={<TablePlaceholder variant="inventory" selectable rows={6} />}
             empty={
               <Empty>
                 <EmptyHeader>

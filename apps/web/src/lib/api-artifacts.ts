@@ -45,6 +45,7 @@ async function mutateIncident(path: string): Promise<IncidentRecord> {
       headers: buildBrowserSessionHeaders()
     })
   );
+  invalidateDashboardReads("/v1/incidents", "resource");
   invalidateDashboardReads("/v1/projects", "resource");
   invalidateDashboardReads("/v1/incidents/trends", "resource");
   return normalizeIncidentRecord(body.incident);
@@ -67,6 +68,7 @@ async function mutateIncidents(path: string, incidentIds: string[]): Promise<Inc
       body: JSON.stringify({ incident_ids: incidentIds })
     })
   );
+  invalidateDashboardReads("/v1/incidents", "resource");
   invalidateDashboardReads("/v1/projects", "resource");
   invalidateDashboardReads("/v1/incidents/trends", "resource");
   return body.incidents.map(normalizeIncidentRecord);
@@ -92,6 +94,7 @@ async function mutateImprovement(
     })
   );
   invalidateDashboardReads("/v1/improvements", "resource");
+  invalidateDashboardReads("/v1/projects", "resource");
   return normalizeImprovementRecord(body.improvement);
 }
 
@@ -108,6 +111,7 @@ export async function snoozeImprovement(
     })
   );
   invalidateDashboardReads("/v1/improvements", "resource");
+  invalidateDashboardReads("/v1/projects", "resource");
   return normalizeImprovementRecord(body.improvement);
 }
 

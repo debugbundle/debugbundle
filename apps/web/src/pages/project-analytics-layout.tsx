@@ -1,4 +1,3 @@
-import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 import {
   formatAnalyticsLabel,
   formatAnalyticsDimensionValue
@@ -10,6 +9,8 @@ import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 
 import { CalloutCard } from "../components/system/callout-card.js";
+import { AnalyticsLayoutPlaceholder } from "../components/system/loading-placeholders.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import {
   AnalyticsFilterPanel,
   AppliedAnalyticsFilterList,
@@ -39,13 +40,13 @@ import {
   SelectTrigger,
   SelectValue
 } from "../components/ui/select.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import { Tabs, TabsList, TabsToolbar, TabsTrigger } from "../components/ui/tabs.js";
 import {
   getProjectAnalyticsSettings,
   type AnalyticsMetricsQuery,
   type ProjectAnalyticsSettingsResponse
 } from "../lib/api.js";
+import { peekProjectAnalyticsSettings } from "../lib/api-analytics.js";
 
 export interface ProjectAnalyticsContext {
   canManageFlows?: boolean;
@@ -81,18 +82,20 @@ export function ProjectAnalyticsLayout(): JSX.Element {
   const { project, projectId, projectPath } = useOutletContext<ProjectContext>();
   const location = useLocation();
   const navigate = useNavigate();
-  const [settings, setSettings] = useState<ProjectAnalyticsSettingsResponse | null>(null);
+  const [settings, setSettings] = useState<ProjectAnalyticsSettingsResponse | null>(
+    () => peekProjectAnalyticsSettings(projectId) ?? null
+  );
   const [settingsError, setSettingsError] = useState(false);
   const [settingsAttempt, setSettingsAttempt] = useState(0);
   const [draftFilters, setDraftFilters] = useState(defaultFilters);
   const [filters, setFilters] = useState(defaultFilters);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
-  const showLoading = useDelayedVisibility(settings === null && !settingsError);
   const scopeOptions = useProjectScopeOptions(projectId, project.environment_default);
 
   useEffect(() => {
     let active = true;
-    setSettings(null);
+    const cached = peekProjectAnalyticsSettings(projectId);
+    setSettings(cached ?? null);
     setSettingsError(false);
 
     void getProjectAnalyticsSettings(projectId)
@@ -182,9 +185,9 @@ export function ProjectAnalyticsLayout(): JSX.Element {
   if (settings === null) {
     if (!settingsError)
       return (
-        <div className="min-h-44" aria-busy="true">
-          {showLoading && <ProjectAnalyticsLayoutSkeleton />}
-        </div>
+        <PendingContent className="min-h-[520px]" label="Loading project analytics">
+          <AnalyticsLayoutPlaceholder />
+        </PendingContent>
       );
     return (
       <Notice title="Analytics settings unavailable" tone="destructive">
@@ -519,18 +522,4 @@ function resolveAnalyticsSection(pathname: string): AnalyticsSection {
   if (pathname.endsWith("/opportunities")) return "opportunities";
   if (pathname.includes("/analytics/bundles")) return "bundles";
   return "overview";
-}
-
-function ProjectAnalyticsLayoutSkeleton(): JSX.Element {
-  return (
-    <div className="flex flex-col gap-4" aria-label="Loading project analytics">
-      <Skeleton className="h-8 w-72 max-w-full" />
-      <Skeleton className="h-20 w-full" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }, (_, index) => (
-          <Skeleton key={index} className="h-24 w-full" />
-        ))}
-      </div>
-    </div>
-  );
 }

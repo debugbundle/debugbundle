@@ -13,13 +13,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.js";
+import { Skeleton } from "../ui/skeleton.js";
 import {
   listProjectAvailabilityCheckDailyRollups,
   listProjectAvailabilityChecks,
   listProjects,
+  peekProjects,
   type AvailabilityCheckDailyRollupRecord,
   type ProjectRecord
 } from "../../lib/api.js";
+import { peekCachedView, writeCachedView } from "../../lib/api-client.js";
+import { useOptionalWorkspaceProjects } from "./workspace-projects-context.js";
 import {
   summarizeHealthStatusToday,
   type HealthStatusTodaySummary
@@ -127,14 +131,38 @@ async function aggregateProjectMetrics(
   };
 }
 
+const DASHBOARD_HEALTH_SUMMARY_CACHE_KEY = "/v1/projects?view=dashboard-health-summary";
+
 export function useDashboardMetrics(): {
   projects: ProjectRecord[] | null;
   metrics: DashboardMetrics | null;
   refreshMetrics: (background?: boolean) => Promise<void>;
 } {
-  const [projects, setProjects] = useState<ProjectRecord[] | null>(null);
-  const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
+  const workspaceProjects = useOptionalWorkspaceProjects();
+  const initialProjects = workspaceProjects?.projects ?? peekProjects() ?? null;
+  const [projects, setProjects] = useState<ProjectRecord[] | null>(() => initialProjects);
+  const [metrics, setMetrics] = useState<DashboardMetrics | null>(() => {
+    if (initialProjects === null) return null;
+    return {
+      ...incidentTotals(initialProjects),
+      healthStatusToday: peekCachedView<HealthStatusTodaySummary>(
+        DASHBOARD_HEALTH_SUMMARY_CACHE_KEY
+      )
+    };
+  });
   const pending = useRef<symbol | null>(null);
+
+  useEffect(() => {
+    const contextProjects = workspaceProjects?.projects;
+    if (contextProjects === null || contextProjects === undefined) return;
+    setProjects(contextProjects);
+    setMetrics((previous) => ({
+      ...incidentTotals(contextProjects),
+      healthStatusToday:
+        previous?.healthStatusToday ??
+        peekCachedView<HealthStatusTodaySummary>(DASHBOARD_HEALTH_SUMMARY_CACHE_KEY)
+    }));
+  }, [workspaceProjects?.projects]);
 
   const refreshMetrics = useCallback(async (background = false): Promise<void> => {
     if (pending.current !== null) return;
@@ -152,6 +180,9 @@ export function useDashboardMetrics(): {
       }));
       const next = await aggregateProjectMetrics(projects, isCurrent, background);
       if (!isCurrent()) return;
+      if (next.healthComplete && next.metrics.healthStatusToday) {
+        writeCachedView(DASHBOARD_HEALTH_SUMMARY_CACHE_KEY, next.metrics.healthStatusToday, 60_000);
+      }
       setMetrics((previous) => ({
         ...next.metrics,
         healthStatusToday:
@@ -349,21 +380,32 @@ export function OverviewStatCard({
         <CardDescription className="text-xs sm:text-sm">{title}</CardDescription>
         <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       </CardHeader>
-      <CardContent className="grid flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr] gap-y-1 px-3 sm:gap-y-2 sm:px-4">
+      <CardContent className="grid flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(1.25rem,1fr)] gap-y-1 px-3 sm:grid-rows-[auto_minmax(1.5rem,1fr)] sm:gap-y-2 sm:px-4">
         <CardTitle className="col-start-1 row-start-1 text-xl tabular-nums sm:col-span-2 sm:text-2xl">
-          {value?.toLocaleString() ?? "—"}
+          {value !== undefined ? (
+            value.toLocaleString()
+          ) : (
+            <>
+              <Skeleton className="h-7 w-14 sm:h-8 sm:w-16" />
+              <span className="sr-only">Loading {title.toLowerCase()}</span>
+            </>
+          )}
         </CardTitle>
-        <div className="col-span-2 col-start-1 row-start-2 flex items-end self-end sm:col-span-1">
+        <div className="col-span-2 col-start-1 row-start-2 flex min-h-5 items-end self-end sm:col-span-1 sm:min-h-6">
           {delta == null ? (
-            <p className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
-              {healthIndicator && (
-                <span
-                  aria-hidden="true"
-                  className={`size-2 shrink-0 rounded-full ${healthIndicator}`}
-                />
-              )}
-              {description ?? "Loading…"}
-            </p>
+            description !== undefined ? (
+              <p className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
+                {healthIndicator && (
+                  <span
+                    aria-hidden="true"
+                    className={`size-2 shrink-0 rounded-full ${healthIndicator}`}
+                  />
+                )}
+                {description}
+              </p>
+            ) : (
+              <Skeleton className="h-3.5 w-28" />
+            )
           ) : (
             <Delta amount={delta} period={period} today={today} />
           )}

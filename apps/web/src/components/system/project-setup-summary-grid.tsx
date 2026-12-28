@@ -24,6 +24,7 @@ import {
   type WebhookRecord,
   type WeeklyReportChannelRecord
 } from "../../lib/api.js";
+import { getDashboardReadScope, peekCachedView, writeCachedView } from "../../lib/api-client.js";
 import { Badge } from "../ui/badge.js";
 import { Skeleton } from "../ui/skeleton.js";
 
@@ -58,14 +59,16 @@ interface ProjectSetupSummaryState {
 }
 
 export function ProjectSetupSummaryGrid({ project }: { project: ProjectRecord }): JSX.Element {
-  const [summary, setSummary] = useState<ProjectSetupSummaryState>(() =>
-    buildLoadingProjectSetupSummary()
+  const cacheKey = `/v1/projects/${project.project_id}/setup-summary?plan=${project.organization_plan}`;
+  const [summary, setSummary] = useState<ProjectSetupSummaryState>(
+    () => peekCachedView<ProjectSetupSummaryState>(cacheKey) ?? buildLoadingProjectSetupSummary()
   );
 
   useEffect(() => {
     let isActive = true;
-
-    setSummary(buildLoadingProjectSetupSummary());
+    const scope = getDashboardReadScope();
+    const cached = peekCachedView<ProjectSetupSummaryState>(cacheKey);
+    setSummary(cached ?? buildLoadingProjectSetupSummary());
 
     void (async () => {
       const [
@@ -96,7 +99,7 @@ export function ProjectSetupSummaryGrid({ project }: { project: ProjectRecord })
         return;
       }
 
-      setSummary({
+      const nextSummary: ProjectSetupSummaryState = {
         alerts: toSummaryLoadState(alertsResult),
         analytics: toSummaryLoadState(analyticsResult),
         webhooks: toSummaryLoadState(webhooksResult),
@@ -106,13 +109,17 @@ export function ProjectSetupSummaryGrid({ project }: { project: ProjectRecord })
         improvementSettings: toSummaryLoadState(improvementSettingsResult),
         weeklyReports: toSummaryLoadState(weeklyReportsResult),
         github: toSummaryLoadState(githubResult)
-      });
+      };
+      if (getDashboardReadScope() === scope) {
+        writeCachedView(cacheKey, nextSummary, 60_000);
+      }
+      setSummary(nextSummary);
     })();
 
     return () => {
       isActive = false;
     };
-  }, [project.organization_plan, project.project_id]);
+  }, [cacheKey, project.organization_plan, project.project_id]);
 
   if (isProjectSetupSummaryLoading(summary)) {
     return <ProjectSetupSummarySkeleton />;
@@ -195,9 +202,15 @@ function ProjectSetupSummarySkeleton(): JSX.Element {
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {Array.from({ length: 9 }, (_, index) => (
         <div key={index} className="rounded-lg border border-border/80 bg-background/60 p-4">
-          <Skeleton className="h-3 w-24" />
-          <Skeleton className="mt-3 h-7 w-28" />
-          <Skeleton className="mt-3 h-4 w-full" />
+          <Skeleton className="h-3.5 w-24" />
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <Skeleton className="h-6 w-24" />
+            <Skeleton className="h-5 w-16 rounded-full" />
+          </div>
+          <div className="mt-3 space-y-2">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-3/4" />
+          </div>
         </div>
       ))}
     </div>

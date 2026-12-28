@@ -348,6 +348,8 @@ describe("web app - auth routes", () => {
     await user.type(screen.getByLabelText(/six-digit code/i), "123456");
     await user.click(screen.getByRole("button", { name: /^verify code$/i }));
 
+    await screen.findByRole("dialog", { name: "Welcome to DebugBundle" });
+    await user.keyboard("{Escape}");
     expect(await screen.findByRole("heading", { name: /incidents today/i })).toBeInTheDocument();
   });
 
@@ -501,6 +503,8 @@ describe("web app - auth routes", () => {
     await user.type(await screen.findByLabelText(/six-digit code/i), "654321");
     await user.click(screen.getByRole("button", { name: /^verify code$/i }));
 
+    await screen.findByRole("dialog", { name: "Welcome to DebugBundle" });
+    await user.keyboard("{Escape}");
     expect(await screen.findByRole("heading", { name: /incidents today/i })).toBeInTheDocument();
   });
 

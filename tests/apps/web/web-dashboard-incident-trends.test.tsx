@@ -297,3 +297,125 @@ it.each([
     ).toHaveLength(1);
   }
 );
+
+it("reserves the dashboard incident strip while loading and hydrates synchronously on return without layout collapse", async () => {
+  vi.stubGlobal("innerWidth", 1280);
+  let deliverTrends!: (response: Response) => void;
+  let trendsCalls = 0;
+  const item = createIncident({
+    first_seen_at: new Date().toISOString(),
+    last_seen_at: new Date().toISOString(),
+    title: "Checkout timed out"
+  });
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = requestUrl(input);
+      if (url.endsWith("/v1/auth/session")) return jsonResponse(200, { session: createSession() });
+      if (url.endsWith("/v1/projects"))
+        return jsonResponse(200, {
+          projects: [
+            createProject({
+              project_id: "p1",
+              name: "Store",
+              metrics: { open_incidents: 4, regressed_incidents: 1, attention_incidents_today: 2 }
+            })
+          ]
+        });
+      if (url.includes("/v1/incidents/trends?")) {
+        trendsCalls += 1;
+        if (trendsCalls === 1) {
+          return new Promise<Response>((resolve) => {
+            deliverTrends = resolve;
+          });
+        }
+        return jsonResponse(200, {
+          today: 2,
+          projects: [{ project_id: "p1", count: 2 }],
+          days: [
+            { day: "2026-11-25", count: 4 },
+            { day: "2026-11-26", count: 2 }
+          ],
+          month_days: [
+            { day: "2026-10-26", count: 1 },
+            { day: "2026-11-26", count: 2 }
+          ],
+          week: { active_delta: -2, regressed_delta: 0, attention: 3 },
+          month: { active_delta: 4, regressed_delta: 1, attention: 0 },
+          month_allowed: true
+        });
+      }
+      if (url.includes("/availability-checks?"))
+        return jsonResponse(200, { checks: [{ check_id: "ok", status: "passing" }] });
+      if (url.includes("/daily-rollups?")) return jsonResponse(200, { rollups: [] });
+      if (url.includes("/v1/improvements?")) return jsonResponse(200, { total_count: 3 });
+      if (url.includes("/v1/organizations/org_123/reports?"))
+        return jsonResponse(200, {
+          next_cursor: null,
+          runs: [
+            {
+              id: "report_123",
+              status: "ready",
+              published_at: new Date().toISOString(),
+              expires_at: new Date(Date.now() + 86_400_000).toISOString()
+            }
+          ]
+        });
+      if (url.includes("/v1/incidents?"))
+        return jsonResponse(200, { incidents: [item], next_cursor: null });
+      return jsonResponse(404, {});
+    })
+  );
+
+  const { container } = render(<App initialEntries={["/dashboard"]} />);
+
+  expect(await screen.findByRole("link", { name: "Checkout timed out" })).toBeVisible();
+  await waitFor(() => expect(trendsCalls).toBe(1));
+
+  // While trends are still in flight, the strip reserves its 3-column card slot instead of collapsing to 0px
+  expect(screen.getByRole("link", { name: "3 improvements to review" })).toBeVisible();
+  const stripCard = screen
+    .getByRole("link", { name: "3 improvements to review" })
+    .closest('[data-slot="card"]');
+  expect(stripCard).not.toBeNull();
+  expect(stripCard).toHaveClass("lg:grid", "lg:grid-cols-3");
+  expect(stripCard?.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+
+  deliverTrends(
+    jsonResponse(200, {
+      today: 2,
+      projects: [{ project_id: "p1", count: 2 }],
+      days: [
+        { day: "2026-11-25", count: 4 },
+        { day: "2026-11-26", count: 2 }
+      ],
+      month_days: [
+        { day: "2026-10-26", count: 1 },
+        { day: "2026-11-26", count: 2 }
+      ],
+      week: { active_delta: -2, regressed_delta: 0, attention: 3 },
+      month: { active_delta: 4, regressed_delta: 1, attention: 0 },
+      month_allowed: true
+    })
+  );
+
+  expect(
+    await screen.findByRole("heading", { name: "Today’s incidents by project" })
+  ).toBeVisible();
+
+  // Navigate to Incidents and back to Dashboard: insights, strip, sparkline and header control render synchronously
+  fireEvent.click(screen.getByRole("link", { name: "Incidents" }));
+  expect(await screen.findByRole("heading", { name: /incident inventory/i })).toBeVisible();
+
+  fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+  expect(screen.getByRole("heading", { name: "Today’s incidents by project" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "3 improvements to review" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "1 new report" })).toBeVisible();
+  expect(screen.getByRole("img", { name: /^Daily incidents.*last 7 days/i })).toBeVisible();
+  expect(
+    within(screen.getByRole("banner")).getByRole("combobox", { name: "Compare with" })
+  ).toBeVisible();
+  expect(container.querySelector('[data-slot="dashboard-incident-strip-placeholder"]')).toBeNull();
+  expect(container.querySelector('[data-slot="table-placeholder"]')).toBeNull();
+});

@@ -21,6 +21,7 @@ import {
 } from "../components/system/table-timestamp-cell.js";
 import { inventoryTitle } from "../lib/inventory-title.js";
 import { BoundedTableTitle } from "../components/system/bounded-table-title.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
 import {
   SelectableTableActions,
@@ -59,7 +60,6 @@ import {
   SelectTrigger,
   SelectValue
 } from "../components/ui/select.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "../components/ui/table.js";
 import {
   bulkReopenIncidents,
@@ -99,6 +99,7 @@ export function ProjectIncidentsPage(): JSX.Element {
   const {
     items: incidents,
     isLoading,
+    isTransitioning,
     page,
     totalPages,
     totalCount,
@@ -122,7 +123,10 @@ export function ProjectIncidentsPage(): JSX.Element {
         totalCount: response.totalCount
       };
     },
-    [projectId, statusFilter, pageSize, attentionAfter]
+    [projectId, statusFilter, pageSize, attentionAfter],
+    {
+      cacheKey: `/v1/incidents?view=project&project=${projectId}&status=${statusFilter}&limit=${pageSize}&attention=${attentionAfter ?? "all"}`
+    }
   );
   const sortedIncidents = useMemo(() => sortProjectIncidents(incidents, sort), [incidents, sort]);
   const emptyState = getProjectIncidentEmptyState(statusFilter);
@@ -240,11 +244,9 @@ export function ProjectIncidentsPage(): JSX.Element {
         <CardContent>
           <ResourceListState
             items={incidents}
+            isRefreshing={isTransitioning}
             loading={
-              <div className="space-y-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
+              <TablePlaceholder variant="inventory" selectable showProjectColumn={false} rows={6} />
             }
             empty={
               <Empty>
@@ -376,6 +378,7 @@ export function ProjectBundlesPage(): JSX.Element {
   const {
     items: incidents,
     isLoading,
+    isTransitioning,
     page,
     totalPages,
     totalCount,
@@ -398,7 +401,10 @@ export function ProjectBundlesPage(): JSX.Element {
         totalCount: response.totalCount
       };
     },
-    [projectId, statusFilter, pageSize]
+    [projectId, statusFilter, pageSize],
+    {
+      cacheKey: `/v1/incidents?view=project-bundles&project=${projectId}&status=${statusFilter}&limit=${pageSize}`
+    }
   );
   const sortedIncidents = useMemo(() => sortProjectBundles(incidents, sort), [incidents, sort]);
   const emptyState = getProjectBundleEmptyState(statusFilter);
@@ -460,11 +466,9 @@ export function ProjectBundlesPage(): JSX.Element {
         <CardContent>
           <ResourceListState
             items={incidents}
+            isRefreshing={isTransitioning}
             loading={
-              <div className="space-y-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
+              <TablePlaceholder variant="inventory" selectable showProjectColumn={false} rows={6} />
             }
             empty={
               <Empty>

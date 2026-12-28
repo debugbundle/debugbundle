@@ -13,7 +13,6 @@ import {
 } from "../../lib/api-security.js";
 import { inventoryTitle } from "../../lib/inventory-title.js";
 import { showErrorToast, showSuccessToast } from "../../lib/notify.js";
-import { useDelayedVisibility } from "../../lib/use-delayed-visibility.js";
 import { Badge } from "../ui/badge.js";
 import { Button } from "../ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.js";
@@ -26,10 +25,11 @@ import {
   SelectTrigger,
   SelectValue
 } from "../ui/select.js";
-import { Skeleton } from "../ui/skeleton.js";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.js";
 import { CursorPaginationControls } from "./cursor-pagination-controls.js";
+import { TablePlaceholder } from "./loading-placeholders.js";
 import { MetadataSeparator } from "./metadata-separator.js";
+import { PendingContent } from "./pending-content.js";
 import { ProjectResourceEmptyState } from "./project-resource-empty-state.js";
 import {
   findingLabel,
@@ -84,7 +84,6 @@ export function SecurityCard({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState<"resolve" | "reopen" | null>(null);
-  const showLoading = useDelayedVisibility(isLoading && data === null);
   const generation = useRef(0);
 
   useEffect(() => {
@@ -219,13 +218,9 @@ export function SecurityCard({
           ) : null}
 
           {data === null ? (
-            showLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-            ) : null
+            <PendingContent className="min-h-[280px]" label="Loading security findings">
+              <TablePlaceholder variant="inventory" selectable showProjectColumn={false} rows={4} />
+            </PendingContent>
           ) : findings.length === 0 ? (
             <ProjectResourceEmptyState
               icon={ShieldCheckIcon}

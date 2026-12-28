@@ -249,6 +249,9 @@ export function createDevMockApi(scenario: PreviewScenario = "storefront") {
           );
           const open = incidents.filter((row) => row["status"] === "open").length;
           const regressed = incidents.filter((row) => row["status"] === "regressed").length;
+          const openImprovements = data.improvements.filter(
+            (row) => row["project_id"] === project["project_id"] && row["status"] === "open"
+          ).length;
           return {
             ...project,
             metrics: {
@@ -256,6 +259,7 @@ export function createDevMockApi(scenario: PreviewScenario = "storefront") {
               ...objectSchema.parse(project["metrics"]),
               open_incidents: open,
               regressed_incidents: regressed,
+              open_improvements: openImprovements,
               attention_incidents_today: incidents.filter((row) =>
                 [row["first_seen_at"], row["regressed_at"]].some(
                   (at) =>

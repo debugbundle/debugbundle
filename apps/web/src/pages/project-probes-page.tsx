@@ -14,6 +14,8 @@ import {
   ProjectScopeSelect,
   useProjectScopeOptions
 } from "../components/system/project-scope-controls.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
+import { PendingContent } from "../components/system/pending-content.js";
 import { ProjectResourceEmptyState } from "../components/system/project-resource-empty-state.js";
 import { ProjectTabActions, type ProjectContext } from "../components/system/project-layout.js";
 import { Badge } from "../components/ui/badge.js";
@@ -29,7 +31,6 @@ import { Dialog, DialogTrigger } from "../components/ui/dialog.js";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "../components/ui/field.js";
 import { Input } from "../components/ui/input.js";
 import { Notice } from "../components/ui/notice.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import {
   Table,
   TableBody,
@@ -47,7 +48,6 @@ import {
   type ProbeActivationRecord
 } from "../lib/api.js";
 import { showErrorToast, showSuccessToast } from "../lib/notify.js";
-import { useDelayedVisibility } from "../lib/use-delayed-visibility.js";
 
 const DEFAULT_PASSIVE_TTL_SECONDS = "300";
 const DEFAULT_TRIGGER_TTL_SECONDS = "86400";
@@ -56,7 +56,6 @@ export function ProjectProbesPage(): JSX.Element {
   const { project } = useOutletContext<ProjectContext>();
   const { pending: isActivating, run: runActivate } = usePendingAction();
   const [activations, setActivations] = useState<ProbeActivationRecord[] | null>(null);
-  const showActivationsLoading = useDelayedVisibility(activations === null);
   const [isActivateOpen, setIsActivateOpen] = useState(false);
   const [labelPattern, setLabelPattern] = useState("");
   const [service, setService] = useState("*");
@@ -300,12 +299,9 @@ export function ProjectProbesPage(): JSX.Element {
               {loadErrorMessage}
             </Notice>
           ) : activations === null ? (
-            showActivationsLoading ? (
-              <div className="space-y-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-            ) : null
+            <PendingContent className="min-h-[240px]" label="Loading remote probes">
+              <TablePlaceholder variant="compact" rows={4} columns={5} />
+            </PendingContent>
           ) : activations.length === 0 ? (
             <ProjectResourceEmptyState
               icon={RadarIcon}

@@ -13,6 +13,7 @@ export function normalizeProjectRecord(
     metrics: {
       open_incidents: project.metrics?.open_incidents ?? 0,
       regressed_incidents: project.metrics?.regressed_incidents ?? 0,
+      open_improvements: project.metrics?.open_improvements ?? 0,
       attention_incidents_today:
         project.metrics?.attention_incidents_today ?? project.metrics?.opened_incidents_today ?? 0,
       opened_incidents_today: project.metrics?.opened_incidents_today ?? 0,

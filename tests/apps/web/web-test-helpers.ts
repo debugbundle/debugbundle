@@ -55,6 +55,7 @@ export interface ProjectRecord {
   metrics: {
     open_incidents: number;
     regressed_incidents: number;
+    open_improvements: number;
     attention_incidents_today: number;
     opened_incidents_today: number;
     opened_incidents_month: number;
@@ -354,6 +355,7 @@ export function createProject(
   const defaultMetrics: ProjectRecord["metrics"] = {
     open_incidents: 3,
     regressed_incidents: 1,
+    open_improvements: 0,
     attention_incidents_today: 1,
     opened_incidents_today: 1,
     opened_incidents_month: 5,

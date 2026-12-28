@@ -49,12 +49,20 @@ const DASHBOARD_READ_FRESHNESS = {
   history: 300_000
 } as const;
 const MAX_DASHBOARD_READS = 256;
+const MAX_CACHED_VIEWS = 64;
+const DEFAULT_CACHED_VIEW_TTL_MS = 30_000;
 const MAX_CONCURRENT_DASHBOARD_READS = 4;
 interface DashboardRead {
   pending?: Promise<unknown>;
   result?: { value: unknown; freshUntil: number };
 }
+interface CachedViewEntry {
+  value: unknown;
+  freshUntil: number;
+  scope: number;
+}
 const dashboardReads = new Map<string, DashboardRead>();
+const cachedViews = new Map<string, CachedViewEntry>();
 let dashboardReadScope = 0;
 let dashboardRateLimitedUntil = 0;
 let dashboardReadSlots: { active: number; waiting: Array<() => void> } = { active: 0, waiting: [] };
@@ -64,13 +72,19 @@ export function invalidateDashboardReads(
   path: string,
   scope: "resource" | "subtree" = "subtree"
 ): void {
+  const matches = (key: string): boolean =>
+    key === path ||
+    key.startsWith(`${path}?`) ||
+    (scope === "subtree" && key.startsWith(`${path}/`));
+
   for (const key of dashboardReads.keys()) {
-    if (
-      key === path ||
-      key.startsWith(`${path}?`) ||
-      (scope === "subtree" && key.startsWith(`${path}/`))
-    ) {
+    if (matches(key)) {
       dashboardReads.delete(key);
+    }
+  }
+  for (const key of cachedViews.keys()) {
+    if (matches(key)) {
+      cachedViews.delete(key);
     }
   }
 }
@@ -80,6 +94,59 @@ export function clearDashboardReads(): void {
   dashboardReadScope += 1;
   dashboardReadSlots = { active: 0, waiting: [] };
   dashboardReads.clear();
+  cachedViews.clear();
+}
+
+export function getDashboardReadScope(): number {
+  return dashboardReadScope;
+}
+
+/** Synchronously read a cached dashboard GET so returning to a tab renders without a blank frame. */
+export function peekDashboardJson<T>(
+  path: string,
+  options: { allowStale?: boolean } = {}
+): T | undefined {
+  const snapshot = getBrowserSessionSnapshot();
+  if (snapshot.session === null) return undefined;
+  const entry = dashboardReads.get(path);
+  if (!entry?.result) return undefined;
+  if (options.allowStale || entry.result.freshUntil > Date.now()) {
+    return entry.result.value as T;
+  }
+  return undefined;
+}
+
+/** Synchronously read a cached view snapshot fenced to the current authenticated session scope. */
+export function peekCachedView<T>(key: string): T | undefined {
+  const snapshot = getBrowserSessionSnapshot();
+  if (snapshot.session === null) return undefined;
+  const entry = cachedViews.get(key);
+  if (!entry || entry.scope !== dashboardReadScope) return undefined;
+  if (entry.freshUntil <= Date.now()) {
+    cachedViews.delete(key);
+    return undefined;
+  }
+  return entry.value as T;
+}
+
+/** Store a bounded view snapshot for instant tab/page return shifts. */
+export function writeCachedView<T>(
+  key: string,
+  value: T,
+  ttlMs = DEFAULT_CACHED_VIEW_TTL_MS
+): void {
+  const snapshot = getBrowserSessionSnapshot();
+  if (snapshot.session === null) return;
+  cachedViews.delete(key);
+  cachedViews.set(key, {
+    value,
+    freshUntil: Date.now() + ttlMs,
+    scope: dashboardReadScope
+  });
+  if (cachedViews.size > MAX_CACHED_VIEWS) {
+    const oldest = cachedViews.keys().next().value;
+    if (oldest !== undefined) cachedViews.delete(oldest);
+  }
 }
 
 function resetDashboardReads(): void {

@@ -14,13 +14,13 @@ import {
   EmptyMedia,
   EmptyTitle
 } from "../ui/empty.js";
-import { Skeleton } from "../ui/skeleton.js";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.js";
 import { CreateProjectDialog } from "./create-project-dialog.js";
+import { TablePlaceholder } from "./loading-placeholders.js";
+import { PendingContent } from "./pending-content.js";
 import { ProjectNameWithAccessIndicator } from "./project-name-with-access-indicator.js";
 import type { ProjectRecord } from "../../lib/api.js";
 import { getActiveIncidentCount } from "../../lib/project-metrics.js";
-import { useDelayedVisibility } from "../../lib/use-delayed-visibility.js";
 
 export function RecentProjectsTable({
   projects
@@ -32,7 +32,6 @@ export function RecentProjectsTable({
     () => projects && [...projects].sort((left, right) => left.name.localeCompare(right.name)),
     [projects]
   );
-  const showProjectsLoading = useDelayedVisibility(sortedProjects === null);
 
   return (
     <div>
@@ -42,13 +41,9 @@ export function RecentProjectsTable({
         </CardHeader>
         <CardContent>
           {sortedProjects === null ? (
-            showProjectsLoading ? (
-              <div className="flex flex-col gap-3">
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-              </div>
-            ) : null
+            <PendingContent className="min-h-[240px]" label="Loading projects" delayMs={0}>
+              <TablePlaceholder variant="projects" rows={4} />
+            </PendingContent>
           ) : sortedProjects.length === 0 ? (
             <Empty>
               <EmptyHeader>

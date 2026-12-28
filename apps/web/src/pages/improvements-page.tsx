@@ -1,7 +1,7 @@
 import { inventoryTitle } from "../lib/inventory-title.js";
 import { ChevronRightIcon, SparklesIcon } from "lucide-react";
-import { useMemo, useState, type MouseEvent } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useMemo, useRef, useState, type MouseEvent } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { getTierCapabilities } from "../../../../packages/shared-types/src/index.js";
 
 import { CursorPaginationControls } from "../components/system/cursor-pagination-controls.js";
@@ -15,6 +15,9 @@ import {
 import { ProjectColorTagDot } from "../components/system/project-color-tag-dot.js";
 import { HostedImprovementsUpgradeCallout } from "../components/system/hosted-improvements-upgrade-callout.js";
 import { PageHeader } from "../components/system/page-header.js";
+import { WorkspaceImprovementsDigest } from "../components/system/workspace-improvements-digest.js";
+import { useOptionalWorkspaceProjects } from "../components/system/workspace-projects-context.js";
+import { TablePlaceholder } from "../components/system/loading-placeholders.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
 import {
   SelectableTableActions,
@@ -50,7 +53,6 @@ import {
   SelectTrigger,
   SelectValue
 } from "../components/ui/select.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs.js";
 import {
   Table,
@@ -74,9 +76,30 @@ import { useSession } from "../lib/session.js";
 export function ImprovementsPage(): JSX.Element {
   const navigate = useNavigate();
   const location = useLocation();
+  const workspaceProjects = useOptionalWorkspaceProjects();
+  const [query, setQuery] = useSearchParams();
   const activeView = location.pathname.endsWith("/reviews") ? "reviews" : "opportunities";
+  const lastOpportunitiesSearchRef = useRef("");
+  if (activeView === "opportunities") {
+    lastOpportunitiesSearchRef.current = location.search;
+  }
   const { session } = useSession();
-  const [statusFilter, setStatusFilter] = useState<ImprovementStatusFilter>("open");
+  const statusFilter =
+    IMPROVEMENT_STATUS_FILTER_OPTIONS.find((option) => option.value === query.get("status"))
+      ?.value ?? "open";
+  const projectFilter = query.get("project_id");
+  function setStatusFilter(status: ImprovementStatusFilter): void {
+    const next = new URLSearchParams(query);
+    if (status === "open") next.delete("status");
+    else next.set("status", status);
+    setQuery(next, { replace: true });
+  }
+  function setProjectFilter(projectId: string | null): void {
+    const next = new URLSearchParams(query);
+    if (projectId === null) next.delete("project_id");
+    else next.set("project_id", projectId);
+    setQuery(next, { replace: true });
+  }
   const [pageSize, setPageSize] = useState(20);
   const [sort, setSort] = useState<SortState<ImprovementSortField>>({
     field: "last_detected_at",
@@ -89,6 +112,7 @@ export function ImprovementsPage(): JSX.Element {
   const {
     items: improvements,
     isLoading,
+    isTransitioning,
     page,
     totalPages,
     totalCount,
@@ -109,7 +133,8 @@ export function ImprovementsPage(): JSX.Element {
       const response = await listImprovements({
         limit: pageSize,
         ...(cursor === null ? {} : { cursor }),
-        ...(statusFilter === "all" ? {} : { status: statusFilter })
+        ...(statusFilter === "all" ? {} : { status: statusFilter }),
+        ...(projectFilter === null ? {} : { projectId: projectFilter })
       });
       return {
         items: response.improvements,
@@ -118,8 +143,17 @@ export function ImprovementsPage(): JSX.Element {
         totalCount: response.totalCount
       };
     },
-    [statusFilter, hostedImprovementsEnabled, pageSize]
+    [statusFilter, projectFilter, hostedImprovementsEnabled, pageSize],
+    hostedImprovementsEnabled
+      ? {
+          cacheKey: `/v1/improvements?view=workspace&status=${statusFilter}&project=${projectFilter ?? "all"}&limit=${pageSize}`
+        }
+      : {}
   );
+
+  async function handleRefreshImprovements(): Promise<void> {
+    await Promise.all([refreshPage(), workspaceProjects?.refreshProjects({ refresh: true })]);
+  }
 
   const sortedImprovements = useMemo(
     () => sortImprovements(improvements, sort),
@@ -163,7 +197,7 @@ export function ImprovementsPage(): JSX.Element {
 
       if (successCount > 0) {
         selection.clearSelection();
-        await refreshPage();
+        await handleRefreshImprovements();
       }
 
       if (successCount === improvementsToUpdate.length) {
@@ -190,7 +224,11 @@ export function ImprovementsPage(): JSX.Element {
       <Tabs
         value={activeView}
         onValueChange={(value) => {
-          void navigate(value === "reviews" ? "/improvements/reviews" : "/improvements");
+          void navigate(
+            value === "reviews"
+              ? "/improvements/reviews"
+              : { pathname: "/improvements", search: lastOpportunitiesSearchRef.current }
+          );
         }}
         className="gap-6"
       >
@@ -198,128 +236,130 @@ export function ImprovementsPage(): JSX.Element {
           <TabsTrigger value="opportunities">Opportunities</TabsTrigger>
           <TabsTrigger value="reviews">Weekly reviews</TabsTrigger>
         </TabsList>
-        <TabsContent value="opportunities" className="min-w-0 space-y-4">
+        <TabsContent value="opportunities" className="min-w-0 space-y-6">
           {!hostedImprovementsEnabled ? (
             <HostedImprovementsUpgradeCallout scope="workspace" />
           ) : (
-            <Card className="min-w-0">
-              <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex w-full items-center justify-between gap-3 sm:w-auto">
-                  <CardTitle id="workspace-improvements-title" tabIndex={-1}>
-                    {inventoryTitle("Improvement inventory", totalCount)}
-                  </CardTitle>
-                  <TableRefreshButton
-                    isLoading={isLoading}
-                    onRefresh={refreshPage}
-                    mobileIconOnly
-                    className="shrink-0 sm:hidden"
-                  />
-                </div>
-                <div className="flex w-full items-center gap-2 sm:w-auto sm:justify-end">
-                  <TableRefreshButton
-                    isLoading={isLoading}
-                    onRefresh={refreshPage}
-                    className="hidden sm:inline-flex"
-                  />
-                  <label
-                    id="workspace-improvements-status-filter-label"
-                    htmlFor="workspace-improvements-status-filter"
-                    className="sr-only sm:not-sr-only sm:text-sm sm:font-medium sm:text-foreground"
-                  >
-                    Status
-                  </label>
-                  <Select
-                    value={statusFilter}
-                    onValueChange={(value) => setStatusFilter(value as ImprovementStatusFilter)}
-                  >
-                    <SelectTrigger
-                      id="workspace-improvements-status-filter"
-                      aria-labelledby="workspace-improvements-status-filter-label workspace-improvements-status-filter"
-                      className="w-full sm:w-fit sm:min-w-40"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {IMPROVEMENT_STATUS_FILTER_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <ResourceListState
-                  items={improvements}
-                  loading={
-                    <div className="space-y-3">
-                      <Skeleton className="h-12 w-full" />
-                      <Skeleton className="h-12 w-full" />
-                    </div>
-                  }
-                  empty={
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <SparklesIcon />
-                        </EmptyMedia>
-                        <EmptyTitle>{emptyState.title}</EmptyTitle>
-                        <EmptyDescription>{emptyState.description}</EmptyDescription>
-                      </EmptyHeader>
-                      <EmptyContent>
-                        <Button asChild type="button" variant="outline">
-                          <Link to="/projects">
-                            Open projects
-                            <ChevronRightIcon data-icon="inline-end" />
-                          </Link>
-                        </Button>
-                      </EmptyContent>
-                    </Empty>
-                  }
-                >
-                  {() => (
-                    <ImprovementsTable
-                      improvements={sortedImprovements}
-                      sort={sort}
-                      onSortChange={(field) => setSort((current) => toggleSort(current, field))}
-                      selectedImprovementIds={selection.selectedIdSet}
-                      onToggleImprovementSelection={selection.toggleId}
-                      onToggleSelectAll={selection.toggleSelectAll}
-                      onImprovementRowClick={(event, improvement) => {
-                        if (shouldIgnoreTableRowActivation(event.target)) {
-                          return;
-                        }
-
-                        void navigate(
-                          `/projects/${improvement.project_id}/improvements/${improvement.improvement_id}`
-                        );
-                      }}
+            <>
+              <WorkspaceImprovementsDigest
+                selectedProjectId={projectFilter}
+                onSelectProjectId={setProjectFilter}
+              />
+              <Card className="min-w-0">
+                <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex w-full items-center justify-between gap-3 sm:w-auto">
+                    <CardTitle id="workspace-improvements-title" tabIndex={-1}>
+                      {inventoryTitle("Improvement inventory", totalCount)}
+                    </CardTitle>
+                    <TableRefreshButton
+                      isLoading={isLoading}
+                      onRefresh={handleRefreshImprovements}
+                      mobileIconOnly
+                      className="shrink-0 sm:hidden"
                     />
-                  )}
-                </ResourceListState>
-              </CardContent>
-              <TableListFooter
-                id="workspace-improvements-page-size"
-                ariaLabel="Improvement inventory rows per page"
-                value={pageSize}
-                onChange={setPageSize}
-                disabled={isLoading || bulkAction !== null}
-                className={selection.selectedCount > 0 ? "pb-28 sm:pb-4" : undefined}
-              >
-                <CursorPaginationControls
-                  embedded
-                  page={page}
-                  totalPages={totalPages}
-                  hasNextPage={hasNextPage}
-                  isLoading={isLoading || bulkAction !== null}
-                  onPreviousPage={goToPreviousPage}
-                  onNextPage={() => void goToNextPage()}
-                />
-              </TableListFooter>
-            </Card>
+                  </div>
+                  <div className="flex w-full items-center gap-2 sm:w-auto sm:justify-end">
+                    <TableRefreshButton
+                      isLoading={isLoading}
+                      onRefresh={handleRefreshImprovements}
+                      className="hidden sm:inline-flex"
+                    />
+                    <label
+                      id="workspace-improvements-status-filter-label"
+                      htmlFor="workspace-improvements-status-filter"
+                      className="sr-only sm:not-sr-only sm:text-sm sm:font-medium sm:text-foreground"
+                    >
+                      Status
+                    </label>
+                    <Select
+                      value={statusFilter}
+                      onValueChange={(value) => setStatusFilter(value as ImprovementStatusFilter)}
+                    >
+                      <SelectTrigger
+                        id="workspace-improvements-status-filter"
+                        aria-labelledby="workspace-improvements-status-filter-label workspace-improvements-status-filter"
+                        className="w-full sm:w-fit sm:min-w-40"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {IMPROVEMENT_STATUS_FILTER_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <ResourceListState
+                    items={improvements}
+                    isRefreshing={isTransitioning}
+                    loading={<TablePlaceholder variant="inventory" selectable rows={6} />}
+                    empty={
+                      <Empty>
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            <SparklesIcon />
+                          </EmptyMedia>
+                          <EmptyTitle>{emptyState.title}</EmptyTitle>
+                          <EmptyDescription>{emptyState.description}</EmptyDescription>
+                        </EmptyHeader>
+                        <EmptyContent>
+                          <Button asChild type="button" variant="outline">
+                            <Link to="/projects">
+                              Open projects
+                              <ChevronRightIcon data-icon="inline-end" />
+                            </Link>
+                          </Button>
+                        </EmptyContent>
+                      </Empty>
+                    }
+                  >
+                    {() => (
+                      <ImprovementsTable
+                        improvements={sortedImprovements}
+                        sort={sort}
+                        onSortChange={(field) => setSort((current) => toggleSort(current, field))}
+                        selectedImprovementIds={selection.selectedIdSet}
+                        onToggleImprovementSelection={selection.toggleId}
+                        onToggleSelectAll={selection.toggleSelectAll}
+                        onImprovementRowClick={(event, improvement) => {
+                          if (shouldIgnoreTableRowActivation(event.target)) {
+                            return;
+                          }
+
+                          void navigate(
+                            `/projects/${improvement.project_id}/improvements/${improvement.improvement_id}`
+                          );
+                        }}
+                      />
+                    )}
+                  </ResourceListState>
+                </CardContent>
+                <TableListFooter
+                  id="workspace-improvements-page-size"
+                  ariaLabel="Improvement inventory rows per page"
+                  value={pageSize}
+                  onChange={setPageSize}
+                  disabled={isLoading || bulkAction !== null}
+                  className={selection.selectedCount > 0 ? "pb-28 sm:pb-4" : undefined}
+                >
+                  <CursorPaginationControls
+                    embedded
+                    page={page}
+                    totalPages={totalPages}
+                    hasNextPage={hasNextPage}
+                    isLoading={isLoading || bulkAction !== null}
+                    onPreviousPage={goToPreviousPage}
+                    onNextPage={() => void goToNextPage()}
+                  />
+                </TableListFooter>
+              </Card>
+            </>
           )}
           <SelectableTableActions
             focusTargetId="workspace-improvements-title"

@@ -1,3 +1,4 @@
+import { ReportsPagePlaceholder } from "../components/system/loading-placeholders.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import { MetadataSeparator } from "../components/system/metadata-separator.js";
 import { FileTextIcon, HistoryIcon, ChevronRightIcon, MailIcon, PlusIcon } from "lucide-react";
@@ -51,7 +52,6 @@ import {
   EmptyContent
 } from "../components/ui/empty.js";
 import { Notice } from "../components/ui/notice.js";
-import { Skeleton } from "../components/ui/skeleton.js";
 type Data = {
   key: string;
   definitions: ReportDefinitionRecord[];
@@ -187,8 +187,8 @@ export function ReportsPage(): JSX.Element {
         />
       ) : null}
       {!visible && !error && hasReportAccess ? (
-        <PendingContent className="min-h-48">
-          <Skeleton className="h-48 w-full" />
+        <PendingContent className="min-h-[340px]" label="Loading reports">
+          <ReportsPagePlaceholder />
         </PendingContent>
       ) : null}
       {visible ? (

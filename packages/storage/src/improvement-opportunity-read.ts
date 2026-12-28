@@ -4,7 +4,9 @@ import { appendProjectReadScope, appendServiceDefinitionFilter } from "./project
 import type { ImprovementOpportunityStore } from "./improvement-opportunity-types.js";
 import {
   buildEffectiveImprovementStatusSql,
+  buildImprovementScannerNoiseExclusionSql,
   buildImprovementSelectClause,
+  buildImprovementVisibilityPredicateSql,
   type ImprovementRetrievalRow
 } from "./improvement-opportunity-shared.js";
 
@@ -30,64 +32,8 @@ export function createImprovementOpportunityRead(
             )
           )
         )`,
-        `(
-          io.status <> 'open'
-          OR io.kind = 'post_deploy_regression'
-          OR (
-            io.kind = 'recurring_incident'
-            AND COALESCE(
-              CASE
-                WHEN COALESCE(io.evidence->>'incident_occurrence_count', '') ~ '^[0-9]+$'
-                  THEN (io.evidence->>'incident_occurrence_count')::int
-              END,
-              io.occurrence_count
-            )
-              >= COALESCE(
-                CASE
-                  WHEN COALESCE(io.evidence->>'threshold', '') ~ '^[0-9]+$'
-                    THEN (io.evidence->>'threshold')::int
-                END,
-                1
-              )
-          )
-          OR io.bundle_generation_number > 0
-          OR io.bundle_failure_reason IS NOT NULL
-        )`,
-        `NOT (
-          io.kind = 'request_failure_pattern'
-          AND COALESCE(io.evidence->>'response_status', '') ~ '^[0-9]+$'
-          AND (io.evidence->>'response_status')::int = 404
-          AND upper(COALESCE(io.evidence->>'http_method', '')) = 'GET'
-          AND (
-            lower(regexp_replace(COALESCE(io.evidence->>'route_template', ''), '/+$', '')) IN (
-              '/.env',
-              '/__debug__/render_panel',
-              '/actuator',
-              '/autodiscover/autodiscover.json',
-              '/containers/json',
-              '/cpanel',
-              '/favicon.ico',
-              '/geoserver/web',
-              '/logon/logonpoint/index.html',
-              '/owa/auth/logon.aspx',
-              '/robots.txt',
-              '/rdweb/pages',
-              '/web',
-              '/webclient/login.xhtml',
-              '/webconsole',
-              '/webui',
-              '/whm',
-              '/wp-admin',
-              '/wp-login.php',
-              '/wsman',
-              '/xmlrpc.php'
-            )
-            OR lower(COALESCE(io.evidence->>'route_template', '')) LIKE '/owa/%'
-            OR lower(COALESCE(io.evidence->>'route_template', '')) LIKE '/rdweb/%'
-            OR lower(COALESCE(io.evidence->>'route_template', '')) LIKE '/vpn/%'
-            OR lower(COALESCE(io.evidence->>'route_template', '')) LIKE '/wp-%'
-          )
-        )`
+        buildImprovementVisibilityPredicateSql("io"),
+        buildImprovementScannerNoiseExclusionSql("io")
       ];
 
       const projectParameter = appendProjectReadScope(

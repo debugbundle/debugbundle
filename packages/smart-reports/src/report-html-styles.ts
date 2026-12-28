@@ -62,7 +62,6 @@ a:hover { opacity: 0.8; }
   padding: 24px;
 }
 .hero {
-  border-top: 4px solid var(--ink);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -130,7 +129,6 @@ p { margin: 0; overflow-wrap:anywhere; }
 .kpi-tile {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-top-width: 3px;
   border-radius: 12px;
   padding: 14px 16px;
   display: flex;
@@ -138,11 +136,6 @@ p { margin: 0; overflow-wrap:anywhere; }
   gap: 6px;
   break-inside:avoid;
 }
-.kpi-tile.tone-positive { border-top-color: var(--pos-ink); }
-.kpi-tile.tone-warning { border-top-color: var(--warn-ink); }
-.kpi-tile.tone-destructive { border-top-color: var(--dest-ink); }
-.kpi-tile.tone-info { border-top-color: var(--info-ink); }
-.kpi-tile.tone-neutral { border-top-color: var(--border-strong); }
 .kpi-label {
   font-size: 12px;
   font-weight: 500;

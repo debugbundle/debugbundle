@@ -29,6 +29,7 @@ const ProjectColorTagResponseSchema = z
 export const ProjectMetricsSchema = z.object({
   open_incidents: z.number().int().nonnegative().default(0),
   regressed_incidents: z.number().int().nonnegative().default(0),
+  open_improvements: z.number().int().nonnegative().default(0),
   attention_incidents_today: z.number().int().nonnegative().default(0),
   opened_incidents_today: z.number().int().nonnegative().default(0),
   opened_incidents_month: z.number().int().nonnegative().default(0),

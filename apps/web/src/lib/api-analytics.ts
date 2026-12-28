@@ -11,6 +11,7 @@ import {
   ApiRequestError,
   buildBrowserSessionHeaders,
   invalidateDashboardReads,
+  peekDashboardJson,
   readDashboardJson,
   readJson
 } from "./api-client.js";
@@ -43,6 +44,15 @@ import type {
   ProjectAnalyticsUsageSummaryResponse
 } from "./api-types.js";
 
+export function peekProjectAnalyticsSettings(
+  projectId: string
+): ProjectAnalyticsSettingsResponse | undefined {
+  return peekDashboardJson<ProjectAnalyticsSettingsResponse>(
+    `/v1/projects/${projectId}/analytics-settings`,
+    { allowStale: true }
+  );
+}
+
 export async function getProjectAnalyticsSettings(
   projectId: string
 ): Promise<ProjectAnalyticsSettingsResponse> {
@@ -65,6 +75,8 @@ export async function updateProjectAnalyticsSettings(
     })
   );
   invalidateDashboardReads(`/v1/projects/${projectId}/analytics-settings`);
+  invalidateDashboardReads(`/v1/projects/${projectId}/setup-summary`);
+  invalidateDashboardReads("/v1/analytics/workspace-traffic");
   return updated;
 }
 

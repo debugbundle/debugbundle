@@ -29,18 +29,19 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 
 ## 2. Applications (`apps/`)
 
-| App | Responsibility | Key Entry / Structure |
-| --- | --- | --- |
-| `apps/api` | Thin HTTP layer: auth/session/CSRF, Zod request validation, rate limiting, OpenAPI composition, route delegation to `packages/storage` and domain packages. | `src/routes/*.ts` (ingestion, projects, project-icons, incidents, bundles, security, analytics, alerts, webhooks, health, billing, offers, reports, organization, oauth, openai-mcp), `src/openapi*.ts` |
-| `apps/worker` | Long-running background runtime with fair lane scheduling: direct Postgres `worker_jobs` claim + wakeup pub/sub + throttled legacy Redis fallback, out-of-transaction S3 prefetch, incident normalization/grouping/bundling, decoupled schedulers (`worker-schedulers.ts`), health checks, alert/webhook/email/security delivery, retention cleanup, referral reconciliation, and serial Smart Report/Weekly Review lane. | `src/runtime.ts`, `src/worker-schedulers.ts`, `src/durable-queue.ts`, `src/durable-incident-processing.ts`, `src/processor*.ts`, `src/security-worker.ts`, `src/smart-report-runtime.ts`, `src/trial-lifecycle-scheduler.ts` |
-| `apps/web` | Session-authenticated SPA shell with single persistent layout, workspace/project switcher & adaptive project sidebar, contextual header actions/help drawer, 300 ms deferred skeletons, shared shadcn/ui system components, and thin browser API adapters (`src/lib/api-*.ts`). | `src/pages/*.tsx`, `src/components/system/*.tsx`, `src/components/ui/*.tsx`, `src/lib/*.ts` |
-| `apps/cli` | Local-first developer/agent CLI sharing `packages/*-client`, local artifact/trace processing with pre-write redaction (`local-retrieval-store.ts`, `local-artifact-paths.ts`, `process-command.ts`), compact agent briefs (`--compact`), and zero-dependency local Source Map v3 resolution (`local-source-maps.ts`). | `src/*-command.ts`, `src/local-source-maps.ts`, `src/main.ts` |
-| `apps/mcp` | Stdio MCP server (`@debugbundle/mcp`, ordinary tool catalog with `--local-auth` profile) plus distribution packages for Claude Code (`claude-code/`), ClawHub (`clawhub/`), and OpenAI (`openai/`). | `src/index.ts`, `src/tools/*.ts`, `ecosystem-release-manifest.json` |
-| `apps/openclaw-plugin` | Native OpenClaw host plugin projection over the ordinary MCP tool surface with CJS/ESM `createRequire` banner and runtime checks. | `src/`, `scripts/check-runtime.mjs` |
+| App                    | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                            | Key Entry / Structure                                                                                                                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api`             | Thin HTTP layer: auth/session/CSRF, Zod request validation, rate limiting, OpenAPI composition, route delegation to `packages/storage` and domain packages.                                                                                                                                                                                                                                                               | `src/routes/*.ts` (ingestion, projects, project-icons, incidents, bundles, security, analytics, alerts, webhooks, health, billing, offers, reports, organization, oauth, openai-mcp), `src/openapi*.ts`                      |
+| `apps/worker`          | Long-running background runtime with fair lane scheduling: direct Postgres `worker_jobs` claim + wakeup pub/sub + throttled legacy Redis fallback, out-of-transaction S3 prefetch, incident normalization/grouping/bundling, decoupled schedulers (`worker-schedulers.ts`), health checks, alert/webhook/email/security delivery, retention cleanup, referral reconciliation, and serial Smart Report/Weekly Review lane. | `src/runtime.ts`, `src/worker-schedulers.ts`, `src/durable-queue.ts`, `src/durable-incident-processing.ts`, `src/processor*.ts`, `src/security-worker.ts`, `src/smart-report-runtime.ts`, `src/trial-lifecycle-scheduler.ts` |
+| `apps/web`             | Session-authenticated SPA shell with single persistent layout, workspace/project switcher & adaptive project sidebar, contextual header actions/help drawer, smart SWR cache hydration & 150 ms deferred layout-matched skeletons, shared shadcn/ui system components, and thin browser API adapters (`src/lib/api-*.ts`).                                                                                                | `src/pages/*.tsx`, `src/components/system/*.tsx`, `src/components/ui/*.tsx`, `src/lib/*.ts`                                                                                                                                  |
+| `apps/cli`             | Local-first developer/agent CLI sharing `packages/*-client`, local artifact/trace processing with pre-write redaction (`local-retrieval-store.ts`, `local-artifact-paths.ts`, `process-command.ts`), compact agent briefs (`--compact`), and zero-dependency local Source Map v3 resolution (`local-source-maps.ts`).                                                                                                     | `src/*-command.ts`, `src/local-source-maps.ts`, `src/main.ts`                                                                                                                                                                |
+| `apps/mcp`             | Stdio MCP server (`@debugbundle/mcp`, ordinary tool catalog with `--local-auth` profile) plus distribution packages for Claude Code (`claude-code/`), ClawHub (`clawhub/`), and OpenAI (`openai/`).                                                                                                                                                                                                                       | `src/index.ts`, `src/tools/*.ts`, `ecosystem-release-manifest.json`                                                                                                                                                          |
+| `apps/openclaw-plugin` | Native OpenClaw host plugin projection over the ordinary MCP tool surface with CJS/ESM `createRequire` banner and runtime checks.                                                                                                                                                                                                                                                                                         | `src/`, `scripts/check-runtime.mjs`                                                                                                                                                                                          |
 
 ## 3. Domain & Shared Packages (`packages/`)
 
 ### Schemas, Privacy & Capture Foundation
+
 - `packages/shared-types` — Published (`@debugbundle/shared-types`, plus zero-Zod `./browser-lite` entrypoint). Canonical Zod v4 schemas and types for events, bundles, analytics, security events, capture policies & built-in Noise Shield (`noise-shield.ts`, `noise-shield-schemas.ts`, `ClientNoiseShieldSettings`), capture rules, alert scopes, tier capabilities (`tier-capabilities.ts`), and USD billing catalog (`billing-catalog.ts`).
 - `packages/redaction` — Published (`@debugbundle/redaction`, `"sideEffects": false`). Mandatory secret/PII redaction (`SEC-21`/`SEC-22` including acronym CamelCase, DB URLs, PEM, provider tokens, SSN), benign scalar metadata preservation, exact-key redaction, `SEC-23a` protocol preservation, and browser stack URL sanitization.
 - `packages/event-normalizer` — Event normalization, cross-runtime `v5` exception fingerprinting (`v5-normalization.ts`, `v1`–`v4` aliases), `v3` browser-resource fingerprinting, `route_template`-aware request normalization, multiline/timer exception classification, local correlation scoping, and security-watch classification.
@@ -48,6 +49,7 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 - `packages/runtime-logger` — Privacy-projecting Pino logger for API and worker processes.
 
 ### Core Engines
+
 - `packages/bundle-engine` — Deterministic `BundleV1` generator, enrichment (`enrichment.ts`: `application_context`, `occurrence_delta`, cross-service `timeline`, `suspect_deploy`, expanded dependency inference, `buildCompactAgentBrief`), summary guidance, deployment-context reconciliation, and browser resource evidence assembly.
 - `packages/repro-engine` — Best-effort safe reproduction command/script generator (`buildReproduction` / `buildReproductionV2` with calibrated confidence, mutating flag, placeholders, Playwright/job recipes).
 - `packages/analytics-bundle-engine` — Deterministic `AnalyticsBundleV1` generator for bounded product analytics investigations.
@@ -55,6 +57,7 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 - `packages/smart-improvements` — Deterministic weekly improvement planning, prioritization, digesting, and bounded AI guidance validation.
 
 ### Auth, Storage & Integrations
+
 - `packages/auth` — Session cookies, email-code verification, Cloudflare Turnstile verification (`turnstile.ts`), member/project token hashing, project/organization authorization (`project-authorization.ts`), and OAuth/OIDC helpers.
 - `packages/storage` — PostgreSQL stores, ordered forward migrations (`migrations/`), fail-closed schema readiness guards, `incident_context_events` store, single-meter quota helpers (`billing-single-meter.ts`), AES-256-GCM signing-secret encryption (`signing-secret-crypto.ts`), operational retention (`operational-retention.ts`), Noise Shield stats/threshold storage (`noise-shield-store.ts`), S3-backed project icon/favicon resolution, S3 bounded object reader/writer/namespace cleanup (AWS SSE-S3), shared Redis client adapters, and durable `worker_jobs` batch store.
 - `packages/email` — Provider-agnostic email abstraction (SES/SMTP/local) and templates (`alert-emails.ts`, `index.ts`) for auth, invites, alerts, digests (with conditional noise-management footer), security, billing, Smart Reports, and creator notifications.
@@ -63,6 +66,7 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 - `packages/mcp-core` — Shared MCP tool registry, schemas, bounded projections, and OpenAI-safe read-only handlers (used by both `apps/mcp` and `apps/api` without cross-app imports).
 
 ### Shared Clients & Developer Tooling
+
 - `packages/node-http` — Pinned Undici HTTP/1 & HTTP/2 client shared across CLI and MCP.
 - `packages/agent-setup` — Safe symlink-checked file I/O and `.agents/skills/debugbundle/` scaffold generation.
 - `packages/project-discovery` & `packages/project-adoption` — Local repo stack discovery and project consolidation/adoption helpers.
@@ -71,17 +75,20 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 ## 4. Key Architectural Flows
 
 ### Ingestion → Worker → Bundle Flow
+
 1. SDK or CLI posts batches to `apps/api` (`POST /v1/events`) authenticated by a write-only project token.
 2. API optionally decompresses bounded `Content-Encoding: gzip` bodies, validates with `shared-types`, applies single-pass `redaction`, evaluates explicit `capture_rules` followed by built-in Noise Shield (`ingestion-noise-shield.ts`) using a bounded 15s LRU read cache (`ingestion-read-cache.ts`), writes raw batches to S3 in bounded parallel, batch-enqueues directly into Postgres `worker_jobs` with a non-blocking Redis wakeup signal, and returns `202`.
 3. `apps/worker` claims Postgres `worker_jobs` (plus throttled legacy Redis fallback), prefetches S3 raw objects outside DB transactions, runs `event-normalizer`, indexes contextual events in `incident_context_events`, enforces capture-rule and Noise Shield rolling-window thresholds, groups incidents (with `v5` aliases, stale-client regression guard, and deploy-only handling), triggers `bundle-engine` + embedded `repro-engine` v2 + `request-security`, writes artifacts to S3, and enqueues delivery jobs in an independent lane.
 4. `scripts/build-runtime.mjs` compiles `apps/api`, `apps/worker`, `scripts/migrate-storage.ts`, `report-pdf-child.ts`, and `alert-outbound-guard.ts` into `dist/runtime/*.mjs` for lean multi-stage Docker runtime images.
 
 ### Official OpenAI MCP Flow
+
 - Hosted OAuth 2.1/OIDC (`apps/api/src/routes/oauth*`, backed by `oidc-provider` + Postgres adapter + Redis `jti`/rate coordination) issues audience-bound tokens exclusively for `https://mcp.debugbundle.com`.
 - `apps/api` hosts the isolated Streamable HTTP endpoint using shared handlers in `packages/mcp-core` (**never imports `apps/mcp` into `apps/api`**), enforcing the frozen 23-tool read-only catalog, per-call project/scope checks, and strict field allowlists (`contracts/openai-plugin-v1-data-map.md`).
 - Member tokens and project tokens are rejected on the OpenAI resource; OAuth tokens are rejected on all ordinary API routes.
 
 ### Local Development & Preview Tooling
+
 - `docker-compose.yml` runs local Postgres, Redis, LocalStack S3, API, Worker, and opt-in `public-preview` / `referral-review` profiles.
 - `scripts/dev-mock/` provides an isolated loopback-only Vite simulator (`make dev-mock`) with synthetic in-memory data and no live provider or database side effects.
 - `scripts/public-site-artifacts.ts` generates OpenAPI, MCP tool schemas, pricing catalog, and `llms.txt` from core source for the private `site` build without requiring site access in core CI.

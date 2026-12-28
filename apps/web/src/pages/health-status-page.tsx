@@ -3,6 +3,7 @@ import { ChevronRightIcon, HeartPulseIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
+import { HealthStatusPlaceholder } from "../components/system/loading-placeholders.js";
 import { PageHeader } from "../components/system/page-header.js";
 import { ProjectNameWithAccessIndicator } from "../components/system/project-name-with-access-indicator.js";
 import { ResourceListState } from "../components/system/resource-list-state.js";
@@ -27,6 +28,7 @@ import {
   listProjects,
   type AvailabilityCheckRecord
 } from "../lib/api.js";
+import { getDashboardReadScope, peekCachedView, writeCachedView } from "../lib/api-client.js";
 import { isSharedProjectAccessSuspended } from "../lib/project-access.js";
 import {
   buildHealthStatusDayRange,
@@ -39,30 +41,41 @@ import {
 import { computeAvailabilityUptimePercentage } from "../lib/health-status-metrics.js";
 
 const STATUS_HISTORY_DAYS = 30;
+const HEALTH_STATUS_CACHE_KEY = `/v1/projects?view=health-status&days=${STATUS_HISTORY_DAYS}`;
 
 export function HealthStatusPage(): JSX.Element {
   const refreshHealthAlert = useWorkspaceHealthAlert()?.refresh;
-  const [projects, setProjects] = useState<HealthStatusProjectSummary[] | null>(null);
+  const initialCached = peekCachedView<HealthStatusProjectSummary[]>(HEALTH_STATUS_CACHE_KEY);
+  const [projects, setProjects] = useState<HealthStatusProjectSummary[] | null>(
+    () => initialCached ?? null
+  );
+  const [isRefreshing, setIsRefreshing] = useState(initialCached === undefined);
   const [loadErrorMessage, setLoadErrorMessage] = useState<string | null>(null);
   const [refreshCount, setRefreshCount] = useState(0);
-  const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(new Set());
+  const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() =>
+    initialCached ? defaultExpandedProjectIds(initialCached) : new Set()
+  );
   const dayRange = useMemo(
     () => buildHealthStatusDayRange(new Date(), STATUS_HISTORY_DAYS),
     [refreshCount]
   );
-  const isLoading = projects === null;
+  const isLoading = projects === null || isRefreshing;
 
   useEffect(() => {
     let canceled = false;
+    const scope = getDashboardReadScope();
     refreshHealthAlert?.();
 
     void (async () => {
       setLoadErrorMessage(null);
-      setProjects(null);
+      setIsRefreshing(true);
 
       try {
         const nextProjects = await loadHealthStatusProjects(dayRange, refreshCount > 0);
         if (!canceled) {
+          if (getDashboardReadScope() === scope) {
+            writeCachedView(HEALTH_STATUS_CACHE_KEY, nextProjects, 60_000);
+          }
           setProjects(nextProjects);
           setExpandedProjectIds(defaultExpandedProjectIds(nextProjects));
         }
@@ -71,8 +84,12 @@ export function HealthStatusPage(): JSX.Element {
           return;
         }
         if (!canceled) {
-          setProjects([]);
+          setProjects((current) => current ?? []);
           setLoadErrorMessage("Health status could not be loaded.");
+        }
+      } finally {
+        if (!canceled) {
+          setIsRefreshing(false);
         }
       }
     })();
@@ -105,9 +122,21 @@ export function HealthStatusPage(): JSX.Element {
       )}
 
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        <StatusMetric label="Projects" value={String(summary.projectCount)} />
-        <StatusMetric label="Checks" value={String(summary.checkCount)} />
-        <StatusMetric label="30-day uptime" value={formatStatusUptime(summary.uptimePercentage)} />
+        <StatusMetric
+          label="Projects"
+          value={String(summary.projectCount)}
+          loading={projects === null}
+        />
+        <StatusMetric
+          label="Checks"
+          value={String(summary.checkCount)}
+          loading={projects === null}
+        />
+        <StatusMetric
+          label="30-day uptime"
+          value={formatStatusUptime(summary.uptimePercentage)}
+          loading={projects === null}
+        />
       </div>
 
       <Card className="min-w-0">
@@ -120,13 +149,9 @@ export function HealthStatusPage(): JSX.Element {
         <CardContent>
           <ResourceListState
             items={projects}
-            loading={
-              <div className="flex flex-col gap-3">
-                <Skeleton className="h-20 w-full" />
-                <Skeleton className="h-20 w-full" />
-                <Skeleton className="h-20 w-full" />
-              </div>
-            }
+            isRefreshing={projects !== null && isRefreshing && refreshCount > 0}
+            loadingClassName="min-h-[280px]"
+            loading={<HealthStatusPlaceholder rows={3} />}
             empty={
               <Empty>
                 <EmptyHeader>
@@ -232,11 +257,25 @@ function ProjectStatusRow({
   );
 }
 
-function StatusMetric({ label, value }: { label: string; value: string }): JSX.Element {
+function StatusMetric({
+  label,
+  value,
+  loading = false
+}: {
+  label: string;
+  value: string;
+  loading?: boolean;
+}): JSX.Element {
   return (
     <div className="min-w-0 rounded-lg border border-border bg-card px-2 py-3 sm:px-4">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className="mt-1 text-lg font-semibold text-foreground [overflow-wrap:anywhere]">{value}</p>
+      {loading ? (
+        <Skeleton className="mt-1 h-7 w-14" />
+      ) : (
+        <p className="mt-1 text-lg font-semibold text-foreground [overflow-wrap:anywhere]">
+          {value}
+        </p>
+      )}
     </div>
   );
 }
