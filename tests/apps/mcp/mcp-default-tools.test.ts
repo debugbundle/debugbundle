@@ -25,6 +25,7 @@ const projectRecord = {
   metrics: {
     open_incidents: 0,
     regressed_incidents: 0,
+    open_improvements: 0,
     attention_incidents_today: 0,
     opened_incidents_today: 0,
     opened_incidents_month: 0,
