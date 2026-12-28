@@ -227,6 +227,8 @@ importers:
         specifier: ^6.0.2
         version: 6.0.2
 
+  apps/openclaw-template: {}
+
   apps/web:
     dependencies:
       '@debugbundle/sdk-browser':
