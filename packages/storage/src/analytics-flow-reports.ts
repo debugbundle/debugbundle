@@ -49,9 +49,10 @@ export async function readAnalyticsFlowReport(
        FROM analytics_flow_rollups WHERE flow_id=$1 AND version=$2
        AND cohort_date >= $4::date AND cohort_date < $5::date
        AND cohort_date >= $3::date GROUP BY source,campaign
-       ORDER BY (COALESCE(SUM(reached) FILTER (WHERE step_index=0),0)
-         + COALESCE(SUM(unlinked) FILTER (WHERE step_index=$6),0)) DESC,
-         COALESCE(SUM(unlinked),0) DESC, source, campaign LIMIT 51`,
+       ORDER BY COALESCE(SUM(reached) FILTER (WHERE step_index=0),0) DESC,
+         COALESCE(SUM(reached) FILTER (WHERE step_index=$6),0) DESC,
+         COALESCE(SUM(unlinked) FILTER (WHERE step_index=$6),0) DESC,
+         source, campaign LIMIT 51`,
       [...params, flow.steps.length - 1]
     )
   ]);

@@ -176,6 +176,7 @@ runIntegration("live organization project grants", () => {
     ]);
   });
   it("filters lists and writes before pagination without expanding legacy credentials", async () => {
+    await migrateStorageSchema(createQueryable(pool));
     const owner = randomUUID(),
       admin = randomUUID(),
       viewer = randomUUID(),

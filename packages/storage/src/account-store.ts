@@ -198,7 +198,7 @@ export function createPostgresAccountStore(
               member_tokens.id,
               member_tokens.organization_id,
               member_tokens.user_id,
-              member_tokens.name,
+              member_tokens.label,
               member_tokens.created_at,
               member_tokens.last_used_at,
               member_tokens.expires_at,
@@ -275,7 +275,7 @@ export function createPostgresAccountStore(
         "project_tokens",
         projectIds,
         "created_at ASC, id ASC",
-        "project_tokens.id AS token_id, project_tokens.id, project_tokens.project_id, project_tokens.name, project_tokens.allowed_origins, project_tokens.created_at, project_tokens.last_used_at, project_tokens.expires_at, project_tokens.revoked_at"
+        "project_tokens.id AS token_id, project_tokens.id, project_tokens.project_id, project_tokens.label, project_tokens.allowed_origins, project_tokens.created_at, project_tokens.last_used_at, project_tokens.expires_at, project_tokens.revoked_at"
       );
       const probeActivations = await queryProjectScopedRows(
         db,
@@ -360,10 +360,12 @@ export function createPostgresAccountStore(
               slack_destinations.id AS slack_destination_id,
               slack_destinations.id,
               slack_destinations.organization_id,
-              slack_destinations.team_id,
-              slack_destinations.team_name,
-              slack_destinations.channel_id,
-              slack_destinations.channel_name,
+              slack_destinations.slack_team_id,
+              slack_destinations.slack_team_name,
+              slack_destinations.slack_channel_id,
+              slack_destinations.slack_channel_name,
+              slack_destinations.installed_by_member_id,
+              slack_destinations.is_active,
               slack_destinations.created_at,
               slack_destinations.updated_at
             FROM slack_destinations
@@ -431,7 +433,7 @@ export function createPostgresAccountStore(
           "webhook_deliveries",
           projectIds,
           "created_at ASC, id ASC",
-          "webhook_deliveries.id AS delivery_id, webhook_deliveries.id, webhook_deliveries.project_id, webhook_deliveries.webhook_id, webhook_deliveries.incident_id, webhook_deliveries.event_type, webhook_deliveries.target_url, webhook_deliveries.status, webhook_deliveries.attempt_count, webhook_deliveries.response_status, webhook_deliveries.last_error, webhook_deliveries.delivered_at, webhook_deliveries.created_at, webhook_deliveries.updated_at"
+          "webhook_deliveries.id AS delivery_id, webhook_deliveries.id, webhook_deliveries.project_id, webhook_deliveries.webhook_id, webhook_deliveries.incident_id, webhook_deliveries.event_type, webhook_deliveries.target_url, webhook_deliveries.status, webhook_deliveries.attempt_count, webhook_deliveries.occurred_at, webhook_deliveries.next_attempt_at, webhook_deliveries.last_response_code, webhook_deliveries.last_attempted_at, webhook_deliveries.last_error, webhook_deliveries.payload, webhook_deliveries.created_at, webhook_deliveries.updated_at"
         )
       ).map((row) => {
         const sanitized = sanitizeTelemetry(row);
