@@ -196,7 +196,7 @@ describe("web app - workspace analytics", () => {
     expect(within(inventoryControls).getByRole("button", { name: "Filters" })).toBeInTheDocument();
     expect(screen.queryByText(/generated analytics bundles for this workspace/i)).toBeNull();
     expect(
-      screen.getByRole("link", { name: "Checkout completion drops after shipping" })
+      await screen.findByRole("link", { name: "Checkout completion drops after shipping" })
     ).toHaveAttribute("href", `/projects/${PROJECT_ID}/analytics/opportunities/${OPPORTUNITY_ID}`);
   });
 
@@ -287,7 +287,7 @@ describe("web app - workspace analytics", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("tablist", { name: "Workspace analytics views" })).toBeNull();
     expect(
-      screen.getByRole("link", { name: "Checkout completion drops after shipping" })
+      await screen.findByRole("link", { name: "Checkout completion drops after shipping" })
     ).toHaveAttribute("href", `/projects/${PROJECT_ID}/analytics/opportunities/${OPPORTUNITY_ID}`);
   });
 
