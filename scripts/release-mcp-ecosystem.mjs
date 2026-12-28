@@ -617,6 +617,7 @@ async function publishTarget(context, targetKey, target, dryRun) {
     const commandArguments = [
       "-y",
       `${target.cliPackage}@${target.cliVersion}`,
+      "--no-input",
       "package",
       "publish",
       artifactPath,
@@ -635,8 +636,7 @@ async function publishTarget(context, targetKey, target, dryRun) {
       "--source-path",
       target.packagePath,
       "--changelog",
-      `DebugBundle Incident Responder template release ${context.version}`,
-      "--wait"
+      `DebugBundle Incident Responder template release ${context.version}`
     ];
 
     if (dryRun) {
