@@ -57,6 +57,15 @@
       "cliPackage": "clawhub",
       "cliVersion": "0.25.0"
     },
+    "clawhubTemplate": {
+      "type": "push",
+      "owner": "debugbundle",
+      "packageName": "@debugbundle/incident-responder",
+      "displayName": "DebugBundle Incident Responder",
+      "packagePath": "apps/openclaw-template",
+      "cliPackage": "clawhub",
+      "cliVersion": "0.28.3"
+    },
     "smithery": {
       "type": "discovery",
       "listingUrl": "https://smithery.ai/servers/debugbundle/debugbundle",

@@ -452,7 +452,8 @@ describe("mcp ecosystem release pipeline", () => {
           ]
         }
       }),
-      expect.objectContaining({ key: "clawhubPlugin", type: "push" })
+      expect.objectContaining({ key: "clawhubPlugin", type: "push" }),
+      expect.objectContaining({ key: "clawhubTemplate", type: "push" })
     ]);
     expect(plan.discoveryTargets).toEqual([
       expect.objectContaining({ key: "smithery", type: "discovery" }),

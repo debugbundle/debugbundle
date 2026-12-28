@@ -3,7 +3,9 @@
 export async function publishTargets(context, options, { preflight, publishTarget, recordResult }) {
   if (
     !options.dryRun &&
-    context.targetEntries.some(([key]) => key === "clawhub" || key === "clawhubPlugin")
+    context.targetEntries.some(
+      ([key]) => key === "clawhub" || key === "clawhubPlugin" || key === "clawhubTemplate"
+    )
   ) {
     await preflight();
   }

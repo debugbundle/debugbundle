@@ -79,6 +79,7 @@ help:
 	@echo "  make gemini-extension-verify-public Check public Gemini files and version tag against core"
 	@echo "  make codex-plugin-smoke     Verify a fresh Codex client against synthetic data"
 	@echo "  make openclaw-plugin-check  Build and validate the OpenClaw companion package"
+	@echo "  make openclaw-template-check Validate and build the OpenClaw incident-responder template"
 	@echo "  make openclaw-runtime-check Verify the emitted plugin on native Node 22/24/26"
 	@echo "  make openclaw-installed-check Verify the packed plugin in a clean OpenClaw host"
 	@echo "  make openclaw-release-check  Validate both OpenClaw distributions before publication"
@@ -276,7 +277,7 @@ gemini-extension-smoke-candidate: codex-plugin-pack
 
 # The build host has a newer Node requirement than the installed plugin.
 OPENCLAW_BUILD_NODE_IMAGE ?= node:24.22.1-alpine
-openclaw-plugin-prepare openclaw-plugin-check openclaw-plugin-build: NODE_IMAGE = $(OPENCLAW_BUILD_NODE_IMAGE)
+openclaw-plugin-prepare openclaw-plugin-check openclaw-plugin-build openclaw-template-check openclaw-template-build: NODE_IMAGE = $(OPENCLAW_BUILD_NODE_IMAGE)
 
 .PHONY: openclaw-plugin-prepare
 openclaw-plugin-prepare:
@@ -285,6 +286,14 @@ openclaw-plugin-prepare:
 .PHONY: openclaw-plugin-check
 openclaw-plugin-check:
 	$(NODE_RUN) "corepack enable && corepack pnpm --dir apps/openclaw-plugin plugin:check"
+
+.PHONY: openclaw-template-build
+openclaw-template-build:
+	$(NODE_RUN) 'mkdir -p .tmp/openclaw-template && VERSION=$$(node -e "console.log(JSON.parse(require(\"node:fs\").readFileSync(\"apps/openclaw-template/package.json\",\"utf8\")).version)") && OUT=".tmp/openclaw-template/debugbundle-incident-responder-$$VERSION.tgz" && rm -f "$$OUT" && ./apps/openclaw-plugin/node_modules/.bin/openclaw templates build apps/openclaw-template --out "$$OUT" --json'
+
+.PHONY: openclaw-template-check
+openclaw-template-check: openclaw-template-build
+	$(NODE_RUN) './apps/openclaw-plugin/node_modules/.bin/openclaw templates validate apps/openclaw-template --json'
 
 .PHONY: openclaw-runtime-check
 openclaw-runtime-check: openclaw-plugin-check
@@ -298,8 +307,8 @@ openclaw-installed-check: openclaw-plugin-check
 	docker run --rm -v "$(PWD):/source:ro" -v "$(PWD)/.tmp/openclaw-installed-proof:/proof" -e OPENCLAW_CHECK_OUTPUT=/proof $(if $(OPENCLAW_CHECK_ACCEPT_CAPABILITIES),-e OPENCLAW_CHECK_ACCEPT_CAPABILITIES="$(OPENCLAW_CHECK_ACCEPT_CAPABILITIES)",) $(if $(OPENCLAW_CHECK_TRUST_LOCAL),-e OPENCLAW_CHECK_TRUST_LOCAL="$(OPENCLAW_CHECK_TRUST_LOCAL)",) $(if $(OPENCLAW_CHECK_HOST_VERSION),-e OPENCLAW_CHECK_HOST_VERSION="$(OPENCLAW_CHECK_HOST_VERSION)",) $(if $(OPENCLAW_CHECK_SPEC),-e OPENCLAW_CHECK_SPEC="$(OPENCLAW_CHECK_SPEC)",) node:24-bookworm node /source/scripts/check-openclaw-installed.mjs
 
 .PHONY: openclaw-release-check
-openclaw-release-check: openclaw-plugin-check openclaw-runtime-check openclaw-installed-check
-	$(MAKE) test-focused TEST_FILES='tests/apps/cli/cli-process-correlation.test.ts tests/apps/openclaw-plugin tests/contracts/openclaw-plugin-parity.test.ts tests/apps/mcp/mcp-clawhub-skill.test.ts tests/apps/mcp/mcp-legacy-contract.test.ts tests/apps/mcp/mcp-ecosystem-release.test.ts tests/apps/mcp/mcp-ecosystem-security.test.ts tests/apps/mcp/mcp-ecosystem-publication.test.ts tests/contracts/codex-developer-plugin.test.ts --maxWorkers=2'
+openclaw-release-check: openclaw-plugin-check openclaw-template-check openclaw-runtime-check openclaw-installed-check
+	$(MAKE) test-focused TEST_FILES='tests/apps/cli/cli-process-correlation.test.ts tests/apps/openclaw-plugin tests/apps/openclaw-template tests/contracts/openclaw-plugin-parity.test.ts tests/apps/mcp/mcp-clawhub-skill.test.ts tests/apps/mcp/mcp-legacy-contract.test.ts tests/apps/mcp/mcp-ecosystem-release.test.ts tests/apps/mcp/mcp-ecosystem-security.test.ts tests/apps/mcp/mcp-ecosystem-publication.test.ts tests/contracts/codex-developer-plugin.test.ts --maxWorkers=2'
 
 .PHONY: openclaw-plugin-build
 openclaw-plugin-build:

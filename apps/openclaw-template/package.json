@@ -1,0 +1,16 @@
+{
+  "name": "@debugbundle/incident-responder",
+  "version": "1.38.1",
+  "private": true,
+  "description": "OpenClaw agent template for production runtime error reporting, incident response, endpoint health checks, security findings, and product analytics with DebugBundle.",
+  "license": "Apache-2.0",
+  "homepage": "https://debugbundle.com/docs/mcp",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/debugbundle/debugbundle",
+    "directory": "apps/openclaw-template"
+  },
+  "openclaw": {
+    "template": "CLAW.md"
+  }
+}

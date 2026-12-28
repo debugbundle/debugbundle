@@ -166,11 +166,14 @@ export async function verifyClawHubDiscovery(target, dependencies = {}) {
 
 export function verificationTargetEntries(context) {
   const targets = new Map(context.targetEntries);
-  // A partial publish must still verify both public ClawHub distributions.
-  if (targets.has("clawhub") || targets.has("clawhubPlugin")) {
-    for (const key of ["clawhub", "clawhubPlugin"]) {
-      if (!targets.has(key))
-        targets.set(key, context.manifest?.publishTargets?.[key] ?? { type: "push" });
+  // A partial publish must still verify all configured public ClawHub distributions.
+  if (targets.has("clawhub") || targets.has("clawhubPlugin") || targets.has("clawhubTemplate")) {
+    for (const key of ["clawhub", "clawhubPlugin", "clawhubTemplate"]) {
+      if (targets.has(key)) continue;
+      if (key === "clawhubTemplate" && context.manifest?.publishTargets?.clawhubTemplate == null) {
+        continue;
+      }
+      targets.set(key, context.manifest?.publishTargets?.[key] ?? { type: "push" });
     }
   }
   return [...targets];
@@ -190,7 +193,11 @@ export function collectVerificationFailures(context, report) {
       continue;
     }
 
-    if (targetKey === "clawhub" || targetKey === "clawhubPlugin") {
+    if (
+      targetKey === "clawhub" ||
+      targetKey === "clawhubPlugin" ||
+      targetKey === "clawhubTemplate"
+    ) {
       const expectedVersion = targetKey === "clawhub" ? context.clawhubVersion : context.version;
       const security = report.verify[targetKey].security;
       if (security?.passed !== true || security.version !== expectedVersion) {
@@ -278,6 +285,65 @@ export function verifyClawHubPlugin(target, expectedVersion, runCommand, parseJs
     "--json"
   ]);
   return verifyClawHubPluginRecord(parseJson(result.stdout), target, expectedVersion);
+}
+
+export function verifyClawHubTemplateRecord(payload, target, expectedVersion) {
+  const packageRecord = payload.package;
+  const latestVersion =
+    payload.latestVersion?.version ??
+    payload.version?.version ??
+    packageRecord?.latestVersion ??
+    null;
+  const release = payload.version;
+  const scanPassed =
+    packageRecord?.scanStatus === "clean" &&
+    (release?.verification == null || release.verification.scanStatus === "clean") &&
+    (release?.aigAnalysis == null || release.aigAnalysis.status === "clean");
+  const security = {
+    auditProvider: "ClawScan",
+    antivirusRetirement,
+    version: release?.version ?? null,
+    passed:
+      release?.version === expectedVersion &&
+      scanPassed &&
+      release?.llmAnalysis?.status === "clean" &&
+      ["benign", "clean"].includes(release?.llmAnalysis?.verdict) &&
+      retiredScanHasNoAdverseResult(release?.vtAnalysis),
+    scanStatus: packageRecord?.scanStatus ?? release?.verification?.scanStatus ?? null,
+    aigAnalysis: release?.aigAnalysis ?? null,
+    review: release?.llmAnalysis ?? null,
+    antivirus: release?.vtAnalysis ?? null
+  };
+  return {
+    status:
+      packageRecord == null
+        ? "missing"
+        : latestVersion === expectedVersion && security.passed
+          ? "found"
+          : "partial",
+    packageName: target.packageName,
+    family: packageRecord?.family ?? null,
+    latestVersion,
+    security,
+    files: Array.isArray(payload.version?.files)
+      ? payload.version.files.map((file) => file.path)
+      : null
+  };
+}
+
+export function verifyClawHubTemplate(target, expectedVersion, runCommand, parseJson) {
+  const result = runCommand("npx", [
+    "-y",
+    `${target.cliPackage}@${target.cliVersion}`,
+    "package",
+    "inspect",
+    target.packageName,
+    "--version",
+    expectedVersion,
+    "--files",
+    "--json"
+  ]);
+  return verifyClawHubTemplateRecord(parseJson(result.stdout), target, expectedVersion);
 }
 
 export function verifyClawHubSkillRecord(payload, expectedVersion) {

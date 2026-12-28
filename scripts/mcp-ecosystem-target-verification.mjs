@@ -7,6 +7,7 @@ import {
   verifyClawHubDiscovery,
   verifyClawHubPlugin,
   verifyClawHubSkillRecord,
+  verifyClawHubTemplate,
   verificationTargetEntries
 } from "./mcp-ecosystem-verification.mjs";
 
@@ -80,6 +81,16 @@ export async function verifyTargets(context, report, { runCommand, parseJsonFrom
 
       if (targetKey === "clawhubPlugin") {
         report.verify.clawhubPlugin = verifyClawHubPlugin(
+          target,
+          context.version,
+          runCommand,
+          parseJsonFromCommandOutput
+        );
+        continue;
+      }
+
+      if (targetKey === "clawhubTemplate") {
+        report.verify.clawhubTemplate = verifyClawHubTemplate(
           target,
           context.version,
           runCommand,

@@ -120,7 +120,8 @@ function buildContext(manifest, version, selectedTargets, clawhubVersion) {
     throw new Error("invalid_clawhub_version");
   }
   const resolvedClawhubVersion = clawhubVersion ?? version;
-  const stageName = resolvedClawhubVersion === version ? version : `${version}-clawhub-${resolvedClawhubVersion}`;
+  const stageName =
+    resolvedClawhubVersion === version ? version : `${version}-clawhub-${resolvedClawhubVersion}`;
   const stageRoot = join(repoRoot, ".tmp", "mcp-ecosystem", stageName);
   const tarballDirectory = join(stageRoot, "tarball");
   const stagePackageDirectory = join(stageRoot, "package");
@@ -318,7 +319,8 @@ function buildMcpbManifest(context) {
       debugbundle_api_url: {
         type: "string",
         title: "DebugBundle API URL",
-        description: "Optional DebugBundle API base URL for self-hosted, staging, or other non-default environments.",
+        description:
+          "Optional DebugBundle API base URL for self-hosted, staging, or other non-default environments.",
         sensitive: false,
         required: false
       }
@@ -362,6 +364,16 @@ function buildOpenClawPlugin() {
   runCommand("make", ["openclaw-plugin-check"], { cwd: repoRoot });
 }
 
+function buildOpenClawTemplate(version) {
+  runCommand("make", ["openclaw-template-check"], { cwd: repoRoot });
+  return join(
+    repoRoot,
+    ".tmp",
+    "openclaw-template",
+    `debugbundle-incident-responder-${version}.tgz`
+  );
+}
+
 function prepare(context, options) {
   if (options.dryRun) {
     const report = {
@@ -379,9 +391,13 @@ function prepare(context, options) {
   mkdirSync(context.tarballDirectory, { recursive: true });
   mkdirSync(context.stagePackageDirectory, { recursive: true });
 
-  const packResult = runCommand("npm", ["pack", context.packageIdentifier, "--pack-destination", context.tarballDirectory], {
-    cwd: repoRoot
-  });
+  const packResult = runCommand(
+    "npm",
+    ["pack", context.packageIdentifier, "--pack-destination", context.tarballDirectory],
+    {
+      cwd: repoRoot
+    }
+  );
   const tarballName = packResult.stdout
     .split(/\r?\n/u)
     .map((line) => line.trim())
@@ -394,7 +410,13 @@ function prepare(context, options) {
 
   const tarballPath = join(context.tarballDirectory, tarballName);
 
-  runCommand("tar", ["-xzf", tarballPath, "-C", context.stagePackageDirectory, "--strip-components=1"]);
+  runCommand("tar", [
+    "-xzf",
+    tarballPath,
+    "-C",
+    context.stagePackageDirectory,
+    "--strip-components=1"
+  ]);
 
   const stagedPackageJson = readJson(join(context.stagePackageDirectory, "package.json"));
   const argon2Version = normalizePackageVersion(stagedPackageJson.dependencies["@node-rs/argon2"]);
@@ -441,9 +463,16 @@ function prepare(context, options) {
     context.bundlePath
   ]);
 
-  runCommand("node", ["scripts/smoke-mcp-stdio.mjs", join(context.stagePackageDirectory, "bin", "debugbundle-mcp.js")], {
-    cwd: repoRoot
-  });
+  runCommand(
+    "node",
+    [
+      "scripts/smoke-mcp-stdio.mjs",
+      join(context.stagePackageDirectory, "bin", "debugbundle-mcp.js")
+    ],
+    {
+      cwd: repoRoot
+    }
+  );
 
   const report = {
     ...loadReport(context),
@@ -488,7 +517,10 @@ async function publishTarget(context, targetKey, target, dryRun) {
     }
 
     const sourceRepo = resolveGitHubSourceRepo();
-    const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
+    const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: repoRoot,
+      encoding: "utf8"
+    }).trim();
     const sourceRef = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd: repoRoot,
       encoding: "utf8"
@@ -566,6 +598,69 @@ async function publishTarget(context, targetKey, target, dryRun) {
     };
   }
 
+  if (targetKey === "clawhubTemplate") {
+    const artifactPath = join(
+      repoRoot,
+      ".tmp",
+      "openclaw-template",
+      `debugbundle-incident-responder-${context.version}.tgz`
+    );
+    const sourceRepo = resolveGitHubSourceRepo();
+    const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: repoRoot,
+      encoding: "utf8"
+    }).trim();
+    const sourceRef = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+      cwd: repoRoot,
+      encoding: "utf8"
+    }).trim();
+    const commandArguments = [
+      "-y",
+      `${target.cliPackage}@${target.cliVersion}`,
+      "package",
+      "publish",
+      artifactPath,
+      "--family",
+      "template",
+      "--owner",
+      target.owner,
+      "--version",
+      context.version,
+      "--source-repo",
+      sourceRepo,
+      "--source-commit",
+      sourceCommit,
+      "--source-ref",
+      sourceRef,
+      "--source-path",
+      target.packagePath,
+      "--changelog",
+      `DebugBundle Incident Responder template release ${context.version}`,
+      "--wait"
+    ];
+
+    if (dryRun) {
+      return {
+        command: `npx ${commandArguments.join(" ")}`,
+        status: "dry_run",
+        packageName: target.packageName
+      };
+    }
+
+    assertCleanGitPath(target.packagePath);
+    buildOpenClawTemplate(context.version);
+    assertCleanGitPath(target.packagePath);
+
+    const result = runCommand("npx", commandArguments, { cwd: repoRoot });
+    return {
+      command: `npx ${commandArguments.join(" ")}`,
+      status: "published",
+      packageName: target.packageName,
+      stdout: result.stdout.trim(),
+      stderr: result.stderr.trim()
+    };
+  }
+
   throw new Error(`unsupported_publish_target:${targetKey}`);
 }
 
@@ -582,10 +677,53 @@ async function publish(context, options) {
         if (key === "clawhub") assertCleanGitPath(target.skillPath);
         if (key === "clawhubPlugin") {
           assertCleanGitPath(target.packagePath);
-          runCommand("npx", ["-y", `${target.cliPackage}@${target.cliVersion}`, "package", "validate",
-            join(repoRoot, target.packagePath), "--out", join(context.stageRoot, "openclaw-inspector")], { cwd: repoRoot });
-          runCommand("npx", ["-y", `${target.cliPackage}@${target.cliVersion}`, "package", "publish",
-            join(repoRoot, target.packagePath), "--dry-run"], { cwd: repoRoot });
+          const validateSubcommand = ["package", "validate"];
+          runCommand(
+            "npx",
+            [
+              "-y",
+              `${target.cliPackage}@${target.cliVersion}`,
+              ...validateSubcommand,
+              join(repoRoot, target.packagePath),
+              "--out",
+              join(context.stageRoot, "openclaw-inspector")
+            ],
+            { cwd: repoRoot }
+          );
+          runCommand(
+            "npx",
+            [
+              "-y",
+              `${target.cliPackage}@${target.cliVersion}`,
+              "package",
+              "publish",
+              join(repoRoot, target.packagePath),
+              "--dry-run"
+            ],
+            { cwd: repoRoot }
+          );
+        }
+        if (key === "clawhubTemplate") {
+          assertCleanGitPath(target.packagePath);
+          const artifactPath = buildOpenClawTemplate(context.version);
+          runCommand(
+            "npx",
+            [
+              "-y",
+              `${target.cliPackage}@${target.cliVersion}`,
+              "package",
+              "publish",
+              artifactPath,
+              "--family",
+              "template",
+              "--owner",
+              target.owner,
+              "--version",
+              context.version,
+              "--dry-run"
+            ],
+            { cwd: repoRoot }
+          );
         }
       }
       report.preflight = { status: "passed", checkedAt: new Date().toISOString() };
@@ -602,7 +740,10 @@ async function publish(context, options) {
 }
 
 async function verify(context) {
-  const report = await verifyTargets(context, loadReport(context), { runCommand, parseJsonFromCommandOutput });
+  const report = await verifyTargets(context, loadReport(context), {
+    runCommand,
+    parseJsonFromCommandOutput
+  });
   writeReport(context, report);
   return report;
 }

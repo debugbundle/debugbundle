@@ -272,4 +272,39 @@ describe("ClawHub release security acceptance", () => {
     const passing = await verifyTargets(context, {}, dependencies);
     expect(collectVerificationFailures(context, passing)).toEqual([]);
   });
+
+  it("verifies ClawHub template scan records and rejects unclean or non-benign verdicts", async () => {
+    const { verifyClawHubTemplateRecord } = (await import(helperUrl)) as {
+      verifyClawHubTemplateRecord: (
+        payload: unknown,
+        target: { packageName: string },
+        expectedVersion: string
+      ) => { status: string; family: string | null; security: { passed: boolean } };
+    };
+    const templateTarget = { packageName: "@debugbundle/incident-responder" };
+    const cleanTemplate = {
+      package: {
+        name: "@debugbundle/incident-responder",
+        family: "template",
+        latestVersion: version,
+        scanStatus: "clean"
+      },
+      version: {
+        version,
+        files: [{ path: "CLAW.md" }, { path: "BOOTSTRAP.md" }],
+        aigAnalysis: { status: "clean", issueCount: 0 },
+        llmAnalysis: { status: "clean", verdict: "benign" }
+      }
+    };
+    const passed = verifyClawHubTemplateRecord(cleanTemplate, templateTarget, version);
+    expect(passed.status).toBe("found");
+    expect(passed.family).toBe("template");
+    expect(passed.security.passed).toBe(true);
+
+    const flagged = structuredClone(cleanTemplate);
+    flagged.version.llmAnalysis.verdict = "suspicious";
+    const failed = verifyClawHubTemplateRecord(flagged, templateTarget, version);
+    expect(failed.status).toBe("partial");
+    expect(failed.security.passed).toBe(false);
+  });
 });
