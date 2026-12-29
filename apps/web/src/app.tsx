@@ -82,6 +82,7 @@ import { OpenAiConsentPage } from "./pages/openai-consent-page.js";
 import { OpenAiReviewerPage } from "./pages/openai-reviewer-page.js";
 import { WorkspaceAnalyticsPage } from "./pages/workspace-analytics-page.js";
 import { SidebarInset, SidebarProvider } from "./components/ui/sidebar.js";
+import { readStoredSidebarOpen, writeStoredSidebarOpen } from "./lib/sidebar-state.js";
 import { isSystemEmailReviewEnabled } from "./lib/system-email-previews.js";
 import {
   OPENAI_PLUGIN_PREVIEW_ROUTE,
@@ -299,6 +300,12 @@ function ProtectedShell({
   const isDashboard = useMatch("/dashboard") !== null;
   const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
   const [activeProject, setActiveProject] = useState<ActiveProjectRoute | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => readStoredSidebarOpen() ?? true);
+
+  function handleSidebarOpenChange(nextOpen: boolean): void {
+    setSidebarOpen(nextOpen);
+    writeStoredSidebarOpen(nextOpen);
+  }
 
   async function handleSignOut(): Promise<void> {
     try {
@@ -319,6 +326,8 @@ function ProtectedShell({
             <ProjectRouteProvider value={{ activeProject, setActiveProject }}>
               <SiteHeaderProvider actionsTarget={headerActions}>
                 <SidebarProvider
+                  open={sidebarOpen}
+                  onOpenChange={handleSidebarOpenChange}
                   style={
                     {
                       "--sidebar-width": "calc(var(--spacing) * 72)",

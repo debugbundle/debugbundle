@@ -273,6 +273,18 @@ describe("public site machine-readable artifacts", () => {
       "- [GitHub automation](https://debugbundle.com/docs/agent-workflows/automation-recipes/)"
     );
     expect(content).toContain("- [Agent workflows](https://debugbundle.com/docs/agent-workflows/)");
+    expect(content).toContain("## Trust, privacy, and pricing");
+    expect(content).toContain(
+      "- [Security, EU hosting, GDPR, and subprocessors](https://debugbundle.com/security/)"
+    );
+    expect(content).toContain("- [Privacy policy](https://debugbundle.com/privacy/)");
+    expect(content).toContain(
+      "- [Security architecture and retention](https://debugbundle.com/docs/security/)"
+    );
+    expect(content).toContain(
+      "- [Redaction guide](https://debugbundle.com/docs/security/redaction/)"
+    );
+    expect(content).toContain("- [Pricing and plan comparison](https://debugbundle.com/pricing/)");
     expect(content).toContain("- [Reference index](https://debugbundle.com/docs/v1/reference/)");
     expect(content).toContain(
       "- [API endpoints](https://debugbundle.com/docs/v1/reference/api-endpoints/)"

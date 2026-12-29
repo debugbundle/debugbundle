@@ -629,6 +629,14 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. The short
 - Run `make lint`, `make typecheck`, `make test`, and `make build` before asking for review.
 - Update docs, contracts, and public interface references when behavior changes.
 
+## Privacy, Hosting & Trust
+
+- **Mandatory redaction before storage:** Built-in redaction masks known passwords, tokens, authorization headers, cookies, database URLs, private keys, and payment card numbers in SDKs and again at ingestion, with strictly additive custom `redactFields` and `redactExactFields`.
+- **EU-hosted Cloud & GDPR:** DebugBundle Cloud is operated from Malta (EU) with primary hosting, managed database, object storage, and email delivery in AWS EU (Frankfurt, `eu-central-1`). Workspace owners can export data as JSON or permanently delete their organization from Settings, and a standard GDPR DPA is available on request at `support@debugbundle.com`.
+- **No AI model training:** Core error capture, grouping, bundling, alerts, health checks, and analytics do not send telemetry to an AI model provider, and customer telemetry is never used to train AI models.
+- **Zero-cloud options:** Use local-only CLI mode (`--project-mode local-only`) or self-host the Apache 2.0 core (`deploy/selfhost/`) with no phone-home telemetry.
+- Full details, retention windows, and subprocessors: <https://debugbundle.com/security/> and <https://debugbundle.com/privacy/>.
+
 ## Security
 
 Do not report vulnerabilities in public issues. Use GitHub private vulnerability reporting for this repository:

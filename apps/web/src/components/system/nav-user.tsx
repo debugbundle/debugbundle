@@ -5,14 +5,12 @@ import {
   GiftIcon,
   LogOutIcon,
   ListChecksIcon,
-  MoonIcon,
-  SunIcon,
   UserIcon,
   UsersIcon
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
-import { useTheme } from "../../lib/theme.js";
+import { ThemeMenuSection } from "./theme-toggle.js";
 import { UserAvatar } from "./user-avatar.js";
 import {
   DropdownMenu,
@@ -45,11 +43,6 @@ export function NavUser({
   const [open, setOpen] = useState(false);
   const { isMobile, setOpenMobile } = useSidebar();
   const navigate = useNavigate();
-  const { resolvedTheme, setTheme } = useTheme();
-
-  function handleToggleTheme(): void {
-    setTheme(resolvedTheme === "dark" ? "light" : "dark");
-  }
 
   function closeNavigationOverlays(): void {
     setOpen(false);
@@ -165,16 +158,7 @@ export function NavUser({
               </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="py-2"
-              onSelect={() => {
-                closeNavigationOverlays();
-                handleToggleTheme();
-              }}
-            >
-              {resolvedTheme === "dark" ? <SunIcon /> : <MoonIcon />}
-              {resolvedTheme === "dark" ? "Light mode" : "Dark mode"}
-            </DropdownMenuItem>
+            <ThemeMenuSection />
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="py-2"

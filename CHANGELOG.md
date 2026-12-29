@@ -6,6 +6,18 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.42.1] - 2026-12-29
+
+### Added
+
+- Persist desktop sidebar expanded/collapsed state across reloads and keyboard toggles (`Ctrl/Cmd+B`) in `apps/web` (`sidebar-state.ts`, `SIDEBAR_STATE_STORAGE_KEY`) without letting mobile drawer toggles overwrite desktop preference.
+- Add `## Trust, privacy, and pricing` links (`/security/`, `/privacy/`, `/docs/security/`, `/docs/security/redaction/`, `/pricing/`) to the generated `llms.txt` artifact and a concise **Privacy, Hosting & Trust** summary to `README.md`.
+
+### Changed
+
+- Upgrade the web dashboard theme switcher to support explicit **Light**, **Dark**, and **System** modes across both the standalone `ThemeToggle` dropdown and an inline icon radio row (`ThemeMenuSection`) inside the account menu.
+- Guard theme `localStorage` reads/writes against restricted browser storage and synchronize theme changes across tabs via `storage` events.
+
 ## [1.42.0] - 2026-12-28
 
 ### Added

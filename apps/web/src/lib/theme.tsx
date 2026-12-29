@@ -9,8 +9,8 @@ import {
   type ReactNode
 } from "react";
 
-type ThemeMode = "light" | "dark" | "system";
-type ResolvedTheme = "light" | "dark";
+export type ThemeMode = "light" | "dark" | "system";
+export type ResolvedTheme = "light" | "dark";
 
 export const THEME_STORAGE_KEY = "debugbundle-theme";
 export const SYSTEM_THEME_MEDIA_QUERY = "(prefers-color-scheme: dark)";
@@ -38,8 +38,12 @@ export function getStoredTheme(
     return "system";
   }
 
-  const stored = windowLike.localStorage.getItem(THEME_STORAGE_KEY);
-  return stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+  try {
+    const stored = windowLike.localStorage.getItem(THEME_STORAGE_KEY);
+    return stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+  } catch {
+    return "system";
+  }
 }
 
 export function resolveTheme(
@@ -139,6 +143,30 @@ export function ThemeProvider({
     };
   }, [theme]);
 
+  useEffect(() => {
+    if (forcedTheme !== undefined) {
+      return;
+    }
+
+    const browserWindow = getBrowserWindow();
+    if (browserWindow === null) {
+      return;
+    }
+
+    const handleStorage = (event: StorageEvent): void => {
+      if (event.key !== null && event.key !== THEME_STORAGE_KEY) {
+        return;
+      }
+
+      setThemeState(getStoredTheme(browserWindow));
+    };
+
+    browserWindow.addEventListener("storage", handleStorage);
+    return () => {
+      browserWindow.removeEventListener("storage", handleStorage);
+    };
+  }, [forcedTheme]);
+
   const setTheme = useCallback(
     (nextTheme: ThemeMode): void => {
       if (forcedTheme !== undefined) return;
@@ -147,7 +175,11 @@ export function ThemeProvider({
 
       const browserWindow = getBrowserWindow();
       if (browserWindow !== null) {
-        browserWindow.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+        try {
+          browserWindow.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+        } catch {
+          // Non-fatal when browser storage is restricted.
+        }
       }
     },
     [forcedTheme]
