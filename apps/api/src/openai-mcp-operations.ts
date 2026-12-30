@@ -146,6 +146,13 @@ async function requireProjectAccess(
   principal: OpenAiMcpPrincipal,
   projectId: string
 ): Promise<string[]> {
+  if (
+    principal.allowedProjectIds !== undefined &&
+    principal.allowedProjectIds !== null &&
+    !principal.allowedProjectIds.includes(projectId)
+  ) {
+    throw new Error("openai_mcp_project_not_found");
+  }
   const resolveAccess = dependencies.projectManagement.resolveProjectAccessForUser;
   if (resolveAccess === undefined) {
     throw new Error("openai_mcp_operation_unavailable:project_access");
@@ -327,15 +334,20 @@ export function createOpenAiHostedOperations(input: {
       if (listProjects === undefined) {
         throw new Error("openai_mcp_operation_unavailable:list_projects");
       }
+      const allowedProjectIds =
+        principal.allowedProjectIds !== undefined && principal.allowedProjectIds !== null
+          ? new Set(principal.allowedProjectIds)
+          : null;
       const projects = await listProjects({
         user_id: principal.userId,
         now: new Date().toISOString(),
-        limit: Math.min(cursor.offset + limit + 1, 1_001)
+        limit: allowedProjectIds !== null ? 1_001 : Math.min(cursor.offset + limit + 1, 1_001)
       });
       const organizationProjects = projects.filter(
         (project) =>
           project.organization_id === principal.organizationId &&
-          project.shared_access_suspended !== true
+          project.shared_access_suspended !== true &&
+          (allowedProjectIds === null || allowedProjectIds.has(project.project_id))
       );
       const page = paginateOffset(organizationProjects, cursor.offset, limit);
       return {

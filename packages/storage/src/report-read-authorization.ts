@@ -9,6 +9,7 @@ import { AcceptedReportScopeSchema } from "../../smart-reports/src/report-defini
 import { ProjectJobInitiatorSchema } from "./project-job-authorization.js";
 import { canAccessReportScope } from "./report-authorization.js";
 import { isOpenAiOAuthGrantActive } from "./openai-oauth-store.js";
+import { isCustomOAuthGrantActive } from "./custom-mcp-oauth-store-types.js";
 import type { Queryable } from "./types.js";
 
 /** OAuth readers stay distinct from browser sessions/member credentials and
@@ -19,6 +20,15 @@ export const ReportReadInitiatorSchema = z.union([
     .object({
       version: z.literal(1),
       kind: z.literal("openai_oauth"),
+      user_id: z.uuid(),
+      grant_id: z.uuid(),
+      organization_id: z.uuid()
+    })
+    .strict(),
+  z
+    .object({
+      version: z.literal(1),
+      kind: z.literal("custom_oauth"),
       user_id: z.uuid(),
       grant_id: z.uuid(),
       organization_id: z.uuid()
@@ -40,18 +50,29 @@ export async function canReadReportScope(
     .safeParse(raw);
   if (!parsed.success) return false;
   const { organization_id, scope, initiator } = parsed.data;
-  if (initiator.kind !== "openai_oauth")
+  if (initiator.kind !== "openai_oauth" && initiator.kind !== "custom_oauth")
     return canAccessReportScope(db, { organization_id, scope, initiator, manage: false });
   if (initiator.organization_id !== organization_id) return false;
-  const grant = {
-    grantId: initiator.grant_id,
-    userId: initiator.user_id,
-    organizationId: organization_id,
-    clientId: OPENAI_CIMD_CLIENT_ID,
-    resource: OPENAI_MCP_RESOURCE,
-    scopes: ["debugbundle:reports:read"]
+  const checkGrantActive = async (): Promise<boolean> => {
+    if (initiator.kind === "openai_oauth") {
+      return isOpenAiOAuthGrantActive(db, {
+        grantId: initiator.grant_id,
+        userId: initiator.user_id,
+        organizationId: organization_id,
+        clientId: OPENAI_CIMD_CLIENT_ID,
+        resource: OPENAI_MCP_RESOURCE,
+        scopes: ["debugbundle:reports:read"]
+      });
+    }
+    return isCustomOAuthGrantActive(db, {
+      grantId: initiator.grant_id,
+      userId: initiator.user_id,
+      organizationId: organization_id,
+      scopes: ["debugbundle:reports:read"],
+      requireUnscopedProjects: true
+    });
   };
-  if (!(await isOpenAiOAuthGrantActive(db, grant))) return false;
+  if (!(await checkGrantActive())) return false;
   for (const project of scope) {
     const result = await db.query<{ role: string | null; origins_valid: boolean }>(
       `SELECT debugbundle_project_actor_role(p.id,$2::uuid,true,$5::boolean) AS role,
@@ -71,5 +92,5 @@ export async function canReadReportScope(
     if (!row?.origins_valid || !role.success || !canPerformProjectAction(role.data, "read"))
       return false;
   }
-  return isOpenAiOAuthGrantActive(db, grant);
+  return checkGrantActive();
 }

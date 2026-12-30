@@ -13,6 +13,10 @@ export interface OpenAiMcpPrincipal {
   organizationId: string;
   grantId: string;
   scopes: readonly string[];
+  /** Optional explicit project subset enforced by custom OAuth grants and project-scoped tokens. */
+  allowedProjectIds?: readonly string[] | null;
+  /** Distinguishes credential authority for report authorization; defaults to openai_oauth. */
+  authKind?: "openai_oauth" | "custom_oauth" | "member_token" | "agent_token";
 }
 
 export interface OpenAiHostedOperationInput {

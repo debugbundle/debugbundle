@@ -12,6 +12,12 @@ export {
   type OpenAiToolName
 } from "./openai-contract.js";
 export { createOpenAiSdkServer } from "./openai-sdk-server.js";
+export {
+  AGENT_READ_HOSTED_TOOL_NAMES,
+  createCustomHostedMcpServer,
+  type AgentReadHostedToolName,
+  type CustomHostedAgentOperations
+} from "./custom-mcp-server.js";
 export { openAiMcpInvalidTokenChallenge } from "./openai-auth-challenge.js";
 export {
   createOpenAiHostedToolHandlers,

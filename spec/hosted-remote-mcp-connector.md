@@ -1,17 +1,18 @@
 # Hosted Remote MCP Connector Proposal
 
-Status: split decision; official OpenAI profile approved, arbitrary hosted-client profile deferred
+Status: split decision; official OpenAI profile live, Custom Remote MCP profile implemented (`CUSTOM_MCP_ENABLED`)
 Owner: developer experience / platform
 Created: 2026-06-25
-Last reconciled: 2026-09-04
+Last reconciled: 2026-12-30
 
 ## Summary
 
-DebugBundle currently ships a local stdio MCP server through `@debugbundle/mcp` and the official MCP Registry entry `com.debugbundle/mcp`. A hosted Remote MCP connector would let remote-agent environments connect to DebugBundle without running local `npx`, but it is a separate product and infrastructure slice rather than a marketplace metadata update.
+DebugBundle ships a local stdio MCP server through `@debugbundle/mcp` (`com.debugbundle/mcp`) and two isolated hosted read-only Remote MCP profiles on `https://mcp.debugbundle.com` inside the existing `apps/api` runtime:
 
-Current decision: the official OpenAI Plugin v1 may implement one OAuth-first, read-only hosted profile at the permanent `https://mcp.debugbundle.com` origin. Arbitrary custom hosted clients and general marketplace distribution remain deferred and may later use a separately reviewed member-token profile. The official profile is not a transport wrapper around the broad stdio catalog.
+1. **Official OpenAI Plugin (`https://mcp.debugbundle.com/mcp`)**: strictly frozen OAuth 2.1/OIDC profile (`https://api.debugbundle.com/oauth/*`, CIMD + `private_key_jwt` + PKCE + RFC 9207) for the ChatGPT/Codex directory plugin.
+2. **Custom Remote MCP (`https://mcp.debugbundle.com/custom`, feature-gated via `CUSTOM_MCP_ENABLED`)**: isolated hosted read-only Streamable HTTP endpoint for Gemini, Claude, ChatGPT Custom Connectors, Cursor, VS Code, Claude Code, and Codex with a dedicated OAuth 2.1 authorization server (`https://api.debugbundle.com/custom-oauth`, RFC 7591 bounded DCR + user-managed manual confidential clients + per-project consent scoping + 90-day sliding refresh rotation with replay revocation) and direct Bearer support for scoped `dbundle_mem_*` and single-project `dbundle_agent_*` tokens.
 
-The authoritative OpenAI requirements are `FR-MCP-04` through `FR-MCP-11`, `NFR-MCP-01` through `NFR-MCP-04`, `AC-MCP-03` through `AC-MCP-13`, `contracts/public-interfaces.md`, and the fixtures under `tests/fixtures/openai-plugin-v1/`. Where this older proposal conflicts, those source-of-truth contracts win.
+The authoritative OpenAI requirements are `FR-MCP-04` through `FR-MCP-11`, `NFR-MCP-01` through `NFR-MCP-04`, `AC-MCP-03` through `AC-MCP-13`, `contracts/public-interfaces.md`, and the fixtures under `tests/fixtures/openai-plugin-v1/`. Where this proposal conflicts, those source-of-truth contracts win.
 
 ## Goals
 
@@ -39,15 +40,18 @@ For the official OpenAI plugin, this origin is permanent. `https://api.debugbund
 
 ## Auth Model
 
-Custom hosted-client path (deferred, not the official OpenAI plugin):
+Custom hosted-client path (`https://mcp.debugbundle.com/custom`, `CUSTOM_MCP_ENABLED`):
 
-- `Authorization: Bearer dbundle_mem_*` member tokens for custom Remote MCP clients.
-- Existing member/project authorization checks for every tool call.
-- No project-token acceptance for retrieval, management, billing, project, incident, bundle, webhook, alert, probe, health-check, or token-management tools.
+- Dedicated OAuth 2.1 authorization server (`https://api.debugbundle.com/custom-oauth`, RFC 8414 metadata at all three issuer-path variants, RFC 9728 protected-resource metadata at `https://mcp.debugbundle.com/.well-known/oauth-protected-resource/custom`):
+  - RFC 7591 bounded Dynamic Client Registration (`POST /custom-oauth/register`, PKCE `S256` public clients) and user-owned manual confidential OAuth clients (`dbundle_oc_*` / `dbundle_ocs_*`, max 25 per user/org) managed from the dashboard `/mcp` page.
+  - Per-project consent scoping (`/oauth/custom-consent`, all authorized projects vs explicit project subset; multi-project saved reports disabled when project-scoped).
+  - 1-hour opaque access tokens (`dbundle_oauth_*`) and 90-day sliding refresh tokens (`dbundle_ort_*`, rotating at >=33% elapsed lifetime with immediate family/grant revocation on replay).
+- Direct Bearer authentication for headless/custom MCP clients:
+  - Scoped `Authorization: Bearer dbundle_mem_*` member tokens (requiring read permission; honoring `token_policy` organization and project-subset boundaries).
+  - Single-project `Authorization: Bearer dbundle_agent_*` tokens (restricted strictly to the five `agent_*` read tools for that single project).
+- Rejects `dbundle_proj_*` write-only tokens and OpenAI JWT access tokens on `/custom`; `dbundle_oauth_*` access tokens are rejected on `/v1/*` and `/mcp`.
 
-The token-first decision applies only to a future custom hosted-client profile.
-
-Official OpenAI path (approved contract; deployed for owner-approved Developer Mode validation):
+Official OpenAI path (frozen contract; isolated on `https://mcp.debugbundle.com/mcp` and `https://api.debugbundle.com/oauth/*`):
 
 - OAuth 2.1/OIDC with the exact issuer, resource, scopes, PKCE, RFC 9207, CIMD, client-authentication, UserInfo, lifecycle, and retention profile in `spec/auth-architecture.md`.
 - Exactly twenty-three tools from `tests/fixtures/openai-plugin-v1/tool-contracts.json`.

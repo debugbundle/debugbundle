@@ -38,6 +38,8 @@ export { createPostgresIngestionRejectionDiagnosticStore } from "./ingestion-rej
 export * from "./integration-secret-crypto.js";
 export * from "./openai-oidc-provider-adapter.js";
 export * from "./openai-oauth-store.js";
+export * from "./custom-mcp-oauth-schema.js";
+export * from "./custom-mcp-oauth-store.js";
 export * from "./incident-context.js";
 export * from "./incident-reason.js";
 export type {

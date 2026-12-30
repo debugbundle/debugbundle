@@ -137,11 +137,12 @@ describe("web app - OpenAI OAuth", () => {
 
     const allowButton = screen.getByRole("button", { name: /allow access/i });
     const denyButton = screen.getByRole("button", { name: /^deny$/i });
-    const settingsLink = screen.getByRole("link", { name: "Settings" });
+    const mcpLink = screen.getByRole("link", { name: "AI & MCP" });
+    expect(mcpLink).toHaveAttribute("href", "/mcp#connected-assistants");
     const termsLink = screen.getByRole("link", { name: /terms of service/i });
     const privacyLink = screen.getByRole("link", { name: /privacy policy/i });
 
-    for (const control of [allowButton, denyButton, settingsLink, termsLink, privacyLink]) {
+    for (const control of [allowButton, denyButton, mcpLink, termsLink, privacyLink]) {
       await user.tab();
       expect(control).toHaveFocus();
     }
@@ -351,7 +352,7 @@ describe("web app - OpenAI OAuth", () => {
     expect(credential).toHaveValue("");
   });
 
-  it("lists retained OpenAI connections in settings and revokes through confirmation", async () => {
+  it("lists retained OpenAI connections on AI & MCP and revokes through confirmation", async () => {
     const user = userEvent.setup();
     let revoked = false;
     const activeConnection = {
@@ -378,6 +379,17 @@ describe("web app - OpenAI OAuth", () => {
       const url = requestUrl(input);
       if (url.endsWith("/v1/auth/session")) {
         return jsonResponse(200, { session: createSession() });
+      }
+      if (url.endsWith("/v1/projects")) {
+        return jsonResponse(200, { projects: [] });
+      }
+      if (url.endsWith("/v1/mcp/config")) {
+        return jsonResponse(200, {
+          custom_mcp_enabled: false,
+          custom_mcp_url: "https://mcp.debugbundle.com/custom",
+          openai_mcp_enabled: true,
+          openai_mcp_url: "https://mcp.debugbundle.com/mcp"
+        });
       }
       if (url.endsWith("/v1/openai/connections") && init?.method !== "POST") {
         return jsonResponse(200, {
@@ -406,21 +418,10 @@ describe("web app - OpenAI OAuth", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<App initialEntries={["/settings"]} />);
+    render(<App initialEntries={["/mcp"]} />);
 
-    const openAiHeading = await screen.findByRole("heading", { name: /openai connections/i });
-    const notificationsTrigger = screen.getByRole("button", { name: "Notifications" });
-    const signInHeading = screen.getByRole("heading", { name: /sign-in methods/i });
-    const deleteAccountHeading = screen.getByRole("heading", { name: /delete account/i });
-    expect(
-      notificationsTrigger.compareDocumentPosition(openAiHeading) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(
-      openAiHeading.compareDocumentPosition(signInHeading) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(
-      openAiHeading.compareDocumentPosition(deleteAccountHeading) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
+    const assistantsHeading = await screen.findByText(/connected ai assistants/i);
+    expect(assistantsHeading).toBeInTheDocument();
     expect((await screen.findAllByText("Acme Engineering"))[0]).toBeInTheDocument();
     expect(screen.queryByText("Revoked")).not.toBeInTheDocument();
 
@@ -434,7 +435,9 @@ describe("web app - OpenAI OAuth", () => {
     const revokeTrigger = screen.getAllByRole("button", { name: /revoke access/i })[0]!;
     revokeTrigger.focus();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("alertdialog")).toHaveTextContent(/does not delete debugbundle data/i);
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      /does not delete any debugbundle records/i
+    );
     const cancelButton = screen.getByRole("button", { name: /^cancel$/i });
     expect(cancelButton).toHaveFocus();
     await user.keyboard("{Escape}");
@@ -448,7 +451,7 @@ describe("web app - OpenAI OAuth", () => {
     await user.keyboard("{Enter}");
 
     await waitFor(() => {
-      expect(screen.getByText(/no active openai connections/i)).toBeInTheDocument();
+      expect(screen.getByText(/no active assistant connections/i)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /connection history \(2\)/i })).toBeInTheDocument();
     });
   });

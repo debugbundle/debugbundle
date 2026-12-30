@@ -3,7 +3,6 @@ import { NotificationSettings } from "../components/system/notification-settings
 import { DownloadIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { OpenAiConnectionsSection } from "../components/system/openai-connections-section.js";
 import { UserAvatar } from "../components/system/user-avatar.js";
 import {
   AlertDialog,
@@ -214,8 +213,6 @@ export function SettingsPage(): JSX.Element {
             collapsible
             initialOpen={location.hash === "#notifications"}
           />
-
-          <OpenAiConnectionsSection />
 
           <Card>
             <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

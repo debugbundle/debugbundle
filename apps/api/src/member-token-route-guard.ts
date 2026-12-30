@@ -52,9 +52,15 @@ export function registerMemberTokenRouteGuard(
 ): void {
   app.addHook("preHandler", async (request, reply) => {
     const route = request.routeOptions.url ?? "";
-    // SDK and private source endpoints authenticate their own write-only tokens. Never look up a
-    // member/session credential or add member-authority work to ingestion.
-    if (route === "/v1/security/events" || route === "/v1/events" || route === "/v1/sdk/config") return;
+    // SDK, private source, and hosted custom MCP endpoints authenticate and enforce their own
+    // scoped token boundaries directly.
+    if (
+      route === "/v1/security/events" ||
+      route === "/v1/events" ||
+      route === "/v1/sdk/config" ||
+      route === "/custom"
+    )
+      return;
     if (!readBearerToken(request.headers.authorization)?.startsWith(MEMBER_TOKEN_PREFIX)) return;
     const member = await requireRequestMemberAuth(request, dependencies);
     const policy = member?.token_policy;

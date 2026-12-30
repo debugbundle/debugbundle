@@ -12,6 +12,7 @@ import {
   KeyRoundIcon,
   KeySquareIcon,
   PackageIcon,
+  PlugIcon,
   RadarIcon,
   SettingsIcon,
   ShieldAlertIcon,
@@ -77,6 +78,7 @@ const navMain = [
 ] as const;
 
 const navSecondary = [
+  { to: "/mcp", label: "AI & MCP", icon: PlugIcon },
   { to: "/access-tokens", label: "Access tokens", icon: KeySquareIcon }
 ] as const;
 

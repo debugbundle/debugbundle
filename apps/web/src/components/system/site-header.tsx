@@ -33,6 +33,7 @@ const routeTitles: Record<string, string> = {
   "/internal/maintenance": "Maintenance",
   "/projects": "Projects",
   "/billing": "Billing",
+  "/mcp": "AI & MCP",
   "/access-tokens": "Access tokens",
   "/settings": "Settings",
   "/settings/people": "People",

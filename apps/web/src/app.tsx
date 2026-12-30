@@ -79,7 +79,9 @@ import { HealthStatusPage } from "./pages/health-status-page.js";
 import { ProjectInvitePage } from "./pages/project-invite-page.js";
 import { SettingsPage } from "./pages/settings-page.js";
 import { OpenAiConsentPage } from "./pages/openai-consent-page.js";
+import { CustomOAuthConsentPage } from "./pages/custom-oauth-consent-page.js";
 import { OpenAiReviewerPage } from "./pages/openai-reviewer-page.js";
+import { McpPage } from "./pages/mcp-page.js";
 import { WorkspaceAnalyticsPage } from "./pages/workspace-analytics-page.js";
 import { SidebarInset, SidebarProvider } from "./components/ui/sidebar.js";
 import { readStoredSidebarOpen, writeStoredSidebarOpen } from "./lib/sidebar-state.js";
@@ -113,6 +115,7 @@ export function App({ initialEntries }: AppProps): JSX.Element {
         <Route path="/organizations/accept" element={<OrganizationAcceptPage />} />
         <Route path="/auth/github/callback" element={<GithubAuthCallbackPage />} />
         <Route path="/oauth/consent" element={<OpenAiConsentPage />} />
+        <Route path="/oauth/custom-consent" element={<CustomOAuthConsentPage />} />
         <Route path="/oauth/reviewer" element={<OpenAiReviewerPage />} />
         {createOpenAiPluginPreviewRoute(<LoadingScreen />)}
         <Route element={<ProtectedLayout />}>
@@ -151,6 +154,7 @@ export function App({ initialEntries }: AppProps): JSX.Element {
           <Route path="/reports/:organizationId/:runId" element={<ReportPage />} />
           <Route path="/settings/referrals" element={<ReferralsPage />} />
           <Route path="/settings/referrals/payouts" element={<ReferralPayoutsPage />} />
+          <Route path="/mcp" element={<McpPage />} />
           <Route path="/access-tokens" element={<MemberTokensPage />} />
         </Route>
         <Route path="*" element={<RootRedirect />} />
@@ -258,6 +262,7 @@ function isPublicAuthPath(pathname: string): boolean {
     pathname === "/invite" ||
     pathname.startsWith("/auth/github/callback") ||
     pathname === "/oauth/consent" ||
+    pathname === "/oauth/custom-consent" ||
     pathname === "/oauth/reviewer" ||
     (isOpenAiPluginPreviewEnabled() && pathname === OPENAI_PLUGIN_PREVIEW_ROUTE)
   );

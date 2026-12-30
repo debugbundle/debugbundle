@@ -5,6 +5,7 @@ import { ProjectWebsiteUrlSchema } from "../../packages/shared-types/src/index.j
 import type { createDevMockFixtures, MockRecord } from "./fixtures.js";
 import type { MockResponse } from "./api.js";
 import { base } from "./base.js";
+import { createCustomMcpMocks } from "./custom-mcp.js";
 
 const reply = (body: unknown, status = 200): MockResponse => ({ status, body });
 const missing = (): MockResponse => reply({ error: "mock_record_not_found" }, 404);
@@ -46,6 +47,7 @@ export function createManagementMocks(
   let sequence = 100;
   let signedIn = true;
   let installationConnected = true;
+  const customMcp = createCustomMcpMocks(data, () => signedIn);
   const agentTokens: MockRecord[] = [
     {
       token_id: "mock_agent_credential",
@@ -580,6 +582,8 @@ export function createManagementMocks(
         });
       }
     }
+    const customMcpResponse = customMcp.handle(method, path, payload);
+    if (customMcpResponse !== null) return customMcpResponse;
     if (path === "/v1/openai/connections" && read) return reply({ connections });
     if (path === "/v1/openai/connections/revoke" && method === "POST") {
       const input = z.object({ grant_id: z.string() }).safeParse(payload);

@@ -118,6 +118,20 @@ const WORKSPACE_HELP: Record<string, PageHelpEntry> = {
     ],
     docsLinks: [{ label: "Billing & allowances", path: "billing" }]
   },
+  "/mcp": {
+    title: "AI & MCP",
+    summary:
+      "Connect Gemini, Claude, ChatGPT, coding editors, and CLI agents to DebugBundle via MCP.",
+    highlights: [
+      "Copy the hosted remote MCP URL to connect web and desktop AI assistants with OAuth 2.1.",
+      "Optionally generate a manual OAuth Client ID and Secret for clients that do not support dynamic registration.",
+      "Review and revoke active assistant connections at any time without deleting DebugBundle data."
+    ],
+    docsLinks: [
+      { label: "MCP overview", path: "mcp" },
+      { label: "Tokens & scopes", path: "security/tokens" }
+    ]
+  },
   "/access-tokens": {
     title: "Access tokens",
     summary:

@@ -1,0 +1,370 @@
+import { LoaderCircleIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+
+import { AuthLayout } from "../components/system/auth-layout.js";
+import { Button } from "../components/ui/button.js";
+import { Checkbox } from "../components/ui/checkbox.js";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet
+} from "../components/ui/field.js";
+import { Notice } from "../components/ui/notice.js";
+import { ToggleGroup, ToggleGroupItem } from "../components/ui/toggle-group.js";
+import { ApiRequestError } from "../lib/api.js";
+import type { OpenAiProductScope } from "../lib/api-types.js";
+import {
+  getCustomMcpOAuthInteraction,
+  submitCustomMcpOAuthConsent,
+  type CustomMcpOAuthInteractionRecord
+} from "../lib/custom-mcp-api.js";
+import { useSession } from "../lib/session.js";
+
+const INTERACTION_ID_PATTERN = /^[A-Za-z0-9_-]{16,256}$/;
+
+const SCOPE_COPY: Record<OpenAiProductScope, { label: string; description: string }> = {
+  "debugbundle:projects:read": {
+    label: "See projects in this organization",
+    description: "Project names, identifiers, environments, and service summaries."
+  },
+  "debugbundle:incidents:read": {
+    label: "Read incident summaries and structured context",
+    description: "Incident severity, status, timing, and bounded context."
+  },
+  "debugbundle:artifacts:read": {
+    label: "Read existing redacted bundles and reproductions",
+    description: "Previously generated redacted artifacts only; raw logs are excluded."
+  },
+  "debugbundle:improvements:read": {
+    label: "Read improvement opportunities and evidence",
+    description: "Existing reliability improvement records and bounded evidence."
+  },
+  "debugbundle:analytics:read": {
+    label: "Read aggregate product analytics",
+    description: "Aggregate traffic, routes, devices, referrers, actions, and funnels."
+  },
+  "debugbundle:health:read": {
+    label: "Read endpoint checks and bounded health results",
+    description: "Sanitized check targets, uptime status, latency, and recent outcomes."
+  },
+  "debugbundle:reports:read": {
+    label: "Read saved reports",
+    description:
+      "Existing multi-project report facts and analysis. Only available when all authorized projects are selected."
+  }
+};
+
+function interactionErrorMessage(error: unknown): string {
+  if (error instanceof ApiRequestError) {
+    if (error.code === "custom_oauth_client_owner_mismatch") {
+      return "This manual OAuth client belongs to a different DebugBundle user or organization.";
+    }
+    if (error.code === "email_verification_required") {
+      return "Verify your DebugBundle email address before authorizing an AI assistant.";
+    }
+    if (error.status === 404 || error.status === 400) {
+      return "This authorization request is invalid or has expired. Return to your AI client and try again.";
+    }
+  }
+  return "This authorization request is unavailable right now. Return to your AI client and try again.";
+}
+
+export function CustomOAuthConsentPage(): JSX.Element {
+  const { session } = useSession();
+  const [searchParams] = useSearchParams();
+  const interactionId = searchParams.get("interaction") ?? "";
+  const validInteractionId = INTERACTION_ID_PATTERN.test(interactionId);
+
+  const [interaction, setInteraction] = useState<CustomMcpOAuthInteractionRecord | null>(null);
+  const [selectedScopes, setSelectedScopes] = useState<OpenAiProductScope[]>([]);
+  const [projectScopeMode, setProjectScopeMode] = useState<"all" | "selected">("all");
+  const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
+  const [submittingDecision, setSubmittingDecision] = useState<"allow" | "deny" | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (errorMessage !== null) {
+      errorRef.current?.focus();
+    }
+  }, [errorMessage]);
+
+  useEffect(() => {
+    if (!validInteractionId) {
+      setErrorMessage(
+        "This authorization request is invalid. Return to your AI client and start the connection again."
+      );
+      return;
+    }
+
+    let cancelled = false;
+    void getCustomMcpOAuthInteraction(interactionId)
+      .then((value) => {
+        if (cancelled) return;
+        setInteraction(value);
+        setSelectedScopes(value.requested_scopes);
+        setSelectedProjectIds((value.projects ?? []).map((project) => project.project_id));
+        setErrorMessage(null);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setErrorMessage(interactionErrorMessage(error));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [interactionId, validInteractionId, session?.user_id, session?.organization_id]);
+
+  const loginContinuation = useMemo(
+    () => `/oauth/custom-consent?interaction=${encodeURIComponent(interactionId)}`,
+    [interactionId]
+  );
+
+  const effectiveScopes = useMemo(
+    () =>
+      projectScopeMode === "selected"
+        ? selectedScopes.filter((scope) => scope !== "debugbundle:reports:read")
+        : selectedScopes,
+    [projectScopeMode, selectedScopes]
+  );
+
+  async function submitDecision(decision: "allow" | "deny"): Promise<void> {
+    if (interaction === null || submittingDecision !== null) {
+      return;
+    }
+    if (decision === "allow") {
+      if (effectiveScopes.length === 0) {
+        setErrorMessage("Select at least one read-only permission to allow access.");
+        return;
+      }
+      if (projectScopeMode === "selected" && selectedProjectIds.length === 0) {
+        setErrorMessage("Select at least one project or switch to All authorized projects.");
+        return;
+      }
+    }
+
+    setSubmittingDecision(decision);
+    setErrorMessage(null);
+    try {
+      const redirectUrl = await submitCustomMcpOAuthConsent({
+        interactionId,
+        decision,
+        ...(decision === "allow"
+          ? {
+              scopes: effectiveScopes,
+              projectIds: projectScopeMode === "selected" ? selectedProjectIds : null
+            }
+          : {})
+      });
+      window.location.assign(redirectUrl);
+    } catch (error) {
+      setErrorMessage(interactionErrorMessage(error));
+    } finally {
+      setSubmittingDecision(null);
+    }
+  }
+
+  const projects = interaction?.projects ?? [];
+
+  return (
+    <AuthLayout
+      title={
+        interaction ? `Connect DebugBundle to ${interaction.client_name}` : "Connect AI Assistant"
+      }
+      description="Review the read-only DebugBundle permissions requested by this MCP client."
+      contentClassName="max-w-xl"
+    >
+      <div className="space-y-6">
+        {errorMessage === null ? null : (
+          <div ref={errorRef} tabIndex={-1}>
+            <Notice tone="destructive" title="Authorization unavailable">
+              {errorMessage}
+            </Notice>
+          </div>
+        )}
+
+        {interaction === null && errorMessage === null ? (
+          <div
+            className="flex items-center justify-center gap-3 py-8 text-sm text-muted-foreground"
+            role="status"
+          >
+            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+            Loading authorization request
+          </div>
+        ) : null}
+
+        {interaction !== null && (interaction.authentication_required || session === null) ? (
+          <div className="space-y-4">
+            <Notice title="Sign in required">
+              Sign in to your DebugBundle account to authorize{" "}
+              <strong>{interaction.client_name}</strong> ({interaction.redirect_host}).
+            </Notice>
+            <Button asChild className="w-full">
+              <Link to={`/login?next=${encodeURIComponent(loginContinuation)}`}>
+                Sign in to continue
+              </Link>
+            </Button>
+          </div>
+        ) : null}
+
+        {interaction !== null && !interaction.authentication_required && session !== null ? (
+          <>
+            <dl className="grid gap-3 rounded-lg border bg-background/70 p-4 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-muted-foreground">Requesting assistant</dt>
+                <dd className="font-medium">{interaction.client_name}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Callback host</dt>
+                <dd className="font-mono text-xs font-medium">{interaction.redirect_host}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-muted-foreground">DebugBundle organization</dt>
+                <dd className="font-medium">{interaction.organization_name}</dd>
+              </div>
+            </dl>
+
+            <FieldSet>
+              <FieldLegend>Project access</FieldLegend>
+              <FieldDescription>
+                Choose whether this assistant can inspect every project you can read in this
+                organization or only specific projects.
+              </FieldDescription>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                aria-label="Project access scope"
+                value={projectScopeMode}
+                disabled={submittingDecision !== null}
+                onValueChange={(next) => {
+                  if (next === "all" || next === "selected") {
+                    setProjectScopeMode(next);
+                  }
+                }}
+              >
+                <ToggleGroupItem value="all">All authorized projects</ToggleGroupItem>
+                <ToggleGroupItem value="selected" disabled={projects.length === 0}>
+                  Selected projects
+                </ToggleGroupItem>
+              </ToggleGroup>
+
+              {projectScopeMode === "selected" ? (
+                <FieldGroup data-slot="checkbox-group" className="mt-2">
+                  {projects.map((project) => {
+                    const checked = selectedProjectIds.includes(project.project_id);
+                    return (
+                      <Field key={project.project_id} orientation="horizontal">
+                        <Checkbox
+                          id={`custom-oauth-project-${project.project_id}`}
+                          checked={checked}
+                          disabled={submittingDecision !== null}
+                          onCheckedChange={(nextChecked) => {
+                            setSelectedProjectIds((current) =>
+                              nextChecked === true
+                                ? [...current, project.project_id]
+                                : current.filter((id) => id !== project.project_id)
+                            );
+                          }}
+                        />
+                        <FieldContent>
+                          <FieldLabel htmlFor={`custom-oauth-project-${project.project_id}`}>
+                            {project.name}
+                          </FieldLabel>
+                        </FieldContent>
+                      </Field>
+                    );
+                  })}
+                </FieldGroup>
+              ) : null}
+            </FieldSet>
+
+            <FieldSet>
+              <FieldLegend>Read-only permissions</FieldLegend>
+              <FieldDescription>
+                Turn off any capability this assistant does not need.
+              </FieldDescription>
+              <FieldGroup data-slot="checkbox-group">
+                {interaction.requested_scopes.map((scope) => {
+                  const copy = SCOPE_COPY[scope];
+                  const disabledByProjectSubset =
+                    projectScopeMode === "selected" && scope === "debugbundle:reports:read";
+                  const checked = !disabledByProjectSubset && selectedScopes.includes(scope);
+                  return (
+                    <Field key={scope} orientation="horizontal">
+                      <Checkbox
+                        id={`custom-oauth-scope-${scope}`}
+                        checked={checked}
+                        disabled={submittingDecision !== null || disabledByProjectSubset}
+                        onCheckedChange={(nextChecked) => {
+                          setSelectedScopes((current) =>
+                            nextChecked === true
+                              ? [...current, scope]
+                              : current.filter((value) => value !== scope)
+                          );
+                        }}
+                      />
+                      <FieldContent>
+                        <FieldLabel htmlFor={`custom-oauth-scope-${scope}`}>
+                          {copy.label}
+                        </FieldLabel>
+                        <FieldDescription>{copy.description}</FieldDescription>
+                      </FieldContent>
+                    </Field>
+                  );
+                })}
+              </FieldGroup>
+            </FieldSet>
+
+            <Notice title="Read-only connection">
+              This connection cannot resolve incidents, change settings, or delete data. You can
+              revoke access at any time from{" "}
+              <Link to="/mcp" className="underline underline-offset-4">
+                AI &amp; MCP
+              </Link>
+              .
+            </Notice>
+
+            <FieldGroup>
+              <Field
+                role="group"
+                aria-label="Authorization decision"
+                className="gap-2 sm:flex-row-reverse sm:items-center sm:justify-start"
+              >
+                <Button
+                  type="button"
+                  className="w-full sm:w-auto"
+                  disabled={submittingDecision !== null || effectiveScopes.length === 0}
+                  onClick={() => void submitDecision("allow")}
+                >
+                  {submittingDecision === "allow" ? (
+                    <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+                  ) : null}
+                  {submittingDecision === "allow" ? "Allowing access..." : "Allow access"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  disabled={submittingDecision !== null}
+                  onClick={() => void submitDecision("deny")}
+                >
+                  {submittingDecision === "deny" ? (
+                    <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+                  ) : null}
+                  {submittingDecision === "deny" ? "Denying access..." : "Deny"}
+                </Button>
+              </Field>
+            </FieldGroup>
+          </>
+        ) : null}
+      </div>
+    </AuthLayout>
+  );
+}

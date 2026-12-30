@@ -24,6 +24,9 @@ import { createTrustedProxyPolicy } from "./client-ip.js";
 import { resolveBrowserSession } from "./api-helpers.js";
 import { registerOpenAiMcpHttpRoutes, type OpenAiMcpHttpOptions } from "./openai-mcp-http.js";
 import { registerOpenAiOAuthHttpRoutes, type OpenAiOAuthHttpOptions } from "./openai-oauth-http.js";
+import { registerCustomMcpHttpRoutes, type CustomMcpHttpOptions } from "./custom-mcp-http.js";
+import { registerCustomOAuthHttpRoutes, type CustomOAuthHttpOptions } from "./custom-oauth-http.js";
+import { registerCustomMcpManagementRoutes } from "./routes/custom-mcp-management.js";
 import {
   createApiDogfoodingOpenAiMonitor,
   registerApiDogfooding,
@@ -95,6 +98,12 @@ export interface ApiServerOptions {
   readinessCheck?: () => Promise<void>;
   openAiMcp?: OpenAiMcpHttpOptions;
   openAiOAuth?: OpenAiOAuthHttpOptions;
+  customMcp?: CustomMcpHttpOptions;
+  customOAuth?: CustomOAuthHttpOptions;
+  resolveCustomOrganizationName?: (input: {
+    userId: string;
+    organizationId: string;
+  }) => Promise<string | undefined>;
 }
 
 const ALLOWED_CORS_HEADERS = [
@@ -120,7 +129,11 @@ const CSRF_EXEMPT_ROUTE_KEYS = new Set([
   "POST /v1/auth/github/device/claim",
   "POST /v1/auth/github/token/exchange",
   "POST /debugbundle/browser",
-  "POST /oauth/*"
+  "POST /oauth/*",
+  "POST /custom-oauth/register",
+  "POST /custom-oauth/token",
+  "POST /custom-oauth/revoke",
+  "POST /custom"
 ]);
 
 function normalizeOrigin(value: string | undefined, fallback: string | null = null): string | null {
@@ -615,6 +628,22 @@ export function createApiServer(
         }
       }
     );
+  }
+
+  registerCustomMcpManagementRoutes(app, dependencies, {
+    customMcpEnabled: options.customMcp !== undefined,
+    openAiMcpEnabled: options.openAiMcp !== undefined,
+    ...(options.customOAuth === undefined ? {} : { store: options.customOAuth.store }),
+    ...(options.resolveCustomOrganizationName === undefined
+      ? {}
+      : { resolveOrganizationName: options.resolveCustomOrganizationName })
+  });
+
+  if (options.customOAuth !== undefined) {
+    registerCustomOAuthHttpRoutes(app, options.customOAuth);
+  }
+  if (options.customMcp !== undefined) {
+    registerCustomMcpHttpRoutes(app, dependencies, options.customMcp);
   }
 
   if (options.stripeWebhook !== undefined) {

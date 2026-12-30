@@ -20,6 +20,33 @@ export function createOpenAiReportOperations(
   ): Omit<Parameters<ReportContentStore["read"]>[0], "id"> {
     if (!principal.scopes.includes("debugbundle:reports:read"))
       throw new Error("openai_mcp_reports_scope_required");
+    if (principal.allowedProjectIds !== undefined && principal.allowedProjectIds !== null)
+      throw new Error("openai_mcp_reports_scope_required");
+    if (principal.authKind === "agent_token")
+      throw new Error("openai_mcp_reports_scope_required");
+    if (principal.authKind === "member_token") {
+      return {
+        organization_id: principal.organizationId,
+        initiator: {
+          version: 1 as const,
+          kind: "member_token" as const,
+          user_id: principal.userId,
+          token_id: principal.grantId
+        }
+      };
+    }
+    if (principal.authKind === "custom_oauth") {
+      return {
+        organization_id: principal.organizationId,
+        initiator: {
+          version: 1 as const,
+          kind: "custom_oauth" as const,
+          user_id: principal.userId,
+          grant_id: principal.grantId,
+          organization_id: principal.organizationId
+        }
+      };
+    }
     return {
       organization_id: principal.organizationId,
       initiator: {

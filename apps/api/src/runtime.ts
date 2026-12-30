@@ -23,6 +23,10 @@ import {
   createOpenAiPluginServerOptions,
   parseOpenAiPluginRuntimeConfig
 } from "./openai-plugin-runtime.js";
+import {
+  createCustomMcpServerOptions,
+  parseCustomMcpRuntimeConfig
+} from "./custom-mcp-runtime.js";
 import { createApiServer, type ApiServerOptions } from "./server.js";
 import { createTrustedProxyPolicy } from "./client-ip.js";
 import { createBillingWebhookTransaction } from "../../../packages/billing/src/stripe-webhook-transaction.js";
@@ -290,6 +294,10 @@ export async function startApiServerFromEnv(
     ...envInput,
     DB_POOL_MAX: String(env.DB_POOL_MAX)
   });
+  const customMcpConfig = parseCustomMcpRuntimeConfig({
+    ...envInput,
+    DB_POOL_MAX: String(env.DB_POOL_MAX)
+  });
   const logger = createRuntimeLoggerFromEnv({
     app: "api",
     defaultService: "debugbundle-api",
@@ -394,7 +402,7 @@ export async function startApiServerFromEnv(
     };
   }
 
-  if (openAiConfig.oauthEnabled) {
+  if (openAiConfig.oauthEnabled || customMcpConfig.customMcpEnabled) {
     const rateLimiter = dependencies.authRateLimiter;
     if (
       rateLimiter === undefined ||
@@ -407,7 +415,7 @@ export async function startApiServerFromEnv(
     ) {
       throw new Error("openai_plugin_runtime_rate_limiter_missing");
     }
-    const openAiRateLimiter = {
+    const hostedRateLimiter = {
       claimRequest: rateLimiter.claimRequest.bind(rateLimiter),
       checkAvailability: rateLimiter.checkAvailability.bind(rateLimiter),
       acquireConcurrency: rateLimiter.acquireConcurrency.bind(rateLimiter),
@@ -416,15 +424,28 @@ export async function startApiServerFromEnv(
       setOpenAiCimdResponse: rateLimiter.setOpenAiCimdResponse.bind(rateLimiter),
       claimOpenAiClientAssertionJti: rateLimiter.claimOpenAiClientAssertionJti.bind(rateLimiter)
     };
-    Object.assign(
-      serverOptions,
-      createOpenAiPluginServerOptions({
-        env: { ...envInput, DB_POOL_MAX: String(env.DB_POOL_MAX) },
-        db: dependencies.openAiRuntime.db,
-        hostedReadDependencies: dependencies.openAiRuntime.hostedReadDependencies,
-        rateLimiter: openAiRateLimiter
-      })
-    );
+    if (openAiConfig.oauthEnabled) {
+      Object.assign(
+        serverOptions,
+        createOpenAiPluginServerOptions({
+          env: { ...envInput, DB_POOL_MAX: String(env.DB_POOL_MAX) },
+          db: dependencies.openAiRuntime.db,
+          hostedReadDependencies: dependencies.openAiRuntime.hostedReadDependencies,
+          rateLimiter: hostedRateLimiter
+        })
+      );
+    }
+    if (customMcpConfig.customMcpEnabled) {
+      Object.assign(
+        serverOptions,
+        createCustomMcpServerOptions({
+          env: { ...envInput, DB_POOL_MAX: String(env.DB_POOL_MAX) },
+          db: dependencies.openAiRuntime.db,
+          hostedReadDependencies: dependencies.openAiRuntime.hostedReadDependencies,
+          rateLimiter: hostedRateLimiter
+        })
+      );
+    }
   }
 
   const app = createApiServer(dependencies, {
@@ -432,7 +453,9 @@ export async function startApiServerFromEnv(
     logger,
     readinessCheck: () => readinessState.readinessCheck()
   });
-  const eventLoopEvidence = startHostedMcpEventLoopEvidence(openAiConfig.hostedMcpEnabled);
+  const eventLoopEvidence = startHostedMcpEventLoopEvidence(
+    openAiConfig.hostedMcpEnabled || customMcpConfig.customMcpEnabled
+  );
 
   let shutdownStarted = false;
   const closeDependencies =

@@ -6,6 +6,18 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.43.0] - 2026-12-30
+
+### Added
+
+- Add an isolated hosted **Custom Remote MCP** endpoint (`https://mcp.debugbundle.com/custom`, feature-gated via `CUSTOM_MCP_ENABLED`) with a dedicated OAuth 2.1 authorization server (`https://api.debugbundle.com/custom-oauth`, RFC 8414 discovery across all three issuer path variants, RFC 9728 resource metadata, bounded RFC 7591 Dynamic Client Registration for public and confidential PKCE `S256` clients, user-managed manual OAuth clients, per-project consent scoping, and 90-day sliding refresh rotation with immediate family revocation on replay), plus direct Bearer support for read-permitted `dbundle_mem_*` and single-project `dbundle_agent_*` tokens — without altering the frozen official OpenAI Plugin (`/mcp`, `/oauth/*`).
+- Add additive forward Postgres migration `202612300001_add_custom_mcp_oauth` (`custom_oauth_clients`, `custom_oauth_interactions`, `custom_oauth_grants`, `custom_oauth_authorization_codes`, `custom_oauth_access_tokens`, `custom_oauth_refresh_tokens`) with fail-closed startup validation and bounded worker expiry cleanup.
+- Add the dashboard **AI & MCP** onboarding and connection-management page (`/mcp`), the Custom OAuth consent page (`/oauth/custom-consent`), and local `dev-mock` handlers (`scripts/dev-mock/custom-mcp.ts`) with setup flows for Gemini, Claude, ChatGPT (including direct official plugin install link), Claude Code, Codex, Cursor / VS Code, and CLI / REST.
+
+### Changed
+
+- Consolidate OpenAI Plugin connection listing and revocation into the unified **Connected AI assistants** section under **AI & MCP** (`/mcp#connected-assistants`) and update the OpenAI consent revocation link accordingly.
+
 ## [1.42.4] - 2026-12-30
 
 ### Fixed

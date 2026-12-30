@@ -194,7 +194,7 @@ export function OAuthConsentActions({
       </Field>
       <FieldDescription className="text-center">
         You can revoke this connection later from{" "}
-        <Link to="/settings#openai-connections">Settings</Link>.
+        <Link to="/mcp#connected-assistants">AI &amp; MCP</Link>.
       </FieldDescription>
     </FieldGroup>
   );

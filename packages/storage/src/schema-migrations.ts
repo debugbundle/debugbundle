@@ -1,4 +1,8 @@
 import {
+  CUSTOM_MCP_OAUTH_MIGRATION,
+  customMcpOAuthSchemaAvailable
+} from "./custom-mcp-oauth-schema.js";
+import {
   CORE_EFFICIENCY_AND_CONTEXT_MIGRATION,
   coreEfficiencyAndContextSchemaAvailable
 } from "./core-efficiency-and-context-schema.js";
@@ -257,7 +261,8 @@ export const STORAGE_SCHEMA_MIGRATIONS: readonly StorageSchemaMigration[] = [
   SECURITY_MIGRATION,
   NOISE_SHIELD_MIGRATION,
   PROJECT_ICON_MIGRATION,
-  CORE_EFFICIENCY_AND_CONTEXT_MIGRATION
+  CORE_EFFICIENCY_AND_CONTEXT_MIGRATION,
+  CUSTOM_MCP_OAUTH_MIGRATION
 ].sort((left, right) => left.id.localeCompare(right.id));
 
 function validateStorageSchemaMigrations(migrations: readonly StorageSchemaMigration[]): void {
@@ -364,6 +369,7 @@ async function reconcileMigrationLedgerInTransaction(
   const noiseShieldReady = await noiseShieldSchemaAvailable(db);
   const projectIconReady = await projectIconSchemaAvailable(db);
   const coreEfficiencyReady = await coreEfficiencyAndContextSchemaAvailable(db);
+  const customMcpOAuthReady = await customMcpOAuthSchemaAvailable(db);
   const trendsReady = await incidentTrendsSchemaAvailable(db);
   const requestRouteEvidenceReady = await requestRouteEvidenceSchemaAvailable(db);
   const verifiedBaseline = STORAGE_SCHEMA_MIGRATIONS.filter(
@@ -383,6 +389,7 @@ async function reconcileMigrationLedgerInTransaction(
       (migration.id !== NOISE_SHIELD_MIGRATION.id || noiseShieldReady) &&
       (migration.id !== PROJECT_ICON_MIGRATION.id || projectIconReady) &&
       (migration.id !== CORE_EFFICIENCY_AND_CONTEXT_MIGRATION.id || coreEfficiencyReady) &&
+      (migration.id !== CUSTOM_MCP_OAUTH_MIGRATION.id || customMcpOAuthReady) &&
       (migration.id !== INCIDENT_TRENDS_MIGRATION.id || trendsReady) &&
       (migration.id !== REQUEST_ROUTE_EVIDENCE_MIGRATION.id || requestRouteEvidenceReady) &&
       (migration.id !== OBJECT_DELETION_MIGRATION.id || objectDeletionReady) &&
@@ -622,6 +629,8 @@ export async function assertStorageSchemaMigrationsApplied(db: Queryable): Promi
   if (!(await projectIconSchemaAvailable(db))) throw new Error("project_icon_schema_incomplete");
   if (!(await coreEfficiencyAndContextSchemaAvailable(db)))
     throw new Error("core_efficiency_and_context_schema_incomplete");
+  if (!(await customMcpOAuthSchemaAvailable(db)))
+    throw new Error("custom_mcp_oauth_schema_incomplete");
   if (!(await incidentTrendsSchemaAvailable(db)))
     throw new Error("incident_trends_schema_incomplete");
   if (!(await requestRouteEvidenceSchemaAvailable(db)))

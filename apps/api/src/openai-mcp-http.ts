@@ -300,14 +300,18 @@ export function registerOpenAiMcpHttpRoutes(
     return reply.header("Allow", "POST, OPTIONS").status(204).send();
   });
 
-  // ChatGPT uses an empty binary POST to discover the OAuth challenge. Keep
-  // this compatibility behavior limited to /mcp and reject every other binary
-  // body before it can reach authentication or an application route.
+  // Hosted MCP clients (such as ChatGPT) may use an empty binary POST to
+  // discover the OAuth challenge. Keep this compatibility behavior limited to
+  // /mcp and /custom and reject every other binary body before authentication.
   app.addContentTypeParser(
     "application/octet-stream",
     { parseAs: "buffer", bodyLimit: 1 },
     (request, body, done) => {
-      if (request.method !== "POST" || request.url !== "/mcp" || body.length !== 0) {
+      if (
+        request.method !== "POST" ||
+        (request.url !== "/mcp" && request.url !== "/custom") ||
+        body.length !== 0
+      ) {
         const error = new Error("Unsupported Media Type") as Error & {
           code: string;
           statusCode: number;

@@ -50,6 +50,7 @@ import {
   createPostgresImprovementOpportunityStore,
   createPostgresOperationalEmailDeliveryStore,
   createPostgresOpenAiOAuthStore,
+  createPostgresCustomMcpOAuthStore,
   createPostgresSlackDestinationStore,
   createPostgresWebhookDeliveryStore,
   createPostgresMetadataStore,
@@ -91,6 +92,7 @@ import {
 import { processNextBuildAnalyticsBundleJob } from "./analytics-bundle-processor.js";
 import { registerWorkerDogfooding } from "./dogfooding.js";
 import { createOpenAiOAuthMaintenance } from "./openai-oauth-maintenance.js";
+import { createCustomMcpOAuthMaintenance } from "./custom-mcp-oauth-maintenance.js";
 import {
   buildLightweightWorkerReadinessCheck,
   buildWorkerReadinessCheck,
@@ -241,6 +243,16 @@ export async function runWorkerFromEnv(
           })
     });
   }
+  const customMcpOAuthMaintenance =
+    env.CUSTOM_MCP_ENABLED === "true" || env.CUSTOM_MCP_ENABLED === "1"
+      ? createCustomMcpOAuthMaintenance({
+          cleanupExpiredRecords: (req) =>
+            createPostgresCustomMcpOAuthStore(queryable).cleanupExpiredRecords(req),
+          logger,
+          intervalMs: env.OPENAI_OAUTH_CLEANUP_INTERVAL_MS,
+          batchSize: env.OPENAI_OAUTH_CLEANUP_BATCH_SIZE
+        })
+      : null;
   const shutdownState = createWorkerShutdownState();
   const activationState = createWorkerActivationState(env.WORKER_START_PAUSED === "1");
   const lightweightReadiness = buildLightweightWorkerReadinessCheck({
@@ -813,6 +825,11 @@ export async function runWorkerFromEnv(
       if (openAiOAuthMaintenance !== null) {
         await runWorkerStep(logger, "openai-oauth-maintenance", async () => {
           await openAiOAuthMaintenance.runIfDue();
+        });
+      }
+      if (customMcpOAuthMaintenance !== null) {
+        await runWorkerStep(logger, "custom-mcp-oauth-maintenance", async () => {
+          await customMcpOAuthMaintenance.runIfDue();
         });
       }
 

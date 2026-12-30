@@ -1172,7 +1172,7 @@ If CLI says something is healthy and MCP says something different, that is a pro
 
 - **Given** a valid OpenAI authorization interaction and a verified DebugBundle browser session
 - **When** the member opens the consent UI
-- **Then** the server-authoritative OpenAI client/publisher, current organization, required identity purpose, six requested product scopes, exact read-only boundary, data-transfer categories, allow/deny actions, privacy/terms, and Settings revocation path are accessible without a dashboard sidebar
+- **Then** the server-authoritative OpenAI client/publisher, current organization, required identity purpose, six requested product scopes, exact read-only boundary, data-transfer categories, allow/deny actions, privacy/terms, and AI & MCP revocation path (`/mcp#connected-assistants`) are accessible without a dashboard sidebar
 - **And** any subset of the requested product scopes, including identity-only, can be submitted while unknown, duplicate, unrequested, stale, mismatched-client/resource, suspended, or removed-membership input fails closed
 - **Given** an anonymous member
 - **When** consent is opened
@@ -1181,9 +1181,9 @@ If CLI says something is healthy and MCP says something different, that is a pro
 - **When** a reviewer submits the portal-delivered credential
 - **Then** it is sent only in a POST body, cleared from browser component state after the response, rate-limited with bounded generic errors, and can authorize only the fixed synthetic user/organization/project without email, SMS, MFA, private networking, or customer data
 - **Given** a signed-in member's retained OpenAI connections
-- **When** Settings lists or revokes a connection
+- **When** **AI & MCP** (`/mcp`) lists or revokes a connection
 - **Then** list and revoke are scoped to that exact user and current organization, revoke uses a CSRF-protected POST body plus explicit confirmation, the backing grant and remaining refresh family become unusable, the action is audit-recorded without credential/customer content, and revocation does not delete DebugBundle data
-- **And** the full-width connection section follows the primary Settings cards, active grants are visible immediately, and retained expired/revoked grants are collapsed under a keyboard-accessible connection-history disclosure that explains automatic cleanup within 90 days
+- **And** active grants are visible immediately under **Connected AI assistants** and retained expired/revoked grants are collapsed under a keyboard-accessible connection-history disclosure that explains automatic cleanup within 90 days
 - **And** a later authorization ignores any retained legacy provider grant whose normalized grant is revoked or expired, opens a fresh consent interaction instead of issuing a code against stale authorization, and indexes every new provider Grant for atomic revocation
 - **Given** the development-only synthetic preview is explicitly enabled
 - **When** `/__dev/openai-plugin` is inspected

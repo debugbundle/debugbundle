@@ -66,6 +66,7 @@ const WorkerEnvSchema = z.object({
   WORKER_START_PAUSED: z.enum(["0", "1"]).default("0"),
   ANALYTICS_HASH_SECRET: z.string().min(1),
   OPENAI_OAUTH_ENABLED: z.enum(["0", "1", "false", "true"]).default("false"),
+  CUSTOM_MCP_ENABLED: z.enum(["0", "1", "false", "true"]).default("false"),
   OPENAI_OAUTH_ADAPTER_ENCRYPTION_KEY: z.string().min(1).optional(),
   OPENAI_OAUTH_CLEANUP_INTERVAL_MS: z.coerce
     .number()
@@ -344,6 +345,7 @@ export function parseWorkerEnv(env: Record<string, string | undefined>): WorkerE
     WORKER_START_PAUSED: env["WORKER_START_PAUSED"],
     ANALYTICS_HASH_SECRET: env["ANALYTICS_HASH_SECRET"],
     OPENAI_OAUTH_ENABLED: env["OPENAI_OAUTH_ENABLED"],
+    CUSTOM_MCP_ENABLED: env["CUSTOM_MCP_ENABLED"],
     OPENAI_OAUTH_ADAPTER_ENCRYPTION_KEY: readOptionalEnv(
       env["OPENAI_OAUTH_ADAPTER_ENCRYPTION_KEY"]
     ),

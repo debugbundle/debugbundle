@@ -4075,6 +4075,29 @@ The fixtures are the normative contract for the implemented source and deployed 
 
 ---
 
+## 3a. Custom Hosted Remote MCP Interface (`CUSTOM_MCP_ENABLED`)
+
+Separate from the frozen Official OpenAI Plugin (`https://mcp.debugbundle.com/mcp` and `https://api.debugbundle.com/oauth/*`), DebugBundle provides an isolated read-only hosted Remote MCP surface for Gemini, Claude, ChatGPT Custom Connectors, Cursor, VS Code, Claude Code, and Codex when `CUSTOM_MCP_ENABLED=true`.
+
+| Surface | Endpoint | Contract |
+| --- | --- | --- |
+| Streamable HTTP MCP | `POST https://mcp.debugbundle.com/custom` | Read-only hosted catalog (or 5 `agent_*` tools for `dbundle_agent_*`); Caddy surface `X-DebugBundle-Surface: custom-mcp` |
+| RFC 9728 resource metadata | `GET https://mcp.debugbundle.com/.well-known/oauth-protected-resource/custom` | Advertises `resource: "https://mcp.debugbundle.com/custom"` and `authorization_servers: ["https://api.debugbundle.com/custom-oauth"]` |
+| RFC 8414 / OIDC discovery | `GET https://api.debugbundle.com/.well-known/oauth-authorization-server/custom-oauth` (plus `/.well-known/openid-configuration/custom-oauth` and `/custom-oauth/.well-known/openid-configuration`) | Caddy surface `X-DebugBundle-Surface: custom-oauth` |
+| RFC 7591 bounded DCR | `POST https://api.debugbundle.com/custom-oauth/register` | PKCE `S256` clients (`none`, `client_secret_post`, `client_secret_basic`), SSRF-safe public HTTPS + RFC 8252 loopback HTTP redirect URIs |
+| Authorization | `GET https://api.debugbundle.com/custom-oauth/authorize` | Validates registered `client_id` + exact `redirect_uri` + PKCE `S256`; redirects to `https://app.debugbundle.com/oauth/custom-consent?interaction=<opaque>` |
+| Token exchange & refresh | `POST https://api.debugbundle.com/custom-oauth/token` | `authorization_code` + `refresh_token` (`none`, `client_secret_post`, `client_secret_basic`); 1-hour `dbundle_oauth_*` access tokens + 90-day sliding `dbundle_ort_*` refresh tokens (rotating at ≥33% with replay family revocation) |
+| Revocation | `POST https://api.debugbundle.com/custom-oauth/revoke` | RFC 7009 token/grant revocation |
+| Dashboard management | `GET /v1/mcp/config`, `GET /v1/mcp/connections`, `POST /v1/mcp/connections/revoke`, `GET/POST /v1/mcp/oauth-clients`, `DELETE /v1/mcp/oauth-clients/:clientId`, `GET/POST /v1/mcp/oauth/interaction/:interactionId` | Browser-session + CSRF-protected management endpoints powering `/mcp` and `/oauth/custom-consent` |
+
+Accepted credentials on `POST /custom`:
+- Custom OAuth `dbundle_oauth_*` access tokens (enforcing consented scopes and optional `project_ids` subset; multi-project saved reports denied when project-scoped).
+- Scoped `dbundle_mem_*` Bearer tokens with read permission (enforcing `token_policy` organization/project scope).
+- Single-project `dbundle_agent_*` Bearer tokens (advertising and executing only the 5 `agent_*` read tools for that single project).
+- Rejects `dbundle_proj_*` write-only tokens and OpenAI `at+jwt` tokens; `dbundle_oauth_*` tokens are rejected on `/v1/*` and `/mcp`.
+
+---
+
 ## 3b. OpenClaw Plugin Interface
 
 Package: `@debugbundle/openclaw-plugin`
