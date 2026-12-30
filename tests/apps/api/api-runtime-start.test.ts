@@ -166,8 +166,9 @@ describe("api runtime start", () => {
     });
 
     // Startup validates each installed guard alongside the ordered ledger.
-    expect(queryMock).toHaveBeenCalledTimes(47);
+    expect(queryMock).toHaveBeenCalledTimes(48);
     for (const guard of [
+      "custom_oauth_refresh_tokens_one_current_family_idx",
       "referral_creator_email_deliveries",
       "referral_creator_email_state",
       "referral_link_visits_code_date_idx",
@@ -229,6 +230,21 @@ describe("api runtime start", () => {
     expect(s3SendMock).toHaveBeenCalledOnce();
     expect(endMock).toHaveBeenCalledOnce();
     expect(listenMock).toHaveBeenCalledWith({ host: "0.0.0.0", port: 3010 });
+  });
+
+  it("refuses to listen when custom MCP OAuth storage is incomplete despite a complete ledger", async () => {
+    queryMock.mockImplementation(async (sql: string) =>
+      sql.includes("custom_oauth_refresh_tokens_one_current_family_idx")
+        ? { rows: [{ ready: false }] }
+        : buildMigratedRuntimeSchemaRows(sql)
+    );
+    await expect(
+      startApiServerFromEnv({
+        DEBUGBUNDLE_PROBE_TRIGGER_SECRET: "test-probe-secret",
+        ANALYTICS_HASH_SECRET: "test-analytics-secret"
+      })
+    ).rejects.toThrow("custom_mcp_oauth_schema_incomplete");
+    expect(listenMock).not.toHaveBeenCalled();
   });
 
   it("refuses to listen when application security storage is incomplete despite a complete ledger", async () => {
