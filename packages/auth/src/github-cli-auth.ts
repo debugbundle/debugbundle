@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type {
-  GitHubOAuthConfig,
-  GitHubOAuthIdentity
-} from "./github-auth-client.js";
+import type { GitHubOAuthConfig, GitHubOAuthIdentity } from "./github-auth-client.js";
 import { resolveGitHubAccountForIdentity } from "./github-account-linking.js";
 import {
   type GitHubUserAccountResult,
@@ -67,12 +64,7 @@ export interface GitHubCliAuthStore {
     label: string;
     claimed_at: string;
   }): Promise<
-    | IssuedMemberTokenRecord
-    | "not_found"
-    | "pending"
-    | "expired"
-    | "claimed"
-    | "terminal_error"
+    IssuedMemberTokenRecord | "not_found" | "pending" | "expired" | "claimed" | "terminal_error"
   >;
   issueMemberTokenForUser(input: {
     token_id: string;
@@ -96,6 +88,11 @@ export type BeginGitHubDeviceAuthResult =
   | {
       ok: false;
       error: "provider_not_configured" | "device_flow_disabled" | "provider_error";
+    }
+  | {
+      ok: false;
+      error: "rate_limited";
+      retry_after_seconds: number;
     };
 
 export type PollGitHubDeviceAuthResult =
@@ -134,7 +131,13 @@ export type ClaimGitHubDeviceAuthResult =
     }
   | {
       ok: false;
-      error: "provider_not_configured" | "request_not_found" | "pending" | "expired" | "claimed" | "rejected";
+      error:
+        | "provider_not_configured"
+        | "request_not_found"
+        | "pending"
+        | "expired"
+        | "claimed"
+        | "rejected";
     };
 
 export type ExchangeGitHubAccessTokenResult =
@@ -147,15 +150,28 @@ export type ExchangeGitHubAccessTokenResult =
       ok: false;
       error:
         | "provider_not_configured"
+        | "provider_error"
         | "oauth_exchange_failed"
         | "github_email_unavailable"
         | "account_suspended";
+    }
+  | {
+      ok: false;
+      error: "rate_limited";
+      retry_after_seconds: number;
     };
 
 export interface GitHubCliAuthService {
-  beginDeviceAuth(input: { accepted_terms_at: string; now?: Date }): Promise<BeginGitHubDeviceAuthResult>;
+  beginDeviceAuth(input: {
+    accepted_terms_at: string;
+    now?: Date;
+  }): Promise<BeginGitHubDeviceAuthResult>;
   pollDeviceAuth(input: { request_id: string; now?: Date }): Promise<PollGitHubDeviceAuthResult>;
-  claimDeviceAuth(input: { request_id: string; label: string; now?: Date }): Promise<ClaimGitHubDeviceAuthResult>;
+  claimDeviceAuth(input: {
+    request_id: string;
+    label: string;
+    now?: Date;
+  }): Promise<ClaimGitHubDeviceAuthResult>;
   exchangeGitHubAccessToken(input: {
     github_access_token: string;
     label: string;
@@ -197,6 +213,13 @@ export function createGitHubCliAuthService(
         scope: DEFAULT_GITHUB_DEVICE_SCOPE
       });
       if (!started.ok) {
+        if (started.error === "rate_limited") {
+          return {
+            ok: false,
+            error: "rate_limited",
+            retry_after_seconds: started.retry_after_seconds
+          };
+        }
         return {
           ok: false,
           error: started.error
@@ -205,7 +228,7 @@ export function createGitHubCliAuthService(
 
       const now = input.now ?? new Date();
       const requestId = randomUUID();
-      const expiresAt = new Date(now.getTime() + (started.expires_in * 1_000)).toISOString();
+      const expiresAt = new Date(now.getTime() + started.expires_in * 1_000).toISOString();
       await store.createGitHubDeviceAuthorization({
         request_id: requestId,
         device_code: started.device_code,
@@ -252,7 +275,11 @@ export function createGitHubCliAuthService(
           expires_at: request.expires_at
         };
       }
-      if (request.completed_at !== null && request.user_id !== null && request.organization_id !== null) {
+      if (
+        request.completed_at !== null &&
+        request.user_id !== null &&
+        request.organization_id !== null
+      ) {
         return {
           ok: true,
           status: "approved",
@@ -276,9 +303,9 @@ export function createGitHubCliAuthService(
         };
       }
       if (
-        request.terminal_error === "github_email_unavailable"
-        || request.terminal_error === "account_suspended"
-        || request.terminal_error === "provider_error"
+        request.terminal_error === "github_email_unavailable" ||
+        request.terminal_error === "account_suspended" ||
+        request.terminal_error === "provider_error"
       ) {
         return {
           ok: true,
@@ -478,9 +505,21 @@ export function createGitHubCliAuthService(
         access_token: input.github_access_token
       });
       if (!resolvedIdentity.ok) {
+        if (resolvedIdentity.error === "rate_limited") {
+          return {
+            ok: false,
+            error: "rate_limited",
+            retry_after_seconds: resolvedIdentity.retry_after_seconds
+          };
+        }
         return {
           ok: false,
-          error: resolvedIdentity.error === "email_unavailable" ? "github_email_unavailable" : "oauth_exchange_failed"
+          error:
+            resolvedIdentity.error === "email_unavailable"
+              ? "github_email_unavailable"
+              : resolvedIdentity.error === "provider_error"
+                ? "provider_error"
+                : "oauth_exchange_failed"
         };
       }
 

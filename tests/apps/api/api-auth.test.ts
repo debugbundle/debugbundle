@@ -5,31 +5,47 @@ import { createApiServer } from "../../../apps/api/src/server.ts";
 import { mockedObject, type MockedMethods } from "../../helpers/vitest.ts";
 
 type ApiServerDependencies = Parameters<typeof createApiServer>[0];
-type AuthRateLimiterDependency = MockedMethods<NonNullable<ApiServerDependencies["authRateLimiter"]>>;
+type AuthRateLimiterDependency = MockedMethods<
+  NonNullable<ApiServerDependencies["authRateLimiter"]>
+>;
 type AuditLoggingDependency = MockedMethods<NonNullable<ApiServerDependencies["auditLogging"]>>;
 type WebAuthDependency = MockedMethods<NonNullable<ApiServerDependencies["webAuth"]>>;
 type GitHubCliAuthDependency = MockedMethods<NonNullable<ApiServerDependencies["githubCliAuth"]>>;
-type AccountDeletionAuthDependency = MockedMethods<NonNullable<ApiServerDependencies["accountDeletionAuth"]>>;
-type AccountManagementDependency = MockedMethods<NonNullable<ApiServerDependencies["accountManagement"]>>;
-type BillingManagementDependency = MockedMethods<NonNullable<ApiServerDependencies["billingManagement"]>>;
+type AccountDeletionAuthDependency = MockedMethods<
+  NonNullable<ApiServerDependencies["accountDeletionAuth"]>
+>;
+type AccountManagementDependency = MockedMethods<
+  NonNullable<ApiServerDependencies["accountManagement"]>
+>;
+type BillingManagementDependency = MockedMethods<
+  NonNullable<ApiServerDependencies["billingManagement"]>
+>;
 type BillingAdminDependency = MockedMethods<NonNullable<ApiServerDependencies["billingAdmin"]>>;
 
-function createServer(overrides: {
-  authRateLimiter?: Partial<AuthRateLimiterDependency>;
-  auditLogging?: Partial<AuditLoggingDependency>;
-  webAuth?: Partial<WebAuthDependency> | undefined;
-  githubCliAuth?: Partial<GitHubCliAuthDependency> | undefined;
-  accountDeletionAuth?: Partial<AccountDeletionAuthDependency> | undefined;
-  accountManagement?: Partial<AccountManagementDependency>;
-  billingManagement?: BillingManagementDependency | undefined;
-  billingAdmin?: Partial<BillingAdminDependency>;
-  objectStoreWriter?: ApiServerDependencies["objectStoreWriter"];
-  objectStoreReader?: ApiServerDependencies["objectStoreReader"];
-} = {}): ReturnType<typeof createApiServer> {
+function createServer(
+  overrides: {
+    authRateLimiter?: Partial<AuthRateLimiterDependency>;
+    auditLogging?: Partial<AuditLoggingDependency>;
+    webAuth?: Partial<WebAuthDependency> | undefined;
+    githubCliAuth?: Partial<GitHubCliAuthDependency> | undefined;
+    accountDeletionAuth?: Partial<AccountDeletionAuthDependency> | undefined;
+    accountManagement?: Partial<AccountManagementDependency>;
+    billingManagement?: BillingManagementDependency | undefined;
+    billingAdmin?: Partial<BillingAdminDependency>;
+    objectStoreWriter?: ApiServerDependencies["objectStoreWriter"];
+    objectStoreReader?: ApiServerDependencies["objectStoreReader"];
+  } = {}
+): ReturnType<typeof createApiServer> {
   const hasWebAuthOverride = Object.prototype.hasOwnProperty.call(overrides, "webAuth");
   const hasGitHubCliAuthOverride = Object.prototype.hasOwnProperty.call(overrides, "githubCliAuth");
-  const hasAccountDeletionAuthOverride = Object.prototype.hasOwnProperty.call(overrides, "accountDeletionAuth");
-  const hasBillingManagementOverride = Object.prototype.hasOwnProperty.call(overrides, "billingManagement");
+  const hasAccountDeletionAuthOverride = Object.prototype.hasOwnProperty.call(
+    overrides,
+    "accountDeletionAuth"
+  );
+  const hasBillingManagementOverride = Object.prototype.hasOwnProperty.call(
+    overrides,
+    "billingManagement"
+  );
   const hasBillingAdminOverride = Object.prototype.hasOwnProperty.call(overrides, "billingAdmin");
   const defaultWebAuth = mockedObject<NonNullable<ApiServerDependencies["webAuth"]>>({
     requestEmailCode: vi.fn().mockResolvedValue({ ok: true, code_sent: true }),
@@ -133,7 +149,9 @@ function createServer(overrides: {
       }
     })
   });
-  const defaultAccountDeletionAuth = mockedObject<NonNullable<ApiServerDependencies["accountDeletionAuth"]>>({
+  const defaultAccountDeletionAuth = mockedObject<
+    NonNullable<ApiServerDependencies["accountDeletionAuth"]>
+  >({
     requestDeletionOtp: vi.fn().mockResolvedValue({
       ok: true,
       code_sent: true
@@ -154,50 +172,54 @@ function createServer(overrides: {
       ? {}
       : {
           authRateLimiter: {
-            claimRequest: overrides.authRateLimiter.claimRequest ?? vi.fn().mockResolvedValue({
-              allowed: true,
-              limit: 10,
-              remaining: 9,
-              retry_after_ms: 0
-            })
+            claimRequest:
+              overrides.authRateLimiter.claimRequest ??
+              vi.fn().mockResolvedValue({
+                allowed: true,
+                limit: 10,
+                remaining: 9,
+                retry_after_ms: 0
+              })
           }
         }),
     memberAuth: mockedObject<ApiServerDependencies["memberAuth"]>({
       resolveMemberByTokenHash: vi.fn().mockResolvedValue(null)
     }),
     ...(hasWebAuthOverride
-      ? (overrides.webAuth === undefined
-          ? {}
-          : {
-              webAuth: mockedObject<NonNullable<ApiServerDependencies["webAuth"]>>({
-                ...defaultWebAuth,
-                ...overrides.webAuth
-              })
+      ? overrides.webAuth === undefined
+        ? {}
+        : {
+            webAuth: mockedObject<NonNullable<ApiServerDependencies["webAuth"]>>({
+              ...defaultWebAuth,
+              ...overrides.webAuth
             })
+          }
       : {
           webAuth: defaultWebAuth
         }),
     ...(hasGitHubCliAuthOverride
-      ? (overrides.githubCliAuth === undefined
-          ? {}
-          : {
-              githubCliAuth: mockedObject<NonNullable<ApiServerDependencies["githubCliAuth"]>>({
-                ...defaultGitHubCliAuth,
-                ...overrides.githubCliAuth
-              })
+      ? overrides.githubCliAuth === undefined
+        ? {}
+        : {
+            githubCliAuth: mockedObject<NonNullable<ApiServerDependencies["githubCliAuth"]>>({
+              ...defaultGitHubCliAuth,
+              ...overrides.githubCliAuth
             })
+          }
       : {
           githubCliAuth: defaultGitHubCliAuth
         }),
     ...(hasAccountDeletionAuthOverride
-      ? (overrides.accountDeletionAuth === undefined
-          ? {}
-          : {
-              accountDeletionAuth: mockedObject<NonNullable<ApiServerDependencies["accountDeletionAuth"]>>({
-                ...defaultAccountDeletionAuth,
-                ...overrides.accountDeletionAuth
-              })
+      ? overrides.accountDeletionAuth === undefined
+        ? {}
+        : {
+            accountDeletionAuth: mockedObject<
+              NonNullable<ApiServerDependencies["accountDeletionAuth"]>
+            >({
+              ...defaultAccountDeletionAuth,
+              ...overrides.accountDeletionAuth
             })
+          }
       : {
           accountDeletionAuth: defaultAccountDeletionAuth
         }),
@@ -211,13 +233,13 @@ function createServer(overrides: {
     }),
     accountManagement: mockedObject<NonNullable<ApiServerDependencies["accountManagement"]>>({
       exportAccountForOrganization:
-        overrides.accountManagement?.exportAccountForOrganization ?? vi.fn().mockResolvedValue(null),
+        overrides.accountManagement?.exportAccountForOrganization ??
+        vi.fn().mockResolvedValue(null),
       deleteAccountForOrganization:
-        overrides.accountManagement?.deleteAccountForOrganization ?? vi.fn().mockResolvedValue(null),
-      getUserAvatar:
-        overrides.accountManagement?.getUserAvatar ?? vi.fn().mockResolvedValue(null),
-      saveUserAvatar:
-        overrides.accountManagement?.saveUserAvatar ?? vi.fn().mockResolvedValue(null)
+        overrides.accountManagement?.deleteAccountForOrganization ??
+        vi.fn().mockResolvedValue(null),
+      getUserAvatar: overrides.accountManagement?.getUserAvatar ?? vi.fn().mockResolvedValue(null),
+      saveUserAvatar: overrides.accountManagement?.saveUserAvatar ?? vi.fn().mockResolvedValue(null)
     }),
     incidentRetrieval: {
       listIncidentsForOrganization: vi.fn().mockResolvedValue([]),
@@ -241,8 +263,10 @@ function createServer(overrides: {
             overrides.billingAdmin === undefined
               ? undefined
               : {
-                  isOperatorAllowed: overrides.billingAdmin.isOperatorAllowed ?? vi.fn().mockReturnValue(false),
-                  overrideOrganizationBilling: overrides.billingAdmin.overrideOrganizationBilling ?? vi.fn()
+                  isOperatorAllowed:
+                    overrides.billingAdmin.isOperatorAllowed ?? vi.fn().mockReturnValue(false),
+                  overrideOrganizationBilling:
+                    overrides.billingAdmin.overrideOrganizationBilling ?? vi.fn()
                 }
         }
       : {}),
@@ -250,7 +274,8 @@ function createServer(overrides: {
       ? {}
       : {
           auditLogging: {
-            createAuditLog: overrides.auditLogging.createAuditLog ?? vi.fn().mockResolvedValue(undefined)
+            createAuditLog:
+              overrides.auditLogging.createAuditLog ?? vi.fn().mockResolvedValue(undefined)
           }
         })
   });
@@ -481,7 +506,9 @@ describe("api auth routes", () => {
         csrf_token: buildCsrfToken("session-secret")
       }
     });
-    expect(String(response.headers["set-cookie"])).toContain(`${SESSION_COOKIE_NAME}=session-secret`);
+    expect(String(response.headers["set-cookie"])).toContain(
+      `${SESSION_COOKIE_NAME}=session-secret`
+    );
   });
 
   it("applies the review access grant during email-code login and clears the bootstrap cookie", async (): Promise<void> => {
@@ -575,7 +602,9 @@ describe("api auth routes", () => {
           organization_plan: "team"
         })
       });
-      expect(String(response.headers["set-cookie"])).toContain(`${SESSION_COOKIE_NAME}=session-secret`);
+      expect(String(response.headers["set-cookie"])).toContain(
+        `${SESSION_COOKIE_NAME}=session-secret`
+      );
       expect(String(response.headers["set-cookie"])).toContain("dbundle_review_grant=;");
       expect(overrideOrganizationBilling).toHaveBeenCalledWith({
         organization_id: "org_123",
@@ -700,7 +729,9 @@ describe("api auth routes", () => {
       stateCookieValue: "oauth-state",
       now: expect.any(Date)
     });
-    expect(String(callback.headers["set-cookie"])).toContain(`${SESSION_COOKIE_NAME}=session-secret`);
+    expect(String(callback.headers["set-cookie"])).toContain(
+      `${SESSION_COOKIE_NAME}=session-secret`
+    );
     expect(callback.headers.location).toBe("http://localhost:5291/auth/github/callback");
   });
 
@@ -829,7 +860,9 @@ describe("api auth routes", () => {
     expect(invalidQuery.statusCode).toBe(400);
     expect(invalidQuery.json()).toEqual({ error: "invalid_query" });
     expect(createdUser.statusCode).toBe(302);
-    expect(String(createdUser.headers["set-cookie"])).toContain(`${SESSION_COOKIE_NAME}=session-created-user`);
+    expect(String(createdUser.headers["set-cookie"])).toContain(
+      `${SESSION_COOKIE_NAME}=session-created-user`
+    );
     expect(createAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "auth.signup",
@@ -1090,6 +1123,7 @@ describe("api auth routes", () => {
           .fn()
           .mockResolvedValueOnce({ ok: false, error: "oauth_exchange_failed" })
           .mockResolvedValueOnce({ ok: false, error: "github_email_unavailable" })
+          .mockResolvedValueOnce({ ok: false, error: "provider_error" })
       }
     });
     const exchangeUnauthorized = await exchangeApp.inject({
@@ -1110,6 +1144,24 @@ describe("api auth routes", () => {
         accepted_terms: true
       }
     });
+    const exchangeNonAscii = await exchangeApp.inject({
+      method: "POST",
+      url: "/v1/auth/github/token/exchange",
+      payload: {
+        github_access_token: "\u5df2bad_token",
+        label: "GitHub bootstrap",
+        accepted_terms: true
+      }
+    });
+    const exchangeProviderUnavailable = await exchangeApp.inject({
+      method: "POST",
+      url: "/v1/auth/github/token/exchange",
+      payload: {
+        github_access_token: "gho_upstream_down",
+        label: "GitHub bootstrap",
+        accepted_terms: true
+      }
+    });
 
     expect(start.statusCode).toBe(503);
     expect(start.json()).toEqual({ error: "github_device_flow_disabled" });
@@ -1123,6 +1175,10 @@ describe("api auth routes", () => {
     expect(exchangeUnauthorized.json()).toEqual({ error: "invalid_github_token" });
     expect(exchangeBadRequest.statusCode).toBe(400);
     expect(exchangeBadRequest.json()).toEqual({ error: "github_email_unavailable" });
+    expect(exchangeNonAscii.statusCode).toBe(400);
+    expect(exchangeNonAscii.json()).toEqual({ error: "invalid_payload" });
+    expect(exchangeProviderUnavailable.statusCode).toBe(503);
+    expect(exchangeProviderUnavailable.json()).toEqual({ error: "github_oauth_unavailable" });
   });
 
   it("maps additional github device provider, conflict, and internal-error branches", async (): Promise<void> => {
@@ -1303,9 +1359,21 @@ describe("api auth routes", () => {
     });
 
     expect(claimed.json()).toEqual({ status: "claimed", expires_at: "2026-03-16T00:15:00.000Z" });
-    expect(denied.json()).toEqual({ status: "denied", reason: "access_denied", expires_at: "2026-03-16T00:15:00.000Z" });
-    expect(expired.json()).toEqual({ status: "expired", reason: "expired_token", expires_at: "2026-03-16T00:15:00.000Z" });
-    expect(rejected.json()).toEqual({ status: "rejected", reason: "provider_error", expires_at: "2026-03-16T00:15:00.000Z" });
+    expect(denied.json()).toEqual({
+      status: "denied",
+      reason: "access_denied",
+      expires_at: "2026-03-16T00:15:00.000Z"
+    });
+    expect(expired.json()).toEqual({
+      status: "expired",
+      reason: "expired_token",
+      expires_at: "2026-03-16T00:15:00.000Z"
+    });
+    expect(rejected.json()).toEqual({
+      status: "rejected",
+      reason: "provider_error",
+      expires_at: "2026-03-16T00:15:00.000Z"
+    });
   });
 
   it("records bootstrap audit metadata when github token exchange creates a new user", async (): Promise<void> => {
@@ -1428,21 +1496,19 @@ describe("api auth routes", () => {
   });
 
   it("returns null for missing sessions and resolves active sessions with csrf metadata", async (): Promise<void> => {
-    const resolveSessionByToken = vi
-      .fn()
-      .mockResolvedValueOnce({
-        session_id: "ses_123",
-        user_id: "usr_123",
-        email: "owen@example.com",
-        email_verified_at: "2026-03-16T00:00:00.000Z",
-        organization_id: "org_123",
-        role: "owner",
-        created_at: "2026-03-16T00:00:00.000Z",
-        expires_at: "2026-03-16T04:00:00.000Z",
-        revoked_at: null,
-        has_email_auth: true,
-        has_github_oauth: true
-      });
+    const resolveSessionByToken = vi.fn().mockResolvedValueOnce({
+      session_id: "ses_123",
+      user_id: "usr_123",
+      email: "owen@example.com",
+      email_verified_at: "2026-03-16T00:00:00.000Z",
+      organization_id: "org_123",
+      role: "owner",
+      created_at: "2026-03-16T00:00:00.000Z",
+      expires_at: "2026-03-16T04:00:00.000Z",
+      revoked_at: null,
+      has_email_auth: true,
+      has_github_oauth: true
+    });
     const app = createServer({
       webAuth: {
         resolveSessionByToken
@@ -2030,7 +2096,9 @@ describe("account routes backed by browser auth", () => {
     expect(response.headers["content-type"]).toContain("image/png");
     expect(response.body).toBe("png-body");
     expect(accountManagement.getUserAvatar).toHaveBeenCalledWith({ user_id: "usr_123" });
-    expect(objectStoreReader.getObject).toHaveBeenCalledWith({ key: "avatars/users/usr_123/profile" });
+    expect(objectStoreReader.getObject).toHaveBeenCalledWith({
+      key: "avatars/users/usr_123/profile"
+    });
   });
 
   it("imports and caches a gravatar avatar for valid browser sessions", async (): Promise<void> => {

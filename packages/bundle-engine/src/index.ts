@@ -776,9 +776,7 @@ export function buildBundle(input: BuildBundleInput): BundleV1 {
     browserEvent,
     opaqueBrowserError,
     resourceContext,
-    ...(diagnostics.resources === undefined
-      ? {}
-      : { resourceObservations: diagnostics.resources }),
+    ...(diagnostics.resources === undefined ? {} : { resourceObservations: diagnostics.resources }),
     ...(diagnostics.recovery === undefined ? {} : { recoveryContext: diagnostics.recovery })
   });
 
@@ -809,13 +807,40 @@ export function buildBundle(input: BuildBundleInput): BundleV1 {
     typeof executionCtx.limit_ms === "number" &&
     executionCtx.limit_ms > 0 &&
     executionCtx.elapsed_ms >= executionCtx.limit_ms;
+  const heapExtras =
+    runtimeContext?.framework_extras !== null &&
+    runtimeContext?.framework_extras !== undefined &&
+    typeof runtimeContext.framework_extras === "object"
+      ? runtimeContext.framework_extras
+      : null;
+  const heapLimitRatio =
+    typeof heapExtras?.["heap_used_limit_ratio"] === "number" &&
+    Number.isFinite(heapExtras["heap_used_limit_ratio"]) &&
+    heapExtras["heap_used_limit_ratio"] >= 0
+      ? heapExtras["heap_used_limit_ratio"]
+      : typeof heapExtras?.["heap_size_limit_bytes"] === "number" &&
+          Number.isFinite(heapExtras["heap_size_limit_bytes"]) &&
+          heapExtras["heap_size_limit_bytes"] > 0 &&
+          typeof runtimeContext?.memory?.heap_used === "number" &&
+          Number.isFinite(runtimeContext.memory.heap_used)
+        ? runtimeContext.memory.heap_used / heapExtras["heap_size_limit_bytes"]
+        : null;
+  const heapUtilizationRatio =
+    heapLimitRatio !== null
+      ? heapLimitRatio
+      : runtimeContext?.memory !== null &&
+          runtimeContext?.memory !== undefined &&
+          typeof runtimeContext.memory.heap_used === "number" &&
+          Number.isFinite(runtimeContext.memory.heap_used) &&
+          typeof runtimeContext.memory.heap_total === "number" &&
+          Number.isFinite(runtimeContext.memory.heap_total) &&
+          runtimeContext.memory.heap_total > 0
+        ? runtimeContext.memory.heap_used / runtimeContext.memory.heap_total
+        : null;
   const memoryHigh =
-    runtimeContext?.memory !== null &&
-    runtimeContext?.memory !== undefined &&
-    typeof runtimeContext.memory.heap_used === "number" &&
-    typeof runtimeContext.memory.heap_total === "number" &&
-    runtimeContext.memory.heap_total > 0 &&
-    runtimeContext.memory.heap_used / runtimeContext.memory.heap_total >= 0.9;
+    heapUtilizationRatio !== null &&
+    Number.isFinite(heapUtilizationRatio) &&
+    heapUtilizationRatio >= 0.9;
   const failingFrontendNet = (frontendContext?.network_requests ?? []).find(
     (req) => req.status >= 500
   );
@@ -831,10 +856,8 @@ export function buildBundle(input: BuildBundleInput): BundleV1 {
         `Execution exceeded limit (${executionCtx.elapsed_ms}ms / ${executionCtx.limit_ms}ms).`
       );
     }
-    if (memoryHigh && runtimeContext?.memory) {
-      const pct = Math.round(
-        (runtimeContext.memory.heap_used! / runtimeContext.memory.heap_total!) * 100
-      );
+    if (memoryHigh && heapUtilizationRatio !== null) {
+      const pct = Math.round(heapUtilizationRatio * 100);
       notes.push(`Runtime heap utilization reached ${pct}%.`);
     }
     if (failingFrontendNet !== undefined) {

@@ -14,7 +14,10 @@ import {
   readCookieValue
 } from "../../../packages/auth/src/index.js";
 import type { RuntimeLogger } from "../../../packages/runtime-logger/src/index.js";
-import { ANALYTICS_BUNDLE_GENERATION_ID_HEADER } from "../../../packages/shared-types/src/index.js";
+import {
+  ANALYTICS_BUNDLE_GENERATION_ID_HEADER,
+  MAX_PROJECT_ICON_UPLOAD_BYTES
+} from "../../../packages/shared-types/src/index.js";
 
 import type { ApiDependencies } from "./api-types.js";
 import { createTrustedProxyPolicy } from "./client-ip.js";
@@ -29,7 +32,9 @@ import {
 } from "./dogfooding.ts";
 import {
   SMALL_REQUEST_BODY_LIMIT_BYTES,
-  PROJECT_MERGE_REQUEST_BODY_LIMIT_BYTES
+  PROJECT_MERGE_REQUEST_BODY_LIMIT_BYTES,
+  SECURITY_EVENTS_BODY_LIMIT_BYTES,
+  REFERRAL_VISIT_BODY_LIMIT_BYTES
 } from "./http-limits.ts";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerAgentTokenRoutes } from "./routes/agent-tokens.js";
@@ -413,19 +418,39 @@ function parseContentLengthHeader(value: unknown): number | null {
   return parsed;
 }
 
+function resolveContentLengthLimit(
+  method: string,
+  path: string,
+  defaultLimitBytes: number
+): number {
+  if (method !== "POST") {
+    return defaultLimitBytes;
+  }
+  if (path === "/v1/project-merges" || path === "/v1/project-merges/preview") {
+    return PROJECT_MERGE_REQUEST_BODY_LIMIT_BYTES;
+  }
+  if (/^\/v1\/projects\/[^/]+\/icon$/.test(path)) {
+    return MAX_PROJECT_ICON_UPLOAD_BYTES;
+  }
+  if (path === "/v1/security/events") {
+    return SECURITY_EVENTS_BODY_LIMIT_BYTES;
+  }
+  if (path === "/v2/offers/visit-receipts" || path === "/v2/offers/visits") {
+    return REFERRAL_VISIT_BODY_LIMIT_BYTES;
+  }
+  return defaultLimitBytes;
+}
+
 function registerApiContentLengthLimit(app: FastifyInstance, limitBytes: number): void {
   app.addHook("onRequest", async (request, reply) => {
     const declaredLength = parseContentLengthHeader(request.headers[CONTENT_LENGTH_HEADER]);
-    const selectedLimit =
-      request.method === "POST" &&
-      ["/v1/project-merges", "/v1/project-merges/preview"].includes(getRequestPath(request.url))
-        ? PROJECT_MERGE_REQUEST_BODY_LIMIT_BYTES
-        : limitBytes;
+    const requestPath = getRequestPath(request.url);
+    const selectedLimit = resolveContentLengthLimit(request.method, requestPath, limitBytes);
     if (declaredLength === null || declaredLength <= selectedLimit) {
       return;
     }
 
-    if (getRequestPath(request.url) === "/v1/events") {
+    if (requestPath === "/v1/events") {
       return reply.status(413).send({
         accepted: 0,
         rejected: 0,

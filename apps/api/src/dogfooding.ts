@@ -208,34 +208,9 @@ export function createApiDogfoodingOpenAiMonitor(
   };
 }
 
-export function createHostedDogfoodingTransport(
-  projectToken: string,
-  fetchImpl: typeof fetch = globalThis.fetch
-): NonNullable<DebugBundleNodeInitConfig["transport"]> {
-  return async (request) => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), request.timeout_ms);
+import { createHostedDogfoodingTransport } from "../../../packages/node-http/src/dogfooding-transport.js";
 
-    try {
-      const response = await fetchImpl(request.endpoint, {
-        method: "POST",
-        headers: {
-          ...request.headers,
-          Authorization: `Bearer ${projectToken}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ events: request.events }),
-        signal: controller.signal
-      });
-
-      return {
-        status: response.status
-      };
-    } finally {
-      clearTimeout(timeout);
-    }
-  };
-}
+export { createHostedDogfoodingTransport };
 
 function parseBooleanFlag(value: string | undefined, variableName: string): boolean | null {
   if (value === undefined) {

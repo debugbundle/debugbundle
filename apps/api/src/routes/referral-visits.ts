@@ -5,6 +5,7 @@ import {
 } from "../../../../packages/referrals/src/referral-visit-contract.js";
 import type { ApiDependencies } from "../api-types.js";
 import { enforceRequestRateLimit } from "../api-helpers.js";
+import { REFERRAL_VISIT_BODY_LIMIT_BYTES } from "../http-limits.js";
 import type { OfferRouteHandler } from "./offers.js";
 
 export function isAutomatedReferralVisit(request: FastifyRequest): boolean {
@@ -25,7 +26,7 @@ export function registerReferralVisitRoutes(
   for (const path of ["visit-receipts", "visits"] as const) {
     app.post(
       `/v2/offers/${path}`,
-      { bodyLimit: 2048 },
+      { bodyLimit: REFERRAL_VISIT_BODY_LIMIT_BYTES },
       guard(async (request, reply) => {
         const offers = dependencies.offers;
         if (!offers?.referralVisits || request.headers.origin !== offers.publicOrigin)

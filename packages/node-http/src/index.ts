@@ -5,3 +5,4 @@ import { fetch as undiciFetch } from "undici";
 // headers on Node 26.0.0 and leave compressed bytes undecoded.
 // The cast bridges Undici's Node-specific DOM types; callers use standard fetch.
 export const nodeFetch = undiciFetch as unknown as typeof globalThis.fetch;
+export { createHostedDogfoodingTransport } from "./dogfooding-transport.js";

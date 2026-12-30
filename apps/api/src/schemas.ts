@@ -124,7 +124,11 @@ export const GithubDeviceClaimBodySchema = z
 
 export const GithubTokenExchangeBodySchema = z
   .object({
-    github_access_token: z.string().min(1),
+    github_access_token: z
+      .string()
+      .min(1)
+      .max(1_024)
+      .regex(/^[\x21-\x7e]+$/),
     label: z.string().min(1).max(120),
     accepted_terms: z.literal(true)
   })

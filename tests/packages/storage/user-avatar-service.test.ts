@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { buildGravatarAvatarUrl, importUserAvatarFromUrl } from "../../../packages/storage/src/index.js";
+import {
+  buildGravatarAvatarUrl,
+  importUserAvatarFromUrl
+} from "../../../packages/storage/src/index.js";
 
 describe("user avatar service", () => {
   it("builds gravatar URLs from normalized email addresses", () => {
@@ -71,6 +74,26 @@ describe("user avatar service", () => {
         objectStoreWriter: { putObject: vi.fn() },
         fetchImplementation,
         timeoutMs: 1
+      })
+    ).resolves.toEqual({ ok: false, error: "fetch_failed" });
+  });
+
+  it("handles mid-stream response body read rejections cleanly", async () => {
+    const fetchImplementation = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "image/png" }),
+      arrayBuffer: () => Promise.reject(new TypeError("terminated"))
+    } as unknown as Response) as typeof fetch;
+
+    await expect(
+      importUserAvatarFromUrl({
+        user_id: "usr_123",
+        source: "gravatar",
+        url: "https://www.gravatar.com/avatar/test",
+        store: { saveUserAvatar: vi.fn() },
+        objectStoreWriter: { putObject: vi.fn() },
+        fetchImplementation
       })
     ).resolves.toEqual({ ok: false, error: "fetch_failed" });
   });

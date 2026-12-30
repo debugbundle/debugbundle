@@ -4,44 +4,56 @@ import { z } from "zod";
 
 const GITHUB_API_VERSION = "2022-11-28";
 const DEFAULT_GITHUB_API_BASE_URL = "https://api.github.com";
+const DEFAULT_GITHUB_API_TIMEOUT_MS = 10_000;
 
-const GitHubInstallationResponseSchema = z
-  .object({
-    id: z.number().int().nonnegative(),
-    account: z
-      .object({
-        login: z.string().min(1),
-        type: z.enum(["Organization", "User"])
+export class GitHubApiError extends Error {
+  public readonly status: number | null;
+  public readonly code:
+    | "github_api_error"
+    | "github_api_invalid_response"
+    | "github_api_unavailable";
+
+  constructor(
+    code: "github_api_error" | "github_api_invalid_response" | "github_api_unavailable",
+    status: number | null = null
+  ) {
+    super(code === "github_api_error" && status !== null ? `github_api_error:${status}` : code);
+    this.name = "GitHubApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const GitHubInstallationResponseSchema = z.object({
+  id: z.number().int().nonnegative(),
+  account: z.object({
+    login: z.string().min(1),
+    type: z.enum(["Organization", "User"])
+  })
+});
+
+const GitHubInstallationAccessTokenResponseSchema = z.object({
+  token: z.string().min(1)
+});
+
+const GitHubInstallationRepositoriesResponseSchema = z.object({
+  repositories: z.array(
+    z.object({
+      id: z.number().int().nonnegative(),
+      name: z.string().min(1),
+      full_name: z.string().min(1),
+      private: z.boolean(),
+      default_branch: z.string().min(1),
+      owner: z.object({
+        login: z.string().min(1)
       })
-  });
+    })
+  )
+});
 
-const GitHubInstallationAccessTokenResponseSchema = z
-  .object({
-    token: z.string().min(1)
-  });
-
-const GitHubInstallationRepositoriesResponseSchema = z
-  .object({
-    repositories: z.array(
-      z
-        .object({
-          id: z.number().int().nonnegative(),
-          name: z.string().min(1),
-          full_name: z.string().min(1),
-          private: z.boolean(),
-          default_branch: z.string().min(1),
-          owner: z
-            .object({
-              login: z.string().min(1)
-            })
-        })
-    )
-  });
-
-const GitHubAppResponseSchema = z
-  .object({
-    slug: z.string().min(1)
-  });
+const GitHubAppResponseSchema = z.object({
+  slug: z.string().min(1)
+});
 
 function encodeBase64Url(value: string): string {
   return Buffer.from(value, "utf8").toString("base64url");
@@ -107,22 +119,38 @@ export function createGitHubAppClient(
   dependencies?: {
     fetchImpl?: typeof fetch;
     now?: () => Date;
+    timeoutMs?: number;
   }
 ): GitHubAppClient {
   const fetchImpl = dependencies?.fetchImpl ?? fetch;
   const now = dependencies?.now ?? (() => new Date());
+  const timeoutMs = dependencies?.timeoutMs ?? DEFAULT_GITHUB_API_TIMEOUT_MS;
   const apiBaseUrl = (config.apiBaseUrl ?? DEFAULT_GITHUB_API_BASE_URL).replace(/\/+$/, "");
 
   async function requestJson<T>(path: string, init: RequestInit, schema: z.ZodType<T>): Promise<T> {
-    const response = await fetchImpl(`${apiBaseUrl}${path}`, init);
+    let response: Response;
+    try {
+      response = await fetchImpl(`${apiBaseUrl}${path}`, {
+        ...init,
+        signal: init.signal ?? AbortSignal.timeout(timeoutMs)
+      });
+    } catch {
+      throw new GitHubApiError("github_api_unavailable");
+    }
     if (!response.ok) {
-      throw new Error(`github_api_error:${response.status}`);
+      void response.body?.cancel?.().catch(() => undefined);
+      throw new GitHubApiError("github_api_error", response.status);
     }
 
-    const responseBody: unknown = await response.json();
+    let responseBody: unknown;
+    try {
+      responseBody = await response.json();
+    } catch {
+      throw new GitHubApiError("github_api_invalid_response");
+    }
     const parsed = schema.safeParse(responseBody);
     if (!parsed.success) {
-      throw new Error("github_api_invalid_response");
+      throw new GitHubApiError("github_api_invalid_response");
     }
 
     return parsed.data;
@@ -186,14 +214,20 @@ export function createGitHubAppClient(
         GitHubInstallationRepositoriesResponseSchema
       );
 
-      return data.repositories.map((repository: z.infer<typeof GitHubInstallationRepositoriesResponseSchema>["repositories"][number]) => ({
-        id: repository.id,
-        owner: repository.owner.login,
-        name: repository.name,
-        full_name: repository.full_name,
-        default_branch: repository.default_branch,
-        private: repository.private
-      }));
+      return data.repositories.map(
+        (
+          repository: z.infer<
+            typeof GitHubInstallationRepositoriesResponseSchema
+          >["repositories"][number]
+        ) => ({
+          id: repository.id,
+          owner: repository.owner.login,
+          name: repository.name,
+          full_name: repository.full_name,
+          default_branch: repository.default_branch,
+          private: repository.private
+        })
+      );
     },
 
     verifyWebhookSignature(input) {
@@ -215,7 +249,9 @@ export function createGitHubAppClient(
   };
 }
 
-export function createGitHubAppClientFromEnv(env: Record<string, string | undefined>): GitHubAppClient | undefined {
+export function createGitHubAppClientFromEnv(
+  env: Record<string, string | undefined>
+): GitHubAppClient | undefined {
   const appId = env["GITHUB_APP_ID"]?.trim();
   const privateKey = env["GITHUB_APP_PRIVATE_KEY"]?.trim();
   const webhookSecret = env["GITHUB_APP_WEBHOOK_SECRET"]?.trim();

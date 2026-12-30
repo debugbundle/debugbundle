@@ -6,6 +6,15 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.42.3] - 2026-12-30
+
+### Fixed
+
+- Guard GitHub OAuth token exchange against ByteString header errors and transient upstream fetch failures (`POST /v1/auth/github/token/exchange`), classifying upstream GitHub rate limits (`429`, `slow_down`, `403` with `x-ratelimit-remaining: 0`) as `429 { error: "rate_limited" }` with clamped `Retry-After` on device flow start and backing off cleanly on device polling instead of returning `503`.
+- Split CLI GitHub OAuth routes into `apps/api/src/routes/auth-github-cli.ts` and extract shared streaming hosted dogfooding transport into `packages/node-http/src/dogfooding-transport.ts` with `controller.abort()` cleanup and bounded request timeouts.
+- Respect route-specific `bodyLimit` values in `registerApiContentLengthLimit`, normalize gzip/chunked 413 responses, and add null/timeout guards across GitHub, Slack, avatar, and worker notification HTTP calls.
+- Upgrade dogfooding SDK pins to `@debugbundle/sdk-node@3.7.5` and `@debugbundle/sdk-browser@3.7.5` (skipping Fastify 4xx capture, preserving Node 24+ stack metadata, and covering browser `exception-evidence` branches).
+
 ## [1.42.2] - 2026-12-30
 
 ### Fixed

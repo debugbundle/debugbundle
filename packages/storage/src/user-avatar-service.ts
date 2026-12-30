@@ -65,44 +65,85 @@ export async function importUserAvatarFromUrl(input: {
 }): Promise<ImportUserAvatarResult> {
   const fetchImplementation = input.fetchImplementation ?? fetch;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), input.timeoutMs ?? DEFAULT_AVATAR_FETCH_TIMEOUT_MS);
-  const response = await fetchImplementation(input.url, {
-    headers: {
-      Accept: "image/*",
-      "User-Agent": "debugbundle"
-    },
-    redirect: "follow",
-    signal: controller.signal
-  }).catch(() => null).finally(() => {
-    clearTimeout(timeout);
-  });
+  const timeout = setTimeout(
+    () => controller.abort(),
+    input.timeoutMs ?? DEFAULT_AVATAR_FETCH_TIMEOUT_MS
+  );
+  let body: Buffer;
+  let contentType: string | null;
+  try {
+    const response = await fetchImplementation(input.url, {
+      headers: {
+        Accept: "image/*",
+        "User-Agent": "debugbundle"
+      },
+      redirect: "follow",
+      signal: controller.signal
+    }).catch(() => null);
 
-  if (response === null) {
-    return { ok: false, error: "fetch_failed" };
-  }
-
-  if (response.status === 404) {
-    return { ok: false, error: "not_found" };
-  }
-
-  if (!response.ok) {
-    return { ok: false, error: "fetch_failed" };
-  }
-
-  const contentLengthHeader = response.headers.get("content-length");
-  if (contentLengthHeader !== null) {
-    const contentLength = Number.parseInt(contentLengthHeader, 10);
-    if (Number.isFinite(contentLength) && contentLength > MAX_AVATAR_BYTES) {
-      return { ok: false, error: "too_large" };
+    if (response === null) {
+      return { ok: false, error: "fetch_failed" };
     }
-  }
 
-  const contentType = normalizeAvatarContentType(response.headers.get("content-type"));
-  if (contentType === null) {
-    return { ok: false, error: "invalid_content_type" };
-  }
+    if (response.status === 404) {
+      void response.body?.cancel?.().catch(() => undefined);
+      return { ok: false, error: "not_found" };
+    }
 
-  const body = Buffer.from(await response.arrayBuffer());
+    if (!response.ok) {
+      void response.body?.cancel?.().catch(() => undefined);
+      return { ok: false, error: "fetch_failed" };
+    }
+
+    const contentLengthHeader = response.headers.get("content-length");
+    if (contentLengthHeader !== null) {
+      const contentLength = Number.parseInt(contentLengthHeader, 10);
+      if (Number.isFinite(contentLength) && contentLength > MAX_AVATAR_BYTES) {
+        void response.body?.cancel?.().catch(() => undefined);
+        return { ok: false, error: "too_large" };
+      }
+    }
+
+    contentType = normalizeAvatarContentType(response.headers.get("content-type"));
+    if (contentType === null) {
+      void response.body?.cancel?.().catch(() => undefined);
+      return { ok: false, error: "invalid_content_type" };
+    }
+
+    try {
+      if (
+        response.body !== null &&
+        response.body !== undefined &&
+        typeof response.body.getReader === "function"
+      ) {
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let totalBytes = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value === undefined) continue;
+            totalBytes += value.byteLength;
+            if (totalBytes > MAX_AVATAR_BYTES) {
+              await reader.cancel().catch(() => undefined);
+              return { ok: false, error: "too_large" };
+            }
+            chunks.push(value);
+          }
+          body = Buffer.concat(chunks, totalBytes);
+        } finally {
+          reader.releaseLock();
+        }
+      } else {
+        body = Buffer.from(await response.arrayBuffer());
+      }
+    } catch {
+      return { ok: false, error: "fetch_failed" };
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
   if (body.length === 0 || body.length > MAX_AVATAR_BYTES) {
     return { ok: false, error: "too_large" };
   }

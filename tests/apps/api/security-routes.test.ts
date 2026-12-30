@@ -7,12 +7,14 @@ const project = randomUUID(),
   member = randomUUID(),
   organization = randomUUID();
 
-function setup(options: {
-  scopedAdmin?: boolean;
-  role?: "owner" | "admin" | "member" | "viewer";
-  verified?: boolean;
-  canonicalProjectId?: string | null;
-} = {}) {
+function setup(
+  options: {
+    scopedAdmin?: boolean;
+    role?: "owner" | "admin" | "member" | "viewer";
+    verified?: boolean;
+    canonicalProjectId?: string | null;
+  } = {}
+) {
   const {
     scopedAdmin = false,
     role = "owner",
@@ -28,8 +30,12 @@ function setup(options: {
   const reopen = vi.fn().mockResolvedValue({ matched: 1, updated: 1 });
   const expectFinding = vi.fn().mockResolvedValue(true);
   const snooze = vi.fn().mockResolvedValue(true);
-  const create = vi.fn().mockResolvedValue({ id: randomUUID(), secret: "dbundle_sec_" + "1".repeat(64) });
-  const rotate = vi.fn().mockResolvedValue({ id: randomUUID(), secret: "dbundle_sec_" + "2".repeat(64) });
+  const create = vi
+    .fn()
+    .mockResolvedValue({ id: randomUUID(), secret: "dbundle_sec_" + "1".repeat(64) });
+  const rotate = vi
+    .fn()
+    .mockResolvedValue({ id: randomUUID(), secret: "dbundle_sec_" + "2".repeat(64) });
   const channel = {
     email: "configured",
     slack: "unconfigured",
@@ -117,8 +123,9 @@ function setup(options: {
 }
 
 it("serves summary, sources, list, detail, preview, and aligned lifecycle triage cleanly", async () => {
-  const { app, sources, policy, configure, resolve, reopen, expectFinding, snooze, revoke } =
-    setup({ scopedAdmin: true, role: "admin" });
+  const { app, sources, policy, configure, resolve, reopen, expectFinding, snooze, revoke } = setup(
+    { scopedAdmin: true, role: "admin" }
+  );
   const post = (payload: Record<string, unknown>) =>
     app.inject({
       method: "POST",
@@ -276,6 +283,7 @@ it("rejects general tokens, browser origins and excess fields before durable adm
   expect((await request(token, {}, { events: Array(26).fill({}) })).statusCode).toBe(400);
   const large = await request(token, {}, { events: [{ input: "a".repeat(32768) }] });
   expect(large.statusCode).toBe(413);
+  expect(large.json()).toEqual({ error: "payload_too_large" });
   expect(large.body).not.toContain("a".repeat(40));
   expect(admit).not.toHaveBeenCalled();
   expect((await request(token)).statusCode).toBe(202);

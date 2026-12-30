@@ -52,8 +52,8 @@ importers:
         specifier: 2.10.0
         version: 2.10.0
       '@debugbundle/sdk-node':
-        specifier: 3.7.0
-        version: 3.7.0
+        specifier: 3.7.5
+        version: 3.7.5
       '@debugbundle/shared-types':
         specifier: 3.17.0
         version: 3.17.0
@@ -232,8 +232,8 @@ importers:
   apps/web:
     dependencies:
       '@debugbundle/sdk-browser':
-        specifier: 3.7.0
-        version: 3.7.0
+        specifier: 3.7.5
+        version: 3.7.5
       '@fontsource-variable/geist':
         specifier: ^5.2.8
         version: 5.2.8
@@ -695,11 +695,11 @@ packages:
   '@debugbundle/redaction@2.10.0':
     resolution: {integrity: sha512-V5C5qv4QUaa4X4I5lrlRfz0AeUQ9lrn2XaLR2xSi3D38b1mrM757+7x0eT5AXJ7blYR+Nm9zsflyQ0xvQcT4zw==}
 
-  '@debugbundle/sdk-browser@3.7.0':
-    resolution: {integrity: sha512-yByl9gb+W9LvwxL0wWK5MdOIidm6buYpCJyau3G5JkVoFJD5/O828XNP44lfcUZJNW5YYkGp0LRUo4L8K28OFg==}
+  '@debugbundle/sdk-browser@3.7.5':
+    resolution: {integrity: sha512-jyAODhQrQRJpOriQynJXHAVokjnZLTFaUK61svlG07X/YpzJZZPlKPEPyS8553Jiq5BUDJARvf5nOEfKkk9eXw==}
 
-  '@debugbundle/sdk-node@3.7.0':
-    resolution: {integrity: sha512-TMWstHfnBAnFStk+qISE8aKRgcEVy4k/LWyrQ5PGgufses4Yw1A3sSvFGXB6FCpsuMWZq6d9cSWgHIZjumHo4g==}
+  '@debugbundle/sdk-node@3.7.5':
+    resolution: {integrity: sha512-HvQPAZqfYYsKgEWwZVZdQjWjvyjziioqrk0Iu7eVCYF/Le4c3wVoqYJFUykYT/M+8pcJ//ZZjDpORZFL7UBFOw==}
 
   '@debugbundle/shared-types@3.17.0':
     resolution: {integrity: sha512-rE4hnFMdJoImL+V6VnpMa5IcuKhUM0h3oI3fF1vW7Ag3wAqrp4hCvKP+PKd+5KkFMiHBUf6ABEze3Kc9ENswfA==}
@@ -6611,12 +6611,12 @@ snapshots:
 
   '@debugbundle/redaction@2.10.0': {}
 
-  '@debugbundle/sdk-browser@3.7.0':
+  '@debugbundle/sdk-browser@3.7.5':
     dependencies:
       '@debugbundle/redaction': 2.10.0
       '@debugbundle/shared-types': 3.17.0
 
-  '@debugbundle/sdk-node@3.7.0':
+  '@debugbundle/sdk-node@3.7.5':
     dependencies:
       '@debugbundle/redaction': 2.10.0
       '@debugbundle/shared-types': 3.17.0

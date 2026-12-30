@@ -36,9 +36,9 @@ export function isProjectConsolidationDatabaseError(
   );
 }
 
-/** Translate only the known database fences; other errors retain Fastify's handler. */
+/** Translate known database fences and body-limit rejections; other errors retain Fastify's handler. */
 export function registerProjectConsolidationErrors(app: FastifyInstance): void {
-  app.setErrorHandler((error, _request, reply) => {
+  app.setErrorHandler((error, request, reply) => {
     if (error instanceof ProjectProbeError)
       return reply.status(error.status).send({ error: error.code });
     if (isProjectConsolidationDatabaseError(error)) {
@@ -50,6 +50,28 @@ export function registerProjectConsolidationErrors(app: FastifyInstance): void {
           ? { required_scope: "canonical_project" }
           : { retryable: error.code === "40001" })
       });
+    }
+    const isBodyTooLarge =
+      error instanceof Error &&
+      (("code" in error && error.code === "FST_ERR_CTP_BODY_TOO_LARGE") ||
+        ("statusCode" in error &&
+          error.statusCode === 413 &&
+          error.message === "payload_too_large"));
+    if (isBodyTooLarge) {
+      let pathname: string;
+      try {
+        pathname = new URL(request.url, "http://localhost").pathname;
+      } catch {
+        pathname = request.url.split("?", 1)[0] ?? request.url;
+      }
+      if (pathname === "/v1/events") {
+        return reply.status(413).send({
+          accepted: 0,
+          rejected: 0,
+          errors: [{ index: -1, reason: "payload_too_large" }]
+        });
+      }
+      return reply.status(413).send({ error: "payload_too_large" });
     }
     return reply.send(error);
   });

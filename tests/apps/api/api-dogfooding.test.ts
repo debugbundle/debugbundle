@@ -235,8 +235,16 @@ describe("api dogfooding", () => {
 
   it("posts backend dogfooding events through the hosted ingestion transport", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue({
-      status: 202
-    } as Response);
+      status: 202,
+      headers: new Headers({ "Retry-After": "12" }),
+      text: async () =>
+        JSON.stringify({
+          accepted: 1,
+          rejected: 0,
+          errors: [],
+          evidence_capabilities: { exception_evidence_v1: true }
+        })
+    } as unknown as Response);
     const transport = createHostedDogfoodingTransport("dbundle_proj_dogfood", fetchMock);
     const event = createEventEnvelope({
       event_type: "backend_exception",
@@ -268,7 +276,7 @@ describe("api dogfooding", () => {
       }
     });
 
-    await transport({
+    const result = await transport({
       endpoint: "http://127.0.0.1:3001/v1/events",
       headers: {
         "x-debugbundle-sdk": "@debugbundle/sdk-node"
@@ -277,6 +285,16 @@ describe("api dogfooding", () => {
       timeout_ms: 1_000
     });
 
+    expect(result).toEqual({
+      status: 202,
+      body: {
+        accepted: 1,
+        rejected: 0,
+        errors: [],
+        evidence_capabilities: { exception_evidence_v1: true }
+      },
+      retry_after_ms: 12_000
+    });
     expect(fetchMock).toHaveBeenCalledWith(
       "http://127.0.0.1:3001/v1/events",
       expect.objectContaining({
@@ -641,5 +659,45 @@ describe("api dogfooding", () => {
     });
 
     expect(response.statusCode).toBe(404);
+  });
+
+  it("caps Retry-After at 5 minutes, rejects oversized ACK bodies, and tolerates invalid JSON", async () => {
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(300 * 1024).fill(65));
+        controller.close();
+      }
+    });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(oversizedStream, {
+          status: 429,
+          headers: { "Retry-After": "99999" }
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response("not-json", {
+          status: 202,
+          headers: { "content-type": "application/json" }
+        })
+      );
+    const transport = createHostedDogfoodingTransport("dbundle_proj_dogfood", fetchMock);
+
+    const first = await transport({
+      endpoint: "http://127.0.0.1:3001/v1/events",
+      headers: {},
+      events: [],
+      timeout_ms: 5_000
+    });
+    expect(first).toEqual({ status: 429, retry_after_ms: 300_000 });
+
+    const second = await transport({
+      endpoint: "http://127.0.0.1:3001/v1/events",
+      headers: {},
+      events: [],
+      timeout_ms: 5_000
+    });
+    expect(second).toEqual({ status: 202 });
   });
 });

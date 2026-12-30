@@ -29,7 +29,10 @@ import {
 interface CreateLifecycleWebhookPublisherInput extends WorkerAccountAnalyticsDependencies {
   fallbackTargetUrl: string | null;
   fallbackSigningSecret: string | null;
-  webhookDeliveryStore: Pick<WebhookDeliveryStore, "listMatchingWebhooks" | "createDeliveryIntent" | "enforcesMonthlyAllowance">;
+  webhookDeliveryStore: Pick<
+    WebhookDeliveryStore,
+    "listMatchingWebhooks" | "createDeliveryIntent" | "enforcesMonthlyAllowance"
+  >;
   billingStore?: Pick<BillingStore, "getBillingSummaryForProject">;
   operationalEmailDeliveryStore?: Pick<
     OperationalEmailDeliveryStore,
@@ -39,7 +42,12 @@ interface CreateLifecycleWebhookPublisherInput extends WorkerAccountAnalyticsDep
 
 function safeDeliveryPayload(payload: unknown): Record<string, unknown> {
   const result = sanitizeTelemetry(payload);
-  if (!result.ok || result.value === null || Array.isArray(result.value) || typeof result.value !== "object") {
+  if (
+    !result.ok ||
+    result.value === null ||
+    Array.isArray(result.value) ||
+    typeof result.value !== "object"
+  ) {
     throw new Error("notification_payload_unsafe");
   }
   return result.value;
@@ -308,14 +316,14 @@ export function createLifecycleWebhookPublisher(
         }),
         async onCreated(deliveryId) {
           await recordProjectMetricDeltas(input, {
-              projectId: event.project_id,
-              occurredAt: event.occurred_at,
-              source: "webhook_delivery_created",
-              dedupeKey: `webhook_delivery_created:${deliveryId}`,
-              deltas: {
-                webhook_deliveries_created: 1
-              }
-            });
+            projectId: event.project_id,
+            occurredAt: event.occurred_at,
+            source: "webhook_delivery_created",
+            dedupeKey: `webhook_delivery_created:${deliveryId}`,
+            deltas: {
+              webhook_deliveries_created: 1
+            }
+          });
         }
       });
     }
@@ -376,7 +384,8 @@ export function createGitHubDispatchTransport(input: {
           authorization: `Bearer ${createAppJwt(input.appId, normalizedPrivateKey, now())}`,
           "x-github-api-version": "2022-11-28",
           "user-agent": "DebugBundle/0.1"
-        }
+        },
+        signal: AbortSignal.timeout(10_000)
       }
     );
     if (!response.ok) {
@@ -424,7 +433,8 @@ export function createGitHubDispatchTransport(input: {
                 dispatched_at: now().toISOString()
               }
             }
-          })
+          }),
+          signal: AbortSignal.timeout(10_000)
         }
       );
 

@@ -22,32 +22,37 @@ import {
 import type { ApiDependencies } from "../api-types.js";
 import { enforceRequestRateLimit, requireRateLimitedProjectAccess } from "../api-helpers.js";
 import { recordAuditLog, resolveAuditActorType } from "../audit-logging.js";
+import { SECURITY_EVENTS_BODY_LIMIT_BYTES } from "../http-limits.js";
 import { ProjectParamsSchema } from "../schemas.js";
 
 const MAX_SNOOZE_MS = 365 * 24 * 60 * 60 * 1000;
 
 export function registerSecurityRoutes(app: FastifyInstance, deps: ApiDependencies): void {
-  app.post("/v1/security/events", { bodyLimit: 32768 }, async (request, reply) => {
-    reply.header("Cache-Control", "no-store");
-    if (request.headers.origin || request.headers.cookie || request.headers["sec-fetch-site"])
-      return reply.code(403).send({ error: "server_only" });
-    const token = readBearerToken(request.headers.authorization);
-    if (!token || !/^dbundle_sec_[a-f0-9]{64}$/.test(token))
-      return reply.code(401).send({ error: "invalid_security_source" });
-    if (
-      !(await enforceRequestRateLimit(request, reply, deps, {
-        bucket: "retrieval-read",
-        subject: "security:" + request.ip
-      }))
-    )
-      return;
-    const parsed = SecurityBatchSchema.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: "invalid_security_batch" });
-    if (!deps.security) return reply.code(503).send({ error: "security_unavailable" });
-    const results = await deps.security.admit(token, parsed.data.events);
-    if (!results) return reply.code(401).send({ error: "invalid_security_source" });
-    return reply.code(202).send({ results });
-  });
+  app.post(
+    "/v1/security/events",
+    { bodyLimit: SECURITY_EVENTS_BODY_LIMIT_BYTES },
+    async (request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      if (request.headers.origin || request.headers.cookie || request.headers["sec-fetch-site"])
+        return reply.code(403).send({ error: "server_only" });
+      const token = readBearerToken(request.headers.authorization);
+      if (!token || !/^dbundle_sec_[a-f0-9]{64}$/.test(token))
+        return reply.code(401).send({ error: "invalid_security_source" });
+      if (
+        !(await enforceRequestRateLimit(request, reply, deps, {
+          bucket: "retrieval-read",
+          subject: "security:" + request.ip
+        }))
+      )
+        return;
+      const parsed = SecurityBatchSchema.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ error: "invalid_security_batch" });
+      if (!deps.security) return reply.code(503).send({ error: "security_unavailable" });
+      const results = await deps.security.admit(token, parsed.data.events);
+      if (!results) return reply.code(401).send({ error: "invalid_security_source" });
+      return reply.code(202).send({ results });
+    }
+  );
 
   app.post("/v1/projects/:id/security", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -60,9 +65,7 @@ export function registerSecurityRoutes(app: FastifyInstance, deps: ApiDependenci
     const op = body.data;
     const isRead = SecurityReadSchema.safeParse(op).success;
     const isAdminOp =
-      op.op === "create" ||
-      op.op === "rotate" ||
-      SecurityAdminChangeSchema.safeParse(op).success;
+      op.op === "create" || op.op === "rotate" || SecurityAdminChangeSchema.safeParse(op).success;
 
     const auth = await requireRateLimitedProjectAccess(request, reply, deps, {
       projectId: project,
@@ -206,7 +209,11 @@ export function registerSecurityRoutes(app: FastifyInstance, deps: ApiDependenci
         });
         if (!created) return reply.code(409).send({ error: "source_unavailable" });
         responsePayload = created;
-        auditMetadata = { resource_id: created.id, service: op.service, environment: op.environment };
+        auditMetadata = {
+          resource_id: created.id,
+          service: op.service,
+          environment: op.environment
+        };
         break;
       }
       case "rotate": {

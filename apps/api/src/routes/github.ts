@@ -16,6 +16,7 @@ import {
   requireRateLimitedOwnerMemberAuth,
   requireRateLimitedProjectAccess
 } from "../api-helpers.js";
+import { GitHubApiError } from "../github-app.js";
 import {
   GitHubAppCallbackQuerySchema,
   GitHubAppInstallUrlQuerySchema,
@@ -270,7 +271,15 @@ export function registerGitHubRoutes(app: FastifyInstance, dependencies: ApiDepe
       returnTo,
       secret: stateSecret
     });
-    const installUrl = new URL(await dependencies.githubManagement.getInstallUrl());
+    let installUrl: URL;
+    try {
+      installUrl = new URL(await dependencies.githubManagement.getInstallUrl());
+    } catch (error) {
+      if (error instanceof GitHubApiError) {
+        return reply.status(503).send({ error: "github_unavailable" });
+      }
+      throw error;
+    }
     installUrl.searchParams.set("state", installState.token);
 
     reply.header(
@@ -388,9 +397,17 @@ export function registerGitHubRoutes(app: FastifyInstance, dependencies: ApiDepe
       return reply.status(403).send({ error: "upgrade_required" });
     }
 
-    const repositories = await dependencies.githubManagement.listRepositoriesForOrganization({
-      organization_id: organizationId
-    });
+    let repositories;
+    try {
+      repositories = await dependencies.githubManagement.listRepositoriesForOrganization({
+        organization_id: organizationId
+      });
+    } catch (error) {
+      if (error instanceof GitHubApiError) {
+        return reply.status(503).send({ error: "github_unavailable" });
+      }
+      throw error;
+    }
     if (!Array.isArray(repositories)) {
       const mapped = mapGithubManagementError(repositories);
       return reply.status(mapped.status).send(mapped.body);
@@ -455,13 +472,21 @@ export function registerGitHubRoutes(app: FastifyInstance, dependencies: ApiDepe
       return reply.status(400).send({ error: "invalid_payload" });
     }
 
-    const repo = await dependencies.githubManagement.setProjectRepoForOrganization({
-      organization_id: auth.access.organization_id,
-      project_id: parsedParams.data.id,
-      created_by_user_id: auth.member.member_id,
-      owner: parsedBody.data.owner,
-      repo: parsedBody.data.repo
-    });
+    let repo;
+    try {
+      repo = await dependencies.githubManagement.setProjectRepoForOrganization({
+        organization_id: auth.access.organization_id,
+        project_id: parsedParams.data.id,
+        created_by_user_id: auth.member.member_id,
+        owner: parsedBody.data.owner,
+        repo: parsedBody.data.repo
+      });
+    } catch (error) {
+      if (error instanceof GitHubApiError) {
+        return reply.status(503).send({ error: "github_unavailable" });
+      }
+      throw error;
+    }
     if (typeof repo === "string") {
       const mapped = mapGithubManagementError(repo);
       return reply.status(mapped.status).send(mapped.body);
@@ -835,11 +860,20 @@ export function registerGitHubRoutes(app: FastifyInstance, dependencies: ApiDepe
       return reply.status(400).send({ error: "invalid_state" });
     }
 
-    const installation =
-      await dependencies.githubManagement.completeGithubInstallationForOrganization({
+    let installation;
+    try {
+      installation = await dependencies.githubManagement.completeGithubInstallationForOrganization({
         organization_id: installState.organization_id,
         installation_id: parsedQuery.data.installation_id
       });
+    } catch (error) {
+      if (error instanceof GitHubApiError) {
+        return reply
+          .status(error.status === 404 ? 404 : 503)
+          .send({ error: error.status === 404 ? "installation_not_found" : "github_unavailable" });
+      }
+      throw error;
+    }
     if (installation === "github_not_configured") {
       return reply.status(503).send({ error: "github_not_configured" });
     }

@@ -315,4 +315,76 @@ describe("api server version context", () => {
     expect(response.headers["access-control-allow-origin"]).toBeUndefined();
     expect(response.headers["vary"]).toContain("Origin");
   });
+
+  it("should align declared content-length limits with custom route body limits", async (): Promise<void> => {
+    const app = createApiServer(createDependencies());
+
+    const largeIcon = await app.inject({
+      method: "POST",
+      url: "/v1/projects/00000000-0000-4000-8000-000000000001/icon",
+      headers: {
+        "content-type": "image/png",
+        "content-length": String(512 * 1024)
+      },
+      payload: Buffer.alloc(512 * 1024)
+    });
+    expect(largeIcon.statusCode).not.toBe(413);
+
+    const oversizedSecurity = await app.inject({
+      method: "POST",
+      url: "/v1/security/events",
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(40_022)
+      },
+      payload: "{}"
+    });
+    expect(oversizedSecurity.statusCode).toBe(413);
+    expect(oversizedSecurity.json()).toEqual({ error: "payload_too_large" });
+
+    const oversizedReferralVisit = await app.inject({
+      method: "POST",
+      url: "/v2/offers/visits",
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(4096)
+      },
+      payload: "{}"
+    });
+    expect(oversizedReferralVisit.statusCode).toBe(413);
+    expect(oversizedReferralVisit.json()).toEqual({ error: "payload_too_large" });
+  });
+
+  it("normalizes FST_ERR_CTP_BODY_TOO_LARGE on chunked requests without Content-Length", async (): Promise<void> => {
+    const app = createApiServer(createDependencies());
+    const { Readable } = await import("node:stream");
+
+    const securityChunked = await app.inject({
+      method: "POST",
+      url: "/v1/security/events",
+      headers: {
+        "content-type": "application/json",
+        "transfer-encoding": "chunked"
+      },
+      payload: Readable.from([Buffer.from(`{"data":"${"a".repeat(40_000)}"}`)])
+    });
+    expect(securityChunked.statusCode).toBe(413);
+    expect(securityChunked.json()).toEqual({ error: "payload_too_large" });
+
+    const eventsChunked = await app.inject({
+      method: "POST",
+      url: "/v1/events",
+      headers: {
+        "content-type": "application/json",
+        "transfer-encoding": "chunked"
+      },
+      payload: Readable.from([Buffer.from(`{"events":"${"a".repeat(300_000)}"}`)])
+    });
+    expect(eventsChunked.statusCode).toBe(413);
+    expect(eventsChunked.json()).toEqual({
+      accepted: 0,
+      rejected: 0,
+      errors: [{ index: -1, reason: "payload_too_large" }]
+    });
+  });
 });

@@ -361,4 +361,78 @@ describe("primary evidence provenance", () => {
     expect(bundle.context.error?.stack).toBe("unavailable");
     expect(bundle.context.recovery).toBeUndefined();
   });
+  it("uses heap_used_limit_ratio over heap_used/heap_total for runtime heap warnings", () => {
+    const lowLimitEvent = failure();
+    if (lowLimitEvent.event_type !== "backend_exception") throw new Error("fixture");
+    lowLimitEvent.payload.runtime = {
+      version: "24.24.0",
+      memory: {
+        rss: 190_000_000,
+        heap_total: 91_000_000,
+        heap_used: 85_000_000,
+        external: 13_000_000,
+        peak: null
+      },
+      framework_extras: { heap_size_limit_bytes: 452_984_832, heap_used_limit_ratio: 0.188 }
+    };
+    const lowLimitBundle = buildBundle({ ...input(), sourceEnvelopes: [lowLimitEvent] });
+    expect(lowLimitBundle.summary.likely_cause).not.toContain("Runtime heap utilization reached");
+
+    const highLimitEvent = failure();
+    if (highLimitEvent.event_type !== "backend_exception") throw new Error("fixture");
+    highLimitEvent.payload.runtime = {
+      version: "24.24.0",
+      memory: {
+        rss: 500_000_000,
+        heap_total: 450_000_000,
+        heap_used: 420_000_000,
+        external: 13_000_000,
+        peak: null
+      },
+      framework_extras: { heap_size_limit_bytes: 452_984_832, heap_used_limit_ratio: 0.927 }
+    };
+    const highLimitBundle = buildBundle({ ...input(), sourceEnvelopes: [highLimitEvent] });
+    expect(highLimitBundle.summary.likely_cause).toContain("Runtime heap utilization reached 93%.");
+
+    const limitBytesOnlyEvent = failure();
+    if (limitBytesOnlyEvent.event_type !== "backend_exception") throw new Error("fixture");
+    limitBytesOnlyEvent.payload.runtime = {
+      version: "24.24.0",
+      memory: {
+        rss: 500_000_000,
+        heap_total: 450_000_000,
+        heap_used: 410_000_000,
+        external: 13_000_000,
+        peak: null
+      },
+      framework_extras: { heap_size_limit_bytes: 450_000_000 }
+    };
+    const limitBytesOnlyBundle = buildBundle({
+      ...input(),
+      sourceEnvelopes: [limitBytesOnlyEvent]
+    });
+    expect(limitBytesOnlyBundle.summary.likely_cause).toContain(
+      "Runtime heap utilization reached 91%."
+    );
+
+    const legacyFallbackEvent = failure();
+    if (legacyFallbackEvent.event_type !== "backend_exception") throw new Error("fixture");
+    legacyFallbackEvent.payload.runtime = {
+      version: "24.24.0",
+      memory: {
+        rss: 190_000_000,
+        heap_total: 100_000_000,
+        heap_used: 95_000_000,
+        external: 13_000_000,
+        peak: null
+      }
+    };
+    const legacyFallbackBundle = buildBundle({
+      ...input(),
+      sourceEnvelopes: [legacyFallbackEvent]
+    });
+    expect(legacyFallbackBundle.summary.likely_cause).toContain(
+      "Runtime heap utilization reached 95%."
+    );
+  });
 });

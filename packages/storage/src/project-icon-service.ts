@@ -492,7 +492,12 @@ export async function fetchDirectSiteFavicon(
     }
 
     if (pageFetched.response.ok) {
-      const html = await readBoundedHeadHtml(pageFetched.response);
+      let html: string | null = null;
+      try {
+        html = await readBoundedHeadHtml(pageFetched.response);
+      } catch {
+        await pageFetched.response.body?.cancel().catch(() => undefined);
+      }
       if (html) {
         const candidates = extractFaviconCandidatesFromHtml(html, pageFetched.finalUrl);
         const headUrls: string[] = [];

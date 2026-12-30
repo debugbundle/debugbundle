@@ -398,4 +398,44 @@ describe("project favicon two-stage resolver and storage lifecycle", () => {
     });
     expect(removed?.icon_updated_at).not.toBeNull();
   });
+
+  it("handles mid-stream HTML body read failures without throwing", async () => {
+    const store = createInMemoryIconStore(null);
+    const putObject = vi.fn().mockResolvedValue(undefined);
+    const deleteObject = vi.fn().mockResolvedValue(undefined);
+    let sentChunk = false;
+    const failingStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sentChunk) {
+          sentChunk = true;
+          controller.enqueue(new TextEncoder().encode("<html><head>"));
+          return;
+        }
+        controller.error(new TypeError("terminated"));
+      }
+    });
+
+    const result = await fetchAndSaveProjectFavicon({
+      project_id: "proj_stream_err",
+      website_url: "https://stream-err.example.com",
+      store,
+      objectStoreWriter: { putObject, deleteObject },
+      replaceCustom: true,
+      fetchOptions: {
+        googleFetcher: vi.fn(
+          async () => new Response(null, { status: 404 })
+        ) as unknown as typeof fetch,
+        directFetcher: vi.fn(
+          async () =>
+            new Response(failingStream, {
+              status: 200,
+              headers: { "content-type": "text/html" }
+            })
+        ) as unknown as typeof fetch
+      }
+    });
+
+    expect(result.saved).toBe(false);
+    expect(putObject).not.toHaveBeenCalled();
+  });
 });

@@ -42,11 +42,17 @@ function buildCookieAttributes(options: { secure?: boolean; sameSite?: "Lax" | "
   return parts.join("; ");
 }
 
-export function buildSlackAppInstallStateCookie(state: string, expiresAt: string, options: { secure?: boolean } = {}): string {
-  return `${SLACK_APP_INSTALL_STATE_COOKIE_NAME}=${encodeURIComponent(state)}; ${buildCookieAttributes({
-    sameSite: "Lax",
-    ...(options.secure === undefined ? {} : { secure: options.secure })
-  })}; Expires=${new Date(expiresAt).toUTCString()}`;
+export function buildSlackAppInstallStateCookie(
+  state: string,
+  expiresAt: string,
+  options: { secure?: boolean } = {}
+): string {
+  return `${SLACK_APP_INSTALL_STATE_COOKIE_NAME}=${encodeURIComponent(state)}; ${buildCookieAttributes(
+    {
+      sameSite: "Lax",
+      ...(options.secure === undefined ? {} : { secure: options.secure })
+    }
+  )}; Expires=${new Date(expiresAt).toUTCString()}`;
 }
 
 export function buildClearedSlackAppInstallStateCookie(options: { secure?: boolean } = {}): string {
@@ -64,7 +70,9 @@ export function resolveAppRedirectBaseUrl(): string {
   return (process.env["APP_BASE_URL"] ?? "http://localhost:5291").replace(/\/+$/, "");
 }
 
-export function resolveSlackOAuthConfig(env: Record<string, string | undefined> = process.env): SlackOAuthConfig | null {
+export function resolveSlackOAuthConfig(
+  env: Record<string, string | undefined> = process.env
+): SlackOAuthConfig | null {
   const clientId = normalizeNonEmptyEnv(env["SLACK_CLIENT_ID"]);
   const clientSecret = normalizeNonEmptyEnv(env["SLACK_CLIENT_SECRET"]);
   const callbackUrl = normalizeNonEmptyEnv(env["SLACK_OAUTH_CALLBACK_URL"]);
@@ -179,7 +187,10 @@ export function readSlackInstallState(
   };
 }
 
-export function isMatchingInstallStateCookie(expectedState: string, cookieState: string | null): boolean {
+export function isMatchingInstallStateCookie(
+  expectedState: string,
+  cookieState: string | null
+): boolean {
   if (cookieState === null) {
     return false;
   }
@@ -220,19 +231,29 @@ export async function exchangeSlackOAuthCode(input: {
       client_secret: input.clientSecret,
       code: input.code,
       redirect_uri: input.callbackUrl
-    }).toString()
+    }).toString(),
+    signal: AbortSignal.timeout(10_000)
   });
 
   if (!response.ok) {
+    void response.body?.cancel?.().catch(() => undefined);
     throw new Error(`slack_oauth_http_error_${response.status}`);
   }
 
-  const body = (await response.json()) as {
+  const rawBody: unknown = await response.json();
+  const body = (
+    typeof rawBody === "object" && rawBody !== null && !Array.isArray(rawBody) ? rawBody : {}
+  ) as {
     ok?: boolean;
     error?: string;
     access_token?: unknown;
     team?: { id?: unknown; name?: unknown } | null;
-    incoming_webhook?: { url?: unknown; channel_id?: unknown; channel?: unknown; configuration_url?: unknown } | null;
+    incoming_webhook?: {
+      url?: unknown;
+      channel_id?: unknown;
+      channel?: unknown;
+      configuration_url?: unknown;
+    } | null;
   };
 
   if (body.ok !== true) {
@@ -256,7 +277,9 @@ export async function exchangeSlackOAuthCode(input: {
     incoming_webhook: {
       url: body.incoming_webhook.url,
       channel_id: body.incoming_webhook.channel_id,
-      ...(typeof body.incoming_webhook.channel === "string" ? { channel: body.incoming_webhook.channel } : {}),
+      ...(typeof body.incoming_webhook.channel === "string"
+        ? { channel: body.incoming_webhook.channel }
+        : {}),
       ...(typeof body.incoming_webhook.configuration_url === "string"
         ? { configuration_url: body.incoming_webhook.configuration_url }
         : {})
