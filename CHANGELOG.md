@@ -6,6 +6,13 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.42.2] - 2026-12-30
+
+### Fixed
+
+- Remove the collapsed `1px` border width on the compact sidebar project switcher trigger (`group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:justify-center`) and drop the redundant border on the `All projects` icon tile so project favicons and icons align cleanly without clipping in compact mode.
+- Add `group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:select-none` to `SidebarGroupLabel` so hidden collapsed section headings (`Monitor`, `Automation`, `Project`) no longer overlap and block clicks or hover tooltips on the `← All projects` back link and preceding sidebar buttons (`Analytics`, `GitHub`).
+
 ## [1.42.1] - 2026-12-29
 
 ### Added

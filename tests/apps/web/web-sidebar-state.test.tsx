@@ -30,6 +30,9 @@ function mockAuthenticatedWorkspace(): void {
       if (url.endsWith("/v1/auth/session")) {
         return jsonResponse(200, { session });
       }
+      if (url.endsWith(`/v1/projects/${project.project_id}`)) {
+        return jsonResponse(200, { project });
+      }
       if (url.endsWith("/v1/projects")) {
         return jsonResponse(200, { projects: [project] });
       }
@@ -38,6 +41,9 @@ function mockAuthenticatedWorkspace(): void {
       }
       if (url.includes("/v1/incidents")) {
         return jsonResponse(200, { incidents: [], next_cursor: null });
+      }
+      if (url.includes("/availability-checks")) {
+        return jsonResponse(200, { checks: [] });
       }
       if (url.includes("/v1/health-status") || url.includes("/v1/availability")) {
         return jsonResponse(200, { projects: [], summary: { failing_checks: 0 } });
@@ -110,6 +116,17 @@ describe("web app - sidebar collapse persistence", () => {
     expect(sidebar).toHaveAttribute("data-state", "collapsed");
     expect(window.localStorage.getItem(SIDEBAR_STATE_STORAGE_KEY)).toBe("collapsed");
 
+    // In compact icon mode, the project switcher drops its border width so 32px icons/favicons align without clipping.
+    const switcherTrigger = firstMount.container.querySelector(
+      '[data-slot="project-switcher-trigger"]'
+    );
+    expect(switcherTrigger).toHaveClass(
+      "group-data-[collapsible=icon]:border-0",
+      "group-data-[collapsible=icon]:justify-center"
+    );
+    const allProjectsIcon = switcherTrigger?.querySelector("span[aria-hidden='true']");
+    expect(allProjectsIcon).not.toHaveClass("border");
+
     // Simulate a page refresh by unmounting and remounting the app cleanly.
     firstMount.unmount();
     resetBrowserSessionClientState();
@@ -171,5 +188,35 @@ describe("web app - sidebar collapse persistence", () => {
     await user.click(toggle);
 
     expect(window.localStorage.getItem(SIDEBAR_STATE_STORAGE_KEY)).toBe("collapsed");
+  });
+
+  it("keeps collapsed project section labels non-interactive so the All projects back link stays clickable", async () => {
+    writeStoredSidebarOpen(false);
+    const user = userEvent.setup();
+    mockAuthenticatedWorkspace();
+
+    const view = render(
+      <App initialEntries={["/projects/22222222-2222-4222-8222-222222222222/incidents"]} />
+    );
+
+    const backLink = await screen.findByRole("link", { name: "All projects" });
+    expect(view.container.querySelector('[data-slot="sidebar"]')).toHaveAttribute(
+      "data-state",
+      "collapsed"
+    );
+
+    const groupLabels = Array.from(
+      view.container.querySelectorAll('[data-slot="sidebar-group-label"]')
+    );
+    expect(groupLabels.length).toBeGreaterThan(0);
+    for (const label of groupLabels) {
+      expect(label).toHaveClass(
+        "group-data-[collapsible=icon]:pointer-events-none",
+        "group-data-[collapsible=icon]:select-none"
+      );
+    }
+
+    await user.click(backLink);
+    expect(await screen.findByRole("link", { name: "Dashboard" })).toBeInTheDocument();
   });
 });

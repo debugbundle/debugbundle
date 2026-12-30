@@ -306,13 +306,13 @@ export function ProjectSwitcher({ session }: { session: SessionRecord }): JSX.El
                     size="lg"
                     aria-label={triggerAriaLabel}
                     data-slot="project-switcher-trigger"
-                    className="border border-sidebar-border/80 bg-card/70 hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group-data-[collapsible=icon]:border-transparent group-data-[collapsible=icon]:bg-transparent"
+                    className="border border-sidebar-border/80 bg-card/70 hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent"
                   >
                     {isProjectMode && displayAvatarProject !== null ? (
                       <ProjectAvatar project={displayAvatarProject} size="md" />
                     ) : (
                       <span
-                        className="flex size-8 shrink-0 items-center justify-center rounded-md border border-sidebar-border/70 bg-sidebar-accent/60 text-sidebar-foreground"
+                        className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sidebar-accent/60 text-sidebar-foreground"
                         aria-hidden="true"
                       >
                         <LayoutGridIcon className="size-4" />
