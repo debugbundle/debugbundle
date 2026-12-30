@@ -28,7 +28,7 @@ The exact profile is:
 - resource/audience `https://mcp.debugbundle.com`;
 - authorization code lifetime five minutes and PKCE S256 only;
 - access JWT lifetime exactly 12 minutes;
-- opaque rotating refresh-family lifetime 30 days with reuse detection;
+- opaque rotating refresh-family and grant inactivity lifetime 90 days (rotating once 33% / ~30 days elapses, decoupled from browser OIDC sessions via `expiresWithSession: false`, atomically sliding grant expiry on rotation without a 1-year cliff, with reuse detection); temporary synthetic reviewer grants remain fixed at 30 days non-sliding;
 - CIMD client ID exactly `https://chatgpt.com/oauth/client.json`;
 - production redirect exactly `https://chatgpt.com/connector_platform_oauth_redirect`;
 - `private_key_jwt` only for the approved production client;

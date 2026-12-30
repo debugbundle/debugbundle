@@ -8,6 +8,7 @@ import {
   OPENAI_HOSTED_MCP_SCOPES,
   OPENAI_MCP_RESOURCE,
   OPENAI_OIDC_SCOPES,
+  OPENAI_REFRESH_TOKEN_ROTATION_THRESHOLD_PERCENT,
   OPENAI_REFRESH_TOKEN_TTL_SECONDS
 } from "./openai-oauth-constants.js";
 import { createOpenAiCimdFetch, type OpenAiCimdResponseCache } from "./openai-cimd-fetch.js";
@@ -36,7 +37,23 @@ export interface OpenAiOidcConfigurationDependencies {
     expiresAt: number;
   }) => Promise<boolean>;
   resolveGrantClaims: (grantId: string) => Promise<OpenAiGrantClaims | undefined>;
+  nonSlidingAccountIds?: ReadonlySet<string>;
   fetchImpl?: typeof fetch;
+}
+
+export interface OpenAiRotateRefreshTokenContext {
+  oidc: {
+    entities: {
+      RefreshToken?: {
+        accountId?: unknown;
+        exp?: unknown;
+        ttlPercentagePassed(): number;
+      };
+      Grant?: {
+        exp?: unknown;
+      };
+    };
+  };
 }
 
 export interface OpenAiOidcConfiguration {
@@ -95,7 +112,9 @@ export interface OpenAiOidcConfiguration {
   };
   findAccount: (_ctx: unknown, accountId: string) => ReturnType<typeof resolveOpenAiAccount>;
   conformIdTokenClaims: false;
+  expiresWithSession: () => false;
   issueRefreshToken: () => true;
+  rotateRefreshToken: (ctx: OpenAiRotateRefreshTokenContext) => boolean;
   extraTokenClaims: (
     _ctx: unknown,
     token: { grantId?: string }
@@ -204,6 +223,7 @@ export async function resolveOpenAiAccount(
 export function buildOpenAiOidcConfiguration(
   dependencies: OpenAiOidcConfigurationDependencies
 ): OpenAiOidcConfiguration {
+  const nonSlidingAccountIds = dependencies.nonSlidingAccountIds ?? new Set<string>();
   return {
     adapter: dependencies.adapter,
     jwks: dependencies.jwks,
@@ -294,7 +314,33 @@ export function buildOpenAiOidcConfiguration(
     findAccount: async (_ctx: unknown, accountId: string) =>
       resolveOpenAiAccount(accountId, dependencies.findVerifiedAccount),
     conformIdTokenClaims: false,
+    // Hosted MCP connectors operate offline without keeping the consent browser
+    // OIDC Session alive; revocation and expiry are enforced via the backing Grant.
+    expiresWithSession: () => false,
     issueRefreshToken: () => true,
+    rotateRefreshToken: (ctx) => {
+      const refreshToken = ctx.oidc.entities.RefreshToken;
+      if (refreshToken === undefined) {
+        return false;
+      }
+      const grant = ctx.oidc.entities.Grant;
+      const accountId = readOptionalString(refreshToken.accountId);
+      const isSliding = accountId === undefined || !nonSlidingAccountIds.has(accountId);
+      // Self-heal pre-existing grants whose expiry trails their current refresh
+      // token so already-connected users slide forward without hitting a legacy cliff.
+      if (
+        isSliding &&
+        grant !== undefined &&
+        typeof grant.exp === "number" &&
+        typeof refreshToken.exp === "number" &&
+        grant.exp < refreshToken.exp
+      ) {
+        return true;
+      }
+      // Confidential private_key_jwt clients rotate on the inactivity threshold
+      // without oidc-provider's default 1-year totalLifetime stop-rotating cliff.
+      return refreshToken.ttlPercentagePassed() >= OPENAI_REFRESH_TOKEN_ROTATION_THRESHOLD_PERCENT;
+    },
     extraTokenClaims: async (_ctx: unknown, token: { grantId?: string }) => {
       const notBefore = Math.floor(Date.now() / 1_000);
       if (!token.grantId) {

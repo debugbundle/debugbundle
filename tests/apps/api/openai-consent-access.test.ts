@@ -168,7 +168,9 @@ describe("OpenAI browser consent authorization", () => {
         providerGrantId: "provider_grant_123",
         userId: "user_123",
         organizationId: "org_123",
-        scopes: ["openid", "email", "debugbundle:projects:read", "debugbundle:incidents:read"]
+        scopes: ["openid", "email", "debugbundle:projects:read", "debugbundle:incidents:read"],
+        consentedAt: "2026-08-30T12:00:00.000Z",
+        expiresAt: "2026-11-28T12:00:00.000Z"
       })
     );
     expect(fixture.provider.interactionResult).toHaveBeenCalledWith(

@@ -33,6 +33,10 @@ export interface OidcProviderAdapterConstructor {
   new (model: string): OidcProviderAdapter;
 }
 
+export interface PostgresOidcProviderAdapterOptions {
+  nonSlidingAccountIds?: ReadonlySet<string>;
+}
+
 export function hashOpenAiOidcProviderLookup(
   key: string,
   category: "id" | "grant" | "session" | "user-code",
@@ -71,20 +75,27 @@ function decryptPayload(value: unknown, key: string): ProviderPayload {
 
 function mapArtifact(
   row: ProviderArtifactRow | undefined,
-  key: string
+  key: string,
+  model?: string
 ): ProviderPayload | undefined {
   if (row === undefined) {
     return undefined;
   }
 
   const payload = decryptPayload(row.payload, key);
+  // Decouple pre-existing refresh tokens from the ephemeral 14-day browser OIDC
+  // Session so active connections are governed by Grant and RefreshToken TTL.
+  const normalized =
+    model === "RefreshToken" && payload["expiresWithSession"] === true
+      ? { ...payload, expiresWithSession: false }
+      : payload;
   if (row.consumed_at !== null) {
     return {
-      ...payload,
+      ...normalized,
       consumed: Math.floor(new Date(row.consumed_at).getTime() / 1000)
     };
   }
-  return payload;
+  return normalized;
 }
 
 function withTransaction<Result>(
@@ -204,7 +215,7 @@ async function mirrorRefreshToken(
   id: string,
   payload: ProviderPayload,
   expiresIn: number
-): Promise<void> {
+): Promise<{ grantId: string; providerGrantId: string; rotated: boolean } | undefined> {
   const providerGrantId = readPayloadString(payload, "grantId");
   const clientId = readPayloadString(payload, "clientId");
   const resource = readPayloadResource(payload);
@@ -215,8 +226,11 @@ async function mirrorRefreshToken(
     resource === undefined ||
     scopes === undefined
   ) {
-    return;
+    return undefined;
   }
+  // Lock the grant row first so lock acquisition order matches revokeGrant
+  // (grants -> refresh_tokens -> provider_artifacts) and prevents deadlocks or
+  // inserting a rotated refresh token onto a concurrently revoked grant.
   const grant = await db.query<{ grant_id: string } & Record<string, unknown>>(
     `
       SELECT id::text AS grant_id
@@ -228,6 +242,7 @@ async function mirrorRefreshToken(
         AND revoked_at IS NULL
         AND expires_at > now()
       LIMIT 1
+      FOR UPDATE
     `,
     [
       hashOpenAiOidcProviderLookup(encryptionKey, "grant", providerGrantId),
@@ -302,13 +317,77 @@ async function mirrorRefreshToken(
       [parent.token_id, tokenId]
     );
   }
+  return { grantId, providerGrantId, rotated: rotations > 0 };
+}
+
+async function extendSlidingGrantExpiry(
+  db: Queryable,
+  encryptionKey: string,
+  input: {
+    grantId: string;
+    providerGrantId: string;
+    expiresIn: number;
+  }
+): Promise<void> {
+  const ttlSeconds = Math.ceil(input.expiresIn);
+  // Slide normalized grant expiry forward monotonically without ever reviving a revoked/expired grant.
+  await db.query(
+    `
+      UPDATE oauth_authorization_grants
+      SET
+        expires_at = GREATEST(expires_at, now() + make_interval(secs => $2)),
+        updated_at = now()
+      WHERE id = $1::uuid
+        AND revoked_at IS NULL
+        AND expires_at > now()
+    `,
+    [input.grantId, ttlSeconds]
+  );
+
+  // oidc-provider validates grant.exp inside the encrypted Grant payload in addition
+  // to the row expires_at column, so update both atomically in the same transaction.
+  const providerIdHash = hashOpenAiOidcProviderLookup(encryptionKey, "id", input.providerGrantId);
+  const existing = await db.query<Pick<ProviderArtifactRow, "payload">>(
+    `
+      SELECT payload
+      FROM oauth_provider_artifacts
+      WHERE model = 'Grant'
+        AND provider_id_hash = $1
+        AND expires_at > now()
+      LIMIT 1
+      FOR UPDATE
+    `,
+    [providerIdHash]
+  );
+  const row = existing.rows[0];
+  if (row === undefined) {
+    return;
+  }
+  const grantPayload = decryptPayload(row.payload, encryptionKey);
+  const currentExp = typeof grantPayload["exp"] === "number" ? grantPayload["exp"] : 0;
+  const nextExp = Math.max(currentExp, Math.ceil(Date.now() / 1_000) + ttlSeconds);
+  await db.query(
+    `
+      UPDATE oauth_provider_artifacts
+      SET
+        payload = $2::jsonb,
+        expires_at = GREATEST(expires_at, now() + make_interval(secs => $3)),
+        updated_at = now()
+      WHERE model = 'Grant'
+        AND provider_id_hash = $1
+        AND expires_at > now()
+    `,
+    [providerIdHash, encryptPayload({ ...grantPayload, exp: nextExp }, encryptionKey), ttlSeconds]
+  );
 }
 
 export function createPostgresOidcProviderAdapterFactory(
   db: Queryable,
-  encryptionKey: string
+  encryptionKey: string,
+  options: PostgresOidcProviderAdapterOptions = {}
 ): OidcProviderAdapterConstructor {
   assertIntegrationSecretEncryptionKey(encryptionKey);
+  const nonSlidingAccountIds = options.nonSlidingAccountIds ?? new Set<string>();
 
   return class PostgresOidcProviderAdapter implements OidcProviderAdapter {
     readonly #model: string;
@@ -367,7 +446,18 @@ export function createPostgresOidcProviderAdapterFactory(
         if (this.#model === "AuthorizationCode") {
           await mirrorAuthorizationCode(tx, encryptionKey, id, payload, expiresIn);
         } else if (this.#model === "RefreshToken") {
-          await mirrorRefreshToken(tx, encryptionKey, id, payload, expiresIn);
+          const mirrored = await mirrorRefreshToken(tx, encryptionKey, id, payload, expiresIn);
+          const accountId = readPayloadString(payload, "accountId");
+          if (
+            mirrored?.rotated === true &&
+            (accountId === undefined || !nonSlidingAccountIds.has(accountId))
+          ) {
+            await extendSlidingGrantExpiry(tx, encryptionKey, {
+              grantId: mirrored.grantId,
+              providerGrantId: mirrored.providerGrantId,
+              expiresIn
+            });
+          }
         }
       });
     }
@@ -402,7 +492,7 @@ export function createPostgresOidcProviderAdapterFactory(
             : [])
         ]
       );
-      return mapArtifact(result.rows[0], encryptionKey);
+      return mapArtifact(result.rows[0], encryptionKey, this.#model);
     }
 
     async findByUid(uid: string): Promise<ProviderPayload | undefined> {
@@ -416,7 +506,7 @@ export function createPostgresOidcProviderAdapterFactory(
         `,
         [hashOpenAiOidcProviderLookup(encryptionKey, "session", uid)]
       );
-      return mapArtifact(result.rows[0], encryptionKey);
+      return mapArtifact(result.rows[0], encryptionKey, this.#model);
     }
 
     async findByUserCode(userCode: string): Promise<ProviderPayload | undefined> {
@@ -430,7 +520,7 @@ export function createPostgresOidcProviderAdapterFactory(
         `,
         [hashOpenAiOidcProviderLookup(encryptionKey, "user-code", userCode)]
       );
-      return mapArtifact(result.rows[0], encryptionKey);
+      return mapArtifact(result.rows[0], encryptionKey, this.#model);
     }
 
     async destroy(id: string): Promise<void> {

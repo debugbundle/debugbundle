@@ -1100,7 +1100,7 @@ If CLI says something is healthy and MCP says something different, that is a pro
 
 - **Given** an authorization code, access token, refresh family, or grant
 - **When** it is used, rotated, replayed, revoked, expired, or its account/membership becomes invalid
-- **Then** hashed one-time code use, an exact 12-minute JWT access lifetime, 30-day rotating opaque refresh lifetime, reuse detection, and fail-closed grant/account/project checks follow the auth contract
+- **Then** hashed one-time code use, an exact 12-minute JWT access lifetime, 90-day sliding rotating opaque refresh/grant inactivity lifetime (decoupled from browser OIDC sessions, with 30-day fixed non-sliding reviewer grants), reuse detection, and fail-closed grant/account/project checks follow the auth contract
 - **And** bounded cleanup applies the 24-hour code, 30-day refresh-history, and 90-day grant retention windows in batches of at most 500 without deleting active state
 - **Given** the synthetic OpenAI reviewer credential
 - **When** it is exercised or expires

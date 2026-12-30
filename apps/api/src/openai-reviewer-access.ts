@@ -6,7 +6,7 @@ import {
   OPENAI_CIMD_CLIENT_ID,
   OPENAI_MCP_RESOURCE,
   OPENAI_OIDC_SCOPES,
-  OPENAI_REFRESH_TOKEN_TTL_SECONDS,
+  OPENAI_REVIEWER_GRANT_TTL_SECONDS,
   verifyPassword
 } from "../../../packages/auth/src/index.js";
 import type { OpenAiOAuthStore } from "../../../packages/storage/src/index.js";
@@ -73,7 +73,8 @@ export function createOpenAiReviewerAuthorization(input: {
       await input.boundary.audit({ action: "credential_success", status: "success" });
       const grant = new input.provider.Grant({
         accountId: input.userId,
-        clientId: OPENAI_CIMD_CLIENT_ID
+        clientId: OPENAI_CIMD_CLIENT_ID,
+        expiresIn: OPENAI_REVIEWER_GRANT_TTL_SECONDS
       });
       grant.addOIDCScope(OPENAI_OIDC_SCOPES.join(" "));
       grant.addResourceScope(OPENAI_MCP_RESOURCE, interaction.productScopes.join(" "));
@@ -86,7 +87,7 @@ export function createOpenAiReviewerAuthorization(input: {
         resource: OPENAI_MCP_RESOURCE,
         scopes: [...OPENAI_OIDC_SCOPES, ...interaction.productScopes],
         consentedAt: now.toISOString(),
-        expiresAt: new Date(now.getTime() + OPENAI_REFRESH_TOKEN_TTL_SECONDS * 1_000).toISOString()
+        expiresAt: new Date(now.getTime() + OPENAI_REVIEWER_GRANT_TTL_SECONDS * 1_000).toISOString()
       });
       await input.boundary.audit({ action: "grant", status: "success" });
       try {

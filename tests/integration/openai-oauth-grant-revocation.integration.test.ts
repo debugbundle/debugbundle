@@ -119,4 +119,97 @@ runIntegration("OpenAI OAuth grant revocation integration", () => {
     ]);
     await pool.query("DELETE FROM organizations WHERE id = $1", [organizationId]);
   });
+
+  it("atomically extends normalized and encrypted provider Grant expiry in Postgres on refresh rotation", async () => {
+    const organizationId = randomUUID();
+    const projectId = randomUUID();
+    const { ownerUserId } = await seedOwnedProject({
+      pool,
+      organizationId,
+      projectId,
+      organizationName: `OAuth sliding ${organizationId}`,
+      organizationSlug: `oauth-sliding-${organizationId}`,
+      projectName: "OAuth sliding",
+      projectSlug: `oauth-sliding-${projectId}`
+    });
+    const encryptionKey = randomBytes(32).toString("base64url");
+    const db = createQueryable(pool);
+    const Adapter = createPostgresOidcProviderAdapterFactory(db, encryptionKey);
+    const store = createPostgresOpenAiOAuthStore(db, encryptionKey);
+
+    const providerGrantId = randomUUID();
+    const initialTtlSeconds = 3_600;
+    const initialExp = Math.floor(Date.now() / 1_000) + initialTtlSeconds;
+    await new Adapter("Grant").upsert(
+      providerGrantId,
+      {
+        jti: providerGrantId,
+        kind: "Grant",
+        accountId: ownerUserId,
+        clientId: OPENAI_CLIENT_ID,
+        exp: initialExp
+      },
+      initialTtlSeconds
+    );
+    const grantId = await store.createGrant({
+      providerGrantId,
+      userId: ownerUserId,
+      organizationId,
+      clientId: OPENAI_CLIENT_ID,
+      resource: OPENAI_RESOURCE,
+      scopes: ["openid", "email", "debugbundle:projects:read"],
+      consentedAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + initialTtlSeconds * 1_000).toISOString()
+    });
+
+    const refreshAdapter = new Adapter("RefreshToken");
+    const initialToken = `rt-initial-${randomUUID()}`;
+    await refreshAdapter.upsert(
+      initialToken,
+      {
+        jti: initialToken,
+        kind: "RefreshToken",
+        grantId: providerGrantId,
+        accountId: ownerUserId,
+        clientId: OPENAI_CLIENT_ID,
+        resource: OPENAI_RESOURCE,
+        scope: "openid email debugbundle:projects:read",
+        rotations: 0
+      },
+      initialTtlSeconds
+    );
+    await refreshAdapter.consume(initialToken);
+
+    const ninetyDaysSeconds = 90 * 24 * 60 * 60;
+    const rotatedToken = `rt-rotated-${randomUUID()}`;
+    await refreshAdapter.upsert(
+      rotatedToken,
+      {
+        jti: rotatedToken,
+        kind: "RefreshToken",
+        grantId: providerGrantId,
+        accountId: ownerUserId,
+        clientId: OPENAI_CLIENT_ID,
+        resource: OPENAI_RESOURCE,
+        scope: "openid email debugbundle:projects:read",
+        rotations: 1
+      },
+      ninetyDaysSeconds
+    );
+
+    const updatedGrantRow = await pool.query<{ expires_at: Date }>(
+      "SELECT expires_at FROM oauth_authorization_grants WHERE id = $1",
+      [grantId]
+    );
+    expect(updatedGrantRow.rows[0]!.expires_at.getTime()).toBeGreaterThan(
+      Date.now() + 85 * 24 * 60 * 60 * 1_000
+    );
+    const updatedProviderGrant = await new Adapter("Grant").find(providerGrantId);
+    expect(Number(updatedProviderGrant?.["exp"])).toBeGreaterThan(
+      Math.floor(Date.now() / 1_000) + 85 * 24 * 60 * 60
+    );
+
+    await store.revokeGrant(grantId, "user_revoked");
+    await pool.query("DELETE FROM organizations WHERE id = $1", [organizationId]);
+  });
 });

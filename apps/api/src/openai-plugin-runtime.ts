@@ -293,12 +293,23 @@ export function createOpenAiPluginServerOptions(input: {
   }
   requireEnabledConfig(config);
 
+  // Keep the synthetic reviewer account non-sliding even after reviewer login is turned off.
+  const reviewerUserIdCandidate =
+    config.reviewer?.userId ??
+    (z.string().guid().safeParse(input.env["OPENAI_REVIEWER_USER_ID"]).success
+      ? input.env["OPENAI_REVIEWER_USER_ID"]
+      : undefined);
+  const nonSlidingAccountIds =
+    reviewerUserIdCandidate !== undefined ? new Set([reviewerUserIdCandidate]) : new Set<string>();
   const oauthStore = createPostgresOpenAiOAuthStore(input.db, config.adapterEncryptionKey);
   const provider = createOpenAiOidcProvider({
-    adapter: createPostgresOidcProviderAdapterFactory(input.db, config.adapterEncryptionKey),
+    adapter: createPostgresOidcProviderAdapterFactory(input.db, config.adapterEncryptionKey, {
+      nonSlidingAccountIds
+    }),
     cimdCache: input.rateLimiter,
     jwks: config.privateJwks,
     cookieKeys: config.cookieKeys,
+    nonSlidingAccountIds,
     claimClientAssertionJti: (request) => input.rateLimiter.claimOpenAiClientAssertionJti(request),
     findVerifiedAccount: async (accountId) => {
       const result = await input.db.query<

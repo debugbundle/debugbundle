@@ -3,7 +3,7 @@ declare module "oidc-provider" {
 
   export default class Provider {
     Grant: {
-      new (input: { accountId: string; clientId: string }): {
+      new (input: { accountId: string; clientId: string; expiresIn?: number }): {
         addOIDCScope(scope: string): void;
         addResourceScope(resource: string, scope: string): void;
         save(): Promise<string>;

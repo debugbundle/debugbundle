@@ -6,6 +6,14 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.42.4] - 2026-12-30
+
+### Fixed
+
+- Decouple hosted OpenAI OAuth refresh tokens from ephemeral 14-day browser OIDC sessions (`expiresWithSession: false`, with on-read normalization for pre-existing refresh tokens) so active ChatGPT, Codex, and OpenAI plugin scanner connections are no longer disconnected every 14 days.
+- Move hosted OpenAI OAuth refresh families and grants to a 90-day sliding inactivity window (rotating once 33% / ~30 days elapses, without `oidc-provider`’s default 1-year rotation cutoff), atomically extending both `oauth_authorization_grants.expires_at` and the encrypted `Grant` artifact’s `expires_at`/`payload.exp` in the same Postgres transaction with `FOR UPDATE` grant lock ordering matching revocation, and self-healing legacy grants whose expiry trails their current refresh token.
+- Keep temporary synthetic reviewer grants fixed and non-sliding at 30 days (including when `OPENAI_REVIEWER_ACCESS_ENABLED=false` while `OPENAI_REVIEWER_USER_ID` is set).
+
 ## [1.42.3] - 2026-12-30
 
 ### Fixed

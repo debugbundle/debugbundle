@@ -244,4 +244,164 @@ describe("Postgres oidc-provider adapter", () => {
     expect(query.mock.calls.at(-1)?.[0]).toContain("reuse_detected_at");
     expect(query.mock.calls.at(-1)?.[0]).toContain("refresh_reuse");
   });
+
+  it("atomically extends both normalized and provider Grant expiry when rotating a sliding refresh token", async () => {
+    const providerArtifacts = new Map<string, { payload: unknown; consumed_at: string | null }>();
+    let extendedNormalizedGrant = false;
+    let updatedProviderGrantSql = "";
+    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes("INSERT INTO oauth_provider_artifacts")) {
+        providerArtifacts.set(`${String(params?.[0])}:${String(params?.[1])}`, {
+          payload: params?.[2],
+          consumed_at: null
+        });
+        return { rows: [] };
+      }
+      if (
+        sql.includes("SELECT id::text AS grant_id") &&
+        sql.includes("oauth_authorization_grants")
+      ) {
+        return { rows: [{ grant_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }] };
+      }
+      if (sql.includes("SELECT id::text AS token_id, family_id::text AS family_id")) {
+        return {
+          rows: [
+            {
+              token_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              family_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+            }
+          ]
+        };
+      }
+      if (sql.includes("INSERT INTO oauth_refresh_tokens")) {
+        return { rows: [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }] };
+      }
+      if (
+        sql.includes("UPDATE oauth_authorization_grants") &&
+        sql.includes("GREATEST(expires_at")
+      ) {
+        extendedNormalizedGrant = true;
+        return { rows: [] };
+      }
+      if (sql.includes("SELECT payload") && sql.includes("FOR UPDATE")) {
+        const key = `Grant:${String(params?.[0])}`;
+        const row = providerArtifacts.get(key);
+        return { rows: row ? [row] : [] };
+      }
+      if (sql.includes("UPDATE oauth_provider_artifacts") && sql.includes("GREATEST(expires_at")) {
+        updatedProviderGrantSql = sql;
+        const key = `Grant:${String(params?.[0])}`;
+        providerArtifacts.set(key, { payload: params?.[1], consumed_at: null });
+        return { rows: [] };
+      }
+      if (sql.includes("SELECT payload") && sql.includes("oauth_provider_artifacts")) {
+        const key = `${String(params?.[0])}:${String(params?.[1])}`;
+        const row = providerArtifacts.get(key);
+        return { rows: row ? [row] : [] };
+      }
+      return { rows: [] };
+    });
+    const Adapter = createPostgresOidcProviderAdapterFactory(
+      { query } as unknown as Queryable,
+      TEST_KEY,
+      { nonSlidingAccountIds: new Set(["99999999-9999-4999-8999-999999999999"]) }
+    );
+
+    const initialExp = Math.floor(Date.now() / 1_000) + 3_600;
+    await new Adapter("Grant").upsert(
+      "provider-grant-secret",
+      {
+        jti: "provider-grant-secret",
+        kind: "Grant",
+        accountId: "11111111-1111-4111-8111-111111111111",
+        clientId: "https://chatgpt.com/oauth/client.json",
+        exp: initialExp
+      },
+      3_600
+    );
+
+    const ninetyDaysSeconds = 90 * 24 * 60 * 60;
+    await new Adapter("RefreshToken").upsert(
+      "rotated-refresh-secret",
+      {
+        grantId: "provider-grant-secret",
+        accountId: "11111111-1111-4111-8111-111111111111",
+        clientId: "https://chatgpt.com/oauth/client.json",
+        resource: "https://mcp.debugbundle.com",
+        scope: "openid email debugbundle:projects:read",
+        rotations: 1
+      },
+      ninetyDaysSeconds
+    );
+
+    expect(extendedNormalizedGrant).toBe(true);
+    expect(updatedProviderGrantSql).toContain("GREATEST(expires_at");
+    expect(
+      query.mock.calls.some(
+        ([sql]) =>
+          sql.includes("SELECT id::text AS grant_id") &&
+          sql.includes("oauth_authorization_grants") &&
+          sql.includes("FOR UPDATE")
+      )
+    ).toBe(true);
+    const updatedGrant = await new Adapter("Grant").find("provider-grant-secret");
+    expect(updatedGrant).toBeDefined();
+    expect(Number(updatedGrant?.["exp"])).toBeGreaterThanOrEqual(
+      Math.floor(Date.now() / 1_000) + ninetyDaysSeconds - 5
+    );
+    expect(JSON.stringify(query.mock.calls)).not.toContain("provider-grant-secret");
+    expect(JSON.stringify(query.mock.calls)).not.toContain("rotated-refresh-secret");
+
+    // Non-sliding reviewer account must never extend its grant on rotation.
+    extendedNormalizedGrant = false;
+    updatedProviderGrantSql = "";
+    await new Adapter("RefreshToken").upsert(
+      "reviewer-rotated-refresh",
+      {
+        grantId: "provider-grant-secret",
+        accountId: "99999999-9999-4999-8999-999999999999",
+        clientId: "https://chatgpt.com/oauth/client.json",
+        resource: "https://mcp.debugbundle.com",
+        scope: "openid email debugbundle:projects:read",
+        rotations: 1
+      },
+      ninetyDaysSeconds
+    );
+    expect(extendedNormalizedGrant).toBe(false);
+    expect(updatedProviderGrantSql).toBe("");
+  });
+
+  it("decouples pre-existing RefreshToken artifacts from ephemeral browser OIDC sessions on read", async () => {
+    const storedRows: Array<Record<string, unknown>> = [];
+    const query = vi.fn(async (sql: string, params?: unknown[]) => {
+      if (sql.includes("INSERT INTO oauth_provider_artifacts")) {
+        storedRows[0] = { payload: params?.[2], consumed_at: null };
+        return { rows: [] };
+      }
+      if (sql.includes("SELECT payload")) {
+        return { rows: storedRows };
+      }
+      return { rows: [] };
+    });
+    const Adapter = createPostgresOidcProviderAdapterFactory(
+      { query } as unknown as Queryable,
+      TEST_KEY
+    );
+    const adapter = new Adapter("RefreshToken");
+    await adapter.upsert(
+      "legacy-refresh-token",
+      {
+        jti: "legacy-refresh-token",
+        kind: "RefreshToken",
+        accountId: "user_1",
+        expiresWithSession: true
+      },
+      3_600
+    );
+
+    await expect(adapter.find("legacy-refresh-token")).resolves.toMatchObject({
+      jti: "legacy-refresh-token",
+      expiresWithSession: false
+    });
+  });
 });

@@ -7,7 +7,13 @@ export const OPENAI_PRODUCTION_REDIRECT_URI =
 
 export const OPENAI_AUTHORIZATION_CODE_TTL_SECONDS = 5 * 60;
 export const OPENAI_ACCESS_TOKEN_TTL_SECONDS = 12 * 60;
-export const OPENAI_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+// Sliding inactivity window for normal confidential-client grants.
+export const OPENAI_REFRESH_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60;
+// Rotate once ~30 days (33%) of the 90-day window has elapsed so active grants
+// slide forward smoothly without risking concurrent-refresh reuse races.
+export const OPENAI_REFRESH_TOKEN_ROTATION_THRESHOLD_PERCENT = 33;
+// Temporary synthetic reviewer grants stay fixed and non-sliding at 30 days.
+export const OPENAI_REVIEWER_GRANT_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export const OPENAI_HOSTED_MCP_SCOPES = [
   "debugbundle:projects:read",

@@ -10,7 +10,9 @@ import {
   OPENAI_MCP_RESOURCE,
   OPENAI_OIDC_SCOPES,
   OPENAI_PRODUCTION_REDIRECT_URI,
+  OPENAI_REFRESH_TOKEN_ROTATION_THRESHOLD_PERCENT,
   OPENAI_REFRESH_TOKEN_TTL_SECONDS,
+  OPENAI_REVIEWER_GRANT_TTL_SECONDS,
   buildOpenAiAuthorizationServerMetadata,
   buildOpenAiOidcConfiguration,
   buildOpenAiProtectedResourceMetadata,
@@ -66,12 +68,17 @@ describe("OpenAI OAuth/OIDC provider profile", () => {
       resolveGrantClaims: vi.fn()
     });
 
+    expect(OPENAI_REFRESH_TOKEN_TTL_SECONDS).toBe(90 * 24 * 60 * 60);
+    expect(OPENAI_REVIEWER_GRANT_TTL_SECONDS).toBe(30 * 24 * 60 * 60);
+    expect(OPENAI_REFRESH_TOKEN_ROTATION_THRESHOLD_PERCENT).toBe(33);
     expect(configuration.ttl).toMatchObject({
       AuthorizationCode: OPENAI_AUTHORIZATION_CODE_TTL_SECONDS,
       AccessToken: OPENAI_ACCESS_TOKEN_TTL_SECONDS,
-      RefreshToken: OPENAI_REFRESH_TOKEN_TTL_SECONDS
+      RefreshToken: OPENAI_REFRESH_TOKEN_TTL_SECONDS,
+      Grant: OPENAI_REFRESH_TOKEN_TTL_SECONDS
     });
     expect(configuration.pkce.required()).toBe(true);
+    expect(configuration.expiresWithSession()).toBe(false);
     expect(configuration.features.clientIdMetadataDocument).toMatchObject({
       enabled: true,
       ack: "draft-02"
@@ -274,6 +281,70 @@ describe("OpenAI OAuth/OIDC provider profile", () => {
         emailVerified: false
       }))
     ).resolves.toBeUndefined();
+  });
+
+  it("rotates confidential-client refresh tokens on threshold, past one year, and to self-heal shorter legacy grants", () => {
+    const configuration = buildOpenAiOidcConfiguration({
+      adapter: vi.fn(),
+      cimdCache: {
+        getOpenAiCimdResponse: vi.fn(),
+        setOpenAiCimdResponse: vi.fn()
+      },
+      jwks: { keys: [{ kty: "RSA", kid: "test", n: "n", e: "AQAB", d: "d" }] },
+      cookieKeys: ["test-cookie-key-at-least-thirty-two-bytes"],
+      findVerifiedAccount: vi.fn(),
+      claimClientAssertionJti: vi.fn(async () => true),
+      resolveGrantClaims: vi.fn(),
+      nonSlidingAccountIds: new Set(["reviewer-user"])
+    });
+
+    const baseCtx = (input: {
+      accountId: string;
+      ttlPassed: number;
+      refreshExp: number;
+      grantExp: number;
+    }) => ({
+      oidc: {
+        entities: {
+          RefreshToken: {
+            accountId: input.accountId,
+            exp: input.refreshExp,
+            ttlPercentagePassed: () => input.ttlPassed
+          },
+          Grant: {
+            exp: input.grantExp
+          }
+        }
+      }
+    });
+
+    // Below rotation threshold with aligned grant -> reuse without rotating.
+    expect(
+      configuration.rotateRefreshToken(
+        baseCtx({ accountId: "user-1", ttlPassed: 32, refreshExp: 2_000, grantExp: 2_000 })
+      )
+    ).toBe(false);
+
+    // At or above rotation threshold -> rotate (regardless of totalLifetime).
+    expect(
+      configuration.rotateRefreshToken(
+        baseCtx({ accountId: "user-1", ttlPassed: 33, refreshExp: 2_000, grantExp: 2_000 })
+      )
+    ).toBe(true);
+
+    // Self-heal pre-existing grant whose expiry trails the current refresh token.
+    expect(
+      configuration.rotateRefreshToken(
+        baseCtx({ accountId: "user-1", ttlPassed: 5, refreshExp: 2_000, grantExp: 1_500 })
+      )
+    ).toBe(true);
+
+    // Non-sliding reviewer grant does not self-heal ahead of rotation threshold.
+    expect(
+      configuration.rotateRefreshToken(
+        baseCtx({ accountId: "reviewer-user", ttlPassed: 5, refreshExp: 2_000, grantExp: 1_500 })
+      )
+    ).toBe(false);
   });
 
   it("constructs the pinned provider with a production adapter and rotating cookie keys", async () => {

@@ -689,7 +689,7 @@ The provider interaction begins and resumes on `api.debugbundle.com`; its HttpOn
 ### 16.5 Token And Revocation Lifecycle
 
 - Access tokens are asymmetric JWTs valid for exactly 12 minutes with rotatable keys and `kid`, minimal `iss`, `aud`, `sub`, grant/organization, scope, `jti`, `iat`, `nbf`, and `exp` claims, and no customer content or email.
-- Refresh tokens are high-entropy opaque values stored only as hashes, rotate on every use, belong to a replay-detecting family, and expire after 30 days.
+- Refresh tokens are high-entropy opaque values stored only as hashes, decoupled from ephemeral browser OIDC sessions (`expiresWithSession: false`), belong to a replay-detecting family, and use a 90-day sliding inactivity lifetime that rotates once 33% (~30 days) has elapsed and atomically extends the backing grant expiry on rotation (without an artificial 1-year cliff). Temporary synthetic reviewer grants remain fixed and non-sliding at 30 days.
 - Every MCP call verifies signature, issuer, audience/resource, time, scopes, grant state, account state, organization, and current record/project access.
 - Account suspension/deletion, membership removal, grant revocation, refresh reuse, or signing-key retirement fails closed. Refresh reuse revokes the family and grant.
 - `/oauth/revoke` revokes the named refresh family and backing grant. The signed-in Settings `OpenAI connections` section lists only the current user's grants in the current organization and revokes an owned grant plus every remaining refresh token through a CSRF-protected POST and explicit confirmation. Organization/account-wide operator revocation remains a documented operational action rather than a browser mass-revoke control.
