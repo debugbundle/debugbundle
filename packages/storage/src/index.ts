@@ -104,6 +104,10 @@ export {
   type IncidentContextEventStore
 } from "./core-efficiency-and-context-schema.js";
 export {
+  INGESTION_ANALYTICS_RETENTION_MIGRATION,
+  ingestionAnalyticsRetentionSchemaAvailable
+} from "./ingestion-analytics-retention-schema.js";
+export {
   NOISE_SHIELD_MIGRATION,
   NOISE_SHIELD_TABLES,
   noiseShieldSchemaAvailable

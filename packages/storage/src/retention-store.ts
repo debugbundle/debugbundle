@@ -36,9 +36,34 @@ import type {
 
 const DEFAULT_RETENTION_CLEANUP_BATCH_SIZE = 100;
 const DEFAULT_RETENTION_CLEANUP_MAX_BATCHES = 10;
+const DEFAULT_RETENTION_OBJECT_DELETE_CONCURRENCY = 8;
+
+async function deleteExpiredItemsBounded<T>(
+  items: readonly T[],
+  deleteItem: (item: T) => Promise<void>
+): Promise<T[]> {
+  if (items.length === 0) return [];
+  const results = new Array<T | undefined>(items.length);
+  let cursor = 0;
+  const concurrency = Math.min(DEFAULT_RETENTION_OBJECT_DELETE_CONCURRENCY, items.length);
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (cursor < items.length) {
+        const index = cursor++;
+        const item = items[index]!;
+        try {
+          await deleteItem(item);
+          results[index] = item;
+        } catch {
+          // Leave metadata untouched so the next cleanup run can retry safely.
+        }
+      }
+    })
+  );
+  return results.filter((entry): entry is T => entry !== undefined);
+}
 
 const ANALYTICS_ROLLUP_TABLES = [
-  "analytics_rollup_uniques",
   "analytics_session_rollups",
   "analytics_route_rollups",
   "analytics_action_rollups",
@@ -330,6 +355,76 @@ export function createPostgresRetentionStore(db: Queryable): RetentionStore {
       let deletedRows = 0;
       let reachedBatchLimit = false;
 
+      // Hourly unique subjects expire with hourly_retention_days. Daily unique subjects
+      // are ephemeral dedupe/opportunity state (30 days max), except funnel/transition
+      // subjects linked to an incident which remain aligned with aggregate_retention_months.
+      // Splitting by bucket_granularity lets PostgreSQL scan analytics_rollup_uniques_prune_idx.
+      const deletedHourlyUniqueRows = await db.query<{ deleted: number }>(
+        `
+          DELETE FROM analytics_rollup_uniques target
+          WHERE target.ctid IN (
+            SELECT candidate.ctid
+            FROM analytics_rollup_uniques candidate
+            LEFT JOIN project_analytics_settings settings
+              ON settings.project_id = debugbundle_canonical_project(candidate.project_id)
+            WHERE candidate.bucket_granularity = 'hour'
+              AND candidate.bucket_start < $1::timestamptz - interval '1 day'
+              AND candidate.bucket_start < (
+                $1::timestamptz
+                  - make_interval(days => COALESCE(settings.hourly_retention_days, 30)::int)
+              )
+            ORDER BY candidate.bucket_start ASC
+            LIMIT $2
+          )
+          RETURNING 1 AS deleted
+        `,
+        [input.now, input.limit]
+      );
+      deletedRows += deletedHourlyUniqueRows.rows.length;
+      reachedBatchLimit = reachedBatchLimit || deletedHourlyUniqueRows.rows.length >= input.limit;
+
+      const deletedDailyUniqueRows = await db.query<{ deleted: number }>(
+        `
+          DELETE FROM analytics_rollup_uniques target
+          WHERE target.ctid IN (
+            SELECT candidate.ctid
+            FROM analytics_rollup_uniques candidate
+            LEFT JOIN project_analytics_settings settings
+              ON settings.project_id = debugbundle_canonical_project(candidate.project_id)
+            WHERE candidate.bucket_granularity = 'day'
+              AND candidate.bucket_start < $1::timestamptz - interval '28 days'
+              AND candidate.bucket_start < (
+                CASE
+                  WHEN candidate.rollup_kind IN ('funnel_step_session', 'transition_session')
+                    AND EXISTS (
+                      SELECT 1
+                      FROM analytics_incident_session_links link
+                      WHERE link.project_id = candidate.project_id
+                        AND link.service = candidate.service
+                        AND link.environment = candidate.environment
+                        AND link.bucket_start = candidate.bucket_start
+                        AND link.bucket_granularity = candidate.bucket_granularity
+                        AND link.subject_hash = candidate.subject_hash
+                    )
+                    THEN $1::timestamptz
+                      - make_interval(months => COALESCE(settings.aggregate_retention_months, 12)::int)
+                  ELSE GREATEST(
+                    $1::timestamptz
+                      - make_interval(months => COALESCE(settings.aggregate_retention_months, 12)::int),
+                    $1::timestamptz - interval '30 days'
+                  )
+                END
+              )
+            ORDER BY candidate.bucket_start ASC
+            LIMIT $2
+          )
+          RETURNING 1 AS deleted
+        `,
+        [input.now, input.limit]
+      );
+      deletedRows += deletedDailyUniqueRows.rows.length;
+      reachedBatchLimit = reachedBatchLimit || deletedDailyUniqueRows.rows.length >= input.limit;
+
       for (const tableName of ANALYTICS_ROLLUP_TABLES) {
         const deletedFromTable = await pruneExpiredAnalyticsRollupTable({
           db,
@@ -352,15 +447,36 @@ export function createPostgresRetentionStore(db: Queryable): RetentionStore {
       deletedRows += deletedCorrelations;
       reachedBatchLimit = reachedBatchLimit || deletedCorrelations >= input.limit;
 
-      const deletedLedgerRows = await pruneExpiredAnalyticsRollupTable({
+      // Once a raw analytics object is deleted from S3, only short-window ingestion
+      // dedupe (30 days) is needed rather than holding per-event rows for 12 months.
+      // Dedicated partial-index pass scans analytics_ingestion_ledger_prune_idx directly.
+      const deletedPrunedLedgerRows = await db.query<{ deleted: number }>(
+        `
+          DELETE FROM analytics_ingestion_ledger target
+          WHERE target.ctid IN (
+            SELECT candidate.ctid
+            FROM analytics_ingestion_ledger candidate
+            WHERE candidate.raw_deleted_at IS NOT NULL
+              AND candidate.occurred_at < $1::timestamptz - interval '30 days'
+            ORDER BY candidate.occurred_at ASC, candidate.project_id ASC
+            LIMIT $2
+          )
+          RETURNING 1 AS deleted
+        `,
+        [input.now, input.limit]
+      );
+      deletedRows += deletedPrunedLedgerRows.rows.length;
+      reachedBatchLimit = reachedBatchLimit || deletedPrunedLedgerRows.rows.length >= input.limit;
+
+      const deletedLegacyLedgerRows = await pruneExpiredAnalyticsRollupTable({
         db,
         tableName: "analytics_ingestion_ledger",
         dateColumn: "occurred_at",
         now: input.now,
         limit: input.limit
       });
-      deletedRows += deletedLedgerRows;
-      reachedBatchLimit = reachedBatchLimit || deletedLedgerRows >= input.limit;
+      deletedRows += deletedLegacyLedgerRows;
+      reachedBatchLimit = reachedBatchLimit || deletedLegacyLedgerRows >= input.limit;
 
       const deletedVisitorRows = await pruneExpiredAnalyticsRollupTable({
         db,
@@ -372,13 +488,16 @@ export function createPostgresRetentionStore(db: Queryable): RetentionStore {
       deletedRows += deletedVisitorRows;
       reachedBatchLimit = reachedBatchLimit || deletedVisitorRows >= input.limit;
 
+      // Quota idempotency claims only protect the active and immediately preceding
+      // billing period; keep active ingestion holds untouched.
       const deletedUsageClaims = await db.query<{ deleted: number }>(
         `
           DELETE FROM analytics_usage_claims claims
           WHERE claims.ctid IN (
             SELECT candidate.ctid
             FROM analytics_usage_claims candidate
-            WHERE candidate.period_starts_at < $1::timestamptz - interval '13 months'
+            WHERE candidate.ingestion_hold_until IS NULL
+              AND candidate.period_starts_at < $1::timestamptz - interval '60 days'
             ORDER BY candidate.period_starts_at ASC, candidate.organization_id ASC
             LIMIT $2
           )
@@ -665,21 +784,15 @@ export function createRetentionCleanupService(input: {
           return reportFactsHaveMore ? { has_more: true } : undefined;
         }
 
-        const deletedReferences: RetentionRawEventReference[] = [];
-        for (const reference of expiredReferences) {
-          try {
-            await input.objectStore.deleteObject({
-              key: buildRawEventObjectKey({
-                projectId: reference.project_id,
-                occurredAt: new Date(reference.occurred_at),
-                eventId: reference.event_id
-              })
-            });
-            deletedReferences.push(reference);
-          } catch {
-            // Leave metadata untouched so the next cleanup run can retry safely.
-          }
-        }
+        const deletedReferences = await deleteExpiredItemsBounded(expiredReferences, (reference) =>
+          input.objectStore.deleteObject!({
+            key: buildRawEventObjectKey({
+              projectId: reference.project_id,
+              occurredAt: new Date(reference.occurred_at),
+              eventId: reference.event_id
+            })
+          })
+        );
 
         if (deletedReferences.length > 0) {
           await input.retentionStore.markRawEventsExpired({
@@ -687,21 +800,17 @@ export function createRetentionCleanupService(input: {
           });
         }
 
-        const deletedAnalyticsRawEvents: RetentionAnalyticsRawEventReference[] = [];
-        for (const reference of expiredAnalyticsRawEvents) {
-          try {
-            await input.objectStore.deleteObject({
+        const deletedAnalyticsRawEvents = await deleteExpiredItemsBounded(
+          expiredAnalyticsRawEvents,
+          (reference) =>
+            input.objectStore.deleteObject!({
               key: buildAnalyticsRawEventObjectKey({
                 projectId: reference.project_id,
                 occurredAt: new Date(reference.occurred_at),
                 eventId: reference.event_id
               })
-            });
-            deletedAnalyticsRawEvents.push(reference);
-          } catch {
-            // Leave metadata untouched so the next cleanup run can retry safely.
-          }
-        }
+            })
+        );
 
         if (deletedAnalyticsRawEvents.length > 0) {
           await input.retentionStore.deleteExpiredAnalyticsRawEvents({
@@ -709,17 +818,13 @@ export function createRetentionCleanupService(input: {
           });
         }
 
-        const deletedAnalyticsJourneySamples: RetentionAnalyticsJourneySampleReference[] = [];
-        for (const reference of expiredAnalyticsJourneySamples) {
-          try {
-            await input.objectStore.deleteObject({
+        const deletedAnalyticsJourneySamples = await deleteExpiredItemsBounded(
+          expiredAnalyticsJourneySamples,
+          (reference) =>
+            input.objectStore.deleteObject!({
               key: reference.s3_object_key
-            });
-            deletedAnalyticsJourneySamples.push(reference);
-          } catch {
-            // Leave metadata untouched so the next cleanup run can retry safely.
-          }
-        }
+            })
+        );
 
         if (deletedAnalyticsJourneySamples.length > 0) {
           await input.retentionStore.deleteExpiredAnalyticsJourneySamples({
@@ -727,22 +832,13 @@ export function createRetentionCleanupService(input: {
           });
         }
 
-        const deletedAnalyticsBundleGenerations: RetentionAnalyticsBundleGenerationReference[] = [];
-        for (const reference of expiredAnalyticsBundleGenerations) {
-          if (reference.object_key === null) {
-            deletedAnalyticsBundleGenerations.push(reference);
-            continue;
+        const deletedAnalyticsBundleGenerations = await deleteExpiredItemsBounded(
+          expiredAnalyticsBundleGenerations,
+          async (reference) => {
+            if (reference.object_key === null) return;
+            await input.objectStore.deleteObject!({ key: reference.object_key });
           }
-
-          try {
-            await input.objectStore.deleteObject({
-              key: reference.object_key
-            });
-            deletedAnalyticsBundleGenerations.push(reference);
-          } catch {
-            // Leave metadata untouched so the next cleanup run can retry safely.
-          }
-        }
+        );
 
         if (deletedAnalyticsBundleGenerations.length > 0) {
           await input.retentionStore.deleteExpiredAnalyticsBundleGenerations({
@@ -750,20 +846,17 @@ export function createRetentionCleanupService(input: {
           });
         }
 
-        const deletedIncidents: RetentionExpiredIncidentReference[] = [];
-        for (const reference of expiredIncidents) {
-          try {
-            await input.objectStore.deleteObject({
+        const deletedIncidents = await deleteExpiredItemsBounded(
+          expiredIncidents,
+          async (reference) => {
+            await input.objectStore.deleteObject!({
               key: buildBundleObjectKey(reference.project_id, reference.incident_id)
             });
-            await input.objectStore.deleteObject({
+            await input.objectStore.deleteObject!({
               key: buildReproductionObjectKey(reference.project_id, reference.incident_id)
             });
-            deletedIncidents.push(reference);
-          } catch {
-            // Leave incident metadata intact so the next cleanup run can retry safely.
           }
-        }
+        );
 
         if (deletedIncidents.length > 0) {
           await input.retentionStore.deleteExpiredIncidents({

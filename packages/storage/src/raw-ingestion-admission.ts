@@ -40,6 +40,9 @@ export interface RawIngestionAdmissionStore {
   mayWrite(hold: RawIngestionHold): Promise<boolean>;
   isQueued(hold: RawIngestionHold): Promise<boolean>;
   commit(hold: RawIngestionHold): Promise<"queued" | "already_queued" | "released">;
+  commitBatch?(
+    holds: readonly RawIngestionHold[]
+  ): Promise<Array<"queued" | "already_queued" | "released">>;
   release(hold: RawIngestionHold): Promise<boolean>;
   claimDue(limit: number): Promise<RawIngestionHold[]>;
 }
@@ -63,18 +66,33 @@ export async function readRawIngestionUsage(
   window: BillingUsageWindow,
   plan: string
 ): Promise<number> {
+  // Fast path: once org_usage_counters is seeded for the active billing window,
+  // reserve() maintains it atomically under lockAccount(). Avoid a 3-table
+  // incident_events join on every ingestion request.
+  const counterResult = await tx.query<{ raw_ingested_events: number | string }>(
+    `SELECT raw_ingested_events
+     FROM org_usage_counters
+     WHERE organization_id=$1 AND period_starts_at=$2::timestamptz
+     LIMIT 1`,
+    [organizationId, window.starts_at]
+  );
+  if (counterResult.rows[0] !== undefined) {
+    return Number(counterResult.rows[0].raw_ingested_events ?? 0);
+  }
+
   const predicate = buildBillableIncidentEventsPredicateSql({
     planSql: "$4::text",
     eventClassSql: "ie.event_class"
   });
   const result = await tx.query<{ count: number }>(
-    `SELECT GREATEST(
-      COALESCE((SELECT raw_ingested_events FROM org_usage_counters
-        WHERE organization_id=$1 AND period_starts_at=$2::timestamptz),0),
-      (SELECT count(*)::int FROM incident_events ie JOIN incidents i ON i.id=ie.incident_id
-        JOIN projects p ON p.id=i.project_id WHERE p.organization_id=$1 AND (${predicate})
-          AND ie.occurred_at >= $2::timestamptz AND ie.occurred_at < $3::timestamptz)
-      ) AS count`,
+    `SELECT count(*)::int AS count
+     FROM incident_events ie
+     JOIN incidents i ON i.id=ie.incident_id
+     JOIN projects p ON p.id=i.project_id
+     WHERE p.organization_id=$1
+       AND (${predicate})
+       AND ie.occurred_at >= $2::timestamptz
+       AND ie.occurred_at < $3::timestamptz`,
     [organizationId, window.starts_at, window.ends_at, plan]
   );
   return result.rows[0]?.count ?? 0;
@@ -246,6 +264,141 @@ export function createPostgresRawIngestionAdmissionStore(
         );
         return "queued";
       });
+    },
+    async commitBatch(holds) {
+      if (holds.length === 0) return [];
+      if (holds.length === 1) return [await this.commit(holds[0]!)];
+      const outcomes = new Array<"queued" | "already_queued" | "released">(holds.length).fill(
+        "released"
+      );
+      const byOrg = new Map<string, Array<{ index: number; hold: RawIngestionHold }>>();
+      holds.forEach((hold, index) => {
+        const list = byOrg.get(hold.organization_id) ?? [];
+        list.push({ index, hold });
+        byOrg.set(hold.organization_id, list);
+      });
+
+      for (const [organizationId, entries] of byOrg) {
+        await runInTransaction(db, async (tx) => {
+          await lockAccount(tx, organizationId);
+          const uniqueIds = [...new Set(entries.map(({ hold }) => hold.id))];
+          const existing = await tx.query<{
+            id: string;
+            state: "held" | "queued";
+            job: NormalizeEventsJob | null;
+            period_starts_at: string;
+          }>(
+            `SELECT id::text AS id, state, job, period_starts_at::text
+             FROM raw_ingestion_admissions
+             WHERE id = ANY($1::uuid[]) AND organization_id = $2
+             ORDER BY id
+             FOR UPDATE`,
+            [uniqueIds, organizationId]
+          );
+          const rowById = new Map(existing.rows.map((row) => [row.id, row]));
+
+          const heldProjectIds = [
+            ...new Set(
+              existing.rows
+                .filter((row) => row.state === "held" && row.job !== null)
+                .map((row) => row.job!.project_id)
+            )
+          ];
+          const validProjects =
+            heldProjectIds.length === 0
+              ? new Set<string>()
+              : new Set(
+                  (
+                    await tx.query<{ id: string }>(
+                      `SELECT id::text AS id
+                       FROM projects
+                       WHERE id = ANY($1::uuid[]) AND organization_id = $2
+                       ORDER BY id
+                       FOR KEY SHARE`,
+                      [heldProjectIds, organizationId]
+                    )
+                  ).rows.map((row) => row.id)
+                );
+
+          const toCommit: Array<{
+            id: string;
+            job: NormalizeEventsJob;
+            period_starts_at: string;
+          }> = [];
+          const seenHeldIds = new Set<string>();
+          for (const { index, hold } of entries) {
+            const row = rowById.get(hold.id);
+            if (row === undefined) {
+              outcomes[index] = "released";
+              continue;
+            }
+            if (row.state === "queued" || seenHeldIds.has(hold.id)) {
+              outcomes[index] = "already_queued";
+              continue;
+            }
+            if (row.job === null || !validProjects.has(row.job.project_id)) {
+              await releaseRawIngestionHold(tx, hold);
+              rowById.delete(hold.id);
+              outcomes[index] = "released";
+              continue;
+            }
+            seenHeldIds.add(hold.id);
+            toCommit.push({ id: row.id, job: row.job, period_starts_at: row.period_starts_at });
+            outcomes[index] = "queued";
+          }
+
+          if (toCommit.length === 0) return;
+          const jobStore = createWorkerJobStore(tx);
+          if (jobStore.enqueueBatch !== undefined) {
+            await jobStore.enqueueBatch(
+              toCommit.map((entry) => ({ name: "normalize-events", input: entry.job }))
+            );
+          } else {
+            for (const entry of toCommit) {
+              await jobStore.enqueue("normalize-events", entry.job);
+            }
+          }
+          await tx.query(
+            `UPDATE raw_ingestion_admissions
+             SET state='queued', job=NULL, body_sha256=NULL
+             WHERE id = ANY($1::uuid[])`,
+            [toCommit.map((entry) => entry.id)]
+          );
+          const counterIncrements = new Map<
+            string,
+            { project_id: string; period_starts_at: string; delta: number }
+          >();
+          for (const entry of toCommit) {
+            const key = `${entry.job.project_id}\0${entry.period_starts_at}`;
+            const current = counterIncrements.get(key);
+            if (current === undefined) {
+              counterIncrements.set(key, {
+                project_id: entry.job.project_id,
+                period_starts_at: entry.period_starts_at,
+                delta: 1
+              });
+            } else {
+              current.delta += 1;
+            }
+          }
+          const counters = [...counterIncrements.values()];
+          await tx.query(
+            `INSERT INTO project_usage_counters(project_id, period_starts_at, raw_ingested_events)
+             SELECT c.project_id, c.period_starts_at, c.delta
+             FROM unnest($1::uuid[], $2::timestamptz[], $3::int[])
+               AS c(project_id, period_starts_at, delta)
+             ON CONFLICT(project_id, period_starts_at) DO UPDATE
+               SET raw_ingested_events = project_usage_counters.raw_ingested_events + EXCLUDED.raw_ingested_events,
+                   updated_at = clock_timestamp()`,
+            [
+              counters.map((c) => c.project_id),
+              counters.map((c) => c.period_starts_at),
+              counters.map((c) => c.delta)
+            ]
+          );
+        });
+      }
+      return outcomes;
     },
     async release(hold) {
       return runInTransaction(db, async (tx) => {

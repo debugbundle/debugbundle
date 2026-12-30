@@ -24,43 +24,52 @@ Application SDK / Log Capture
 ## 3. Core Subsystems & Current Capabilities
 
 ### Event Ingestion, Redaction & Capture Controls
-- Lightweight `POST /v1/events` supports optional bounded `Content-Encoding: gzip` decompression, validates envelopes with Zod, enforces mandatory single-pass redaction (`SEC-21`/`SEC-22` + `SEC-23a` protocol preservation + acronym CamelCase, DB/broker URLs, provider tokens, PEM, SSN, and additive custom/exact-key redaction), persists raw batches to S3 in bounded parallel (with AWS SSE-S3), and batch-enqueues directly into Postgres `worker_jobs` (with non-blocking Redis pub/sub wakeup).
+
+- Lightweight `POST /v1/events` supports optional bounded `Content-Encoding: gzip` decompression, validates envelopes with Zod, enforces mandatory single-pass redaction (`SEC-21`/`SEC-22` + `SEC-23a` protocol preservation + acronym CamelCase, DB/broker URLs, provider tokens, PEM, SSN, and additive custom/exact-key redaction), persists raw debug and analytics batches to S3 in bounded parallel (with AWS SSE-S3), commits admitted holds and batch-enqueues directly into Postgres `worker_jobs` in single batched transactions (with non-blocking Redis pub/sub wakeup), and returns `202`.
 - Project **capture policies** (`minimal`, `balanced`, `investigative`), **built-in Noise Shield** (seven default-on, per-project toggleable shields with 7-day filtered stats: bots/crawlers/scanners, browser extensions, opaque `Script error.`, browser quirks & legacy browsers, smart browser resource filtering with sibling CDN first-party matching and distinct-session thresholds, HTTP `429` demotion while preserving `Project → Security`, and Shield #7 transient single-visitor network/chunk error thresholding), negotiated **client-side Noise Shield** (`client_noise_shield` on `GET /v1/sdk/config` with compact per-session `error_suppressed` rollups), and manual **capture rules** (`demote`, `sample`, `drop`, `threshold`, `allow`, multi-URL `resource_urls`, browser visibility/tag/link predicates) control incident volume deterministically. Explicit capture rules always take precedence over Noise Shield.
 - Exception grouping uses cross-runtime `v5` fingerprints (stripping line:col/build hashes, normalizing V8/WebKit/Gecko messages, with `v1`–`v4` aliases for seamless rollout), while browser resource incidents preserve `v3` fingerprints (`resource_routes`), distinguish opaque/hidden/unloaded speculative failures (`customer_visible: false`), track bfcache-safe `pagehide`/`pageshow` state, and support passive CSP/timing and explicit recovery correlation (`browser_recovery_events`). Standalone `deploy_metadata` records deployment context without creating synthetic incidents.
 
 ### Durable Worker & Bundle Engine
-- Workers claim jobs directly from Postgres `worker_jobs` (`claimAny` + wakeup pub/sub + throttled idle/legacy fallback polling + decoupled slow schedulers), prefetching S3 raw objects outside DB transactions and storing contextual logs/probes/breadcrumbs in `incident_context_events` for reliable bundle attachment.
+
+- Workers claim jobs directly from Postgres `worker_jobs` (`claimAny` + wakeup pub/sub + throttled idle/legacy fallback polling + decoupled slow schedulers + dedicated `analytics-lane` isolating analytics rollups/bundles/opportunities from incident processing), prefetching S3 raw objects outside DB transactions, batching analytics unique-subject checks per event, and storing contextual logs/probes/breadcrumbs in `incident_context_events` for reliable bundle attachment.
 - **Bundle Engine** produces byte-identical deterministic `BundleV1` artifacts (no wall-clock timestamps or random IDs) with structured exception evidence, leaf cause-chain analysis, `application_context`, `occurrence_delta`, cross-service `trace_id` `timeline`, `suspect_deploy` (with GitHub `compare_url`), expanded dependency inference, rich blast-radius impact estimates, embedded deterministic reproduction guidance (`repro-engine` v2), and compact token-efficient agent briefs (`?compact=true` / `debugbundle explain --compact` / MCP `get_incident_context(compact: true)`).
-- Operational retention (`operational-retention.ts`) prunes expired `incident_context_events`, `processed_events`, delivery history, auth challenges, bundle-less incidents (`INV-9`), and `audit_logs` (90-day default via `AUDIT_LOG_RETENTION_DAYS`). Durable S3 object-namespace cleanup drains active write permits before bounded deletion and delayed re-verification.
+- Operational and analytics retention (`operational-retention.ts`, `retention-store.ts`) prunes expired `incident_context_events`, `processed_events`, settled `raw_ingestion_admissions` (30d), ephemeral `account_metric_events` (45d, preserving aggregates and lifecycle markers), delivery history, auth challenges, bundle-less incidents (`INV-9`), `audit_logs` (90-day default via `AUDIT_LOG_RETENTION_DAYS`), committed `analytics_usage_claims` (60d), raw-deleted `analytics_ingestion_ledger` rows (30d), and unlinked daily `analytics_rollup_uniques` (30d, keeping incident-linked funnel/transition subjects and 12-month aggregate rollups), using bounded-parallel S3 object deletion. Durable S3 object-namespace cleanup drains active write permits before bounded deletion and delayed re-verification.
 - Production hosted containers run pre-compiled ESM bundles (`scripts/build-runtime.mjs` -> `dist/runtime/*.mjs`) on Node 24 without runtime `tsx` or `devDependencies`.
 
 ### Incident Lifecycle, Health Monitoring & Public Status
+
 - Incidents track open/resolved/regressed lifecycle transitions, origin/service provenance (preserving merge origins across project consolidation), deployment attribution, and workspace trend comparisons.
 - **Availability checks** run scheduled HTTP probes with configurable outage severity, bounded operator maintenance windows, daily UTC rollups, and optional opt-in **Public Status Pages** (`/status/<id>`).
 
 ### Application Security Monitoring
+
 - Eligible server HTTP request failures (excluding browser/mobile client SDKs), framework callbacks, and optional server `.security` SDK events are grouped into pattern-based security findings (`Project → Security`).
 - Members with write access triage findings (`resolved`, `reopened`, `snoozed`, `expected`, bulk actions); owners/admins manage server source credentials. Qualifying `medium`+ findings route through existing project alert rules with a protective monthly alert share sub-cap (20%, min 5).
 
 ### Product Analytics (`AnalyticsBundle`) & Improvement Opportunities
+
 - Optional privacy-first product analytics tracks visits, routes, devices, actions, funnels, flows, journeys, and friction using aggregate rollups (`GET /v1/analytics/*`, observed filter options, bounded `AnalyticsBundleV1` generation). Ingestion and flow capture filter known crawler/headless user agents without affecting debug capture or server relays, and flow reports expose both linked and unlinked source completions.
 - **Improvement Opportunities** surfaces slow requests, request failures, post-deploy 404 regressions, and friction signals alongside explicitly consented **Weekly Improvement Reviews** (`/plan` + `/bundle`).
 
 ### Alerts, Notifications, Webhooks & Integrations
+
 - Alert rules support project/service/environment filters, severity thresholds, per-channel cooldowns, burst suppression, stale-client regression guards, flapping cooldown escalation, short/daily email digest batching, Slack, Discord, and HMAC-SHA256 signed webhooks (with AES-256-GCM at-rest encryption for signing secrets when `INTEGRATION_SECRET_ENCRYPTION_KEY` is configured). Email, Slack, and Discord alerts include deploy correlation and `debugbundle inspect` commands, and incident/digest emails conditionally append a quiet noise-management footer only when noisy patterns or high email volume are detected.
 - GitHub App integration links repositories and automates issue/PR workflows.
 
 ### Auth, Access Control & Token Separation
+
 - First-party authentication: HttpOnly browser session cookies (email verification codes + optional Turnstile protection), **Access tokens** (`dbundle_mem_*`, SHA-256 hashed, scoped to user/organization/project permissions) for CLI/API/MCP, and write-only **Project tokens** (`dbundle_proj_*`) for SDK ingestion.
 - Organization administration supports fixed roles, member invitations/resends, ownership transfer, and scoped access.
 
 ### Agent Interfaces & Interface Parity
+
 - Every automation-relevant capability is exposed through the same domain services across **HTTP API**, **CLI** (`@debugbundle/cli`), and ordinary **MCP** (`@debugbundle/mcp`, plus `@debugbundle/openclaw-plugin` and Codex/Claude Code/Gemini CLI developer plugins).
 - Local-first CLI workflows (`debugbundle setup`, `process`, `inspect`, `explain --compact`, `bundle --source-maps`, `verify`, `doctor`, log parsers for NDJSON/Pino/Go/PHP/Apache) redact before disk writes (`0o700`/`0o600`), resolve local Source Map v3 files read-only at display time, work without a cloud account, and generate `.agents/skills/debugbundle/` guidance.
 - The **official OpenAI Plugin** (`apps/mcp/openai/`, read-only OAuth 2.1/OIDC remote MCP at `https://mcp.debugbundle.com/mcp`) exposes a strictly frozen, independently versioned 23-tool read-only catalog (`runtime, forward migration, projection`, CIMD + `private_key_jwt` + PKCE + RFC 9207) separate from ordinary stdio MCP.
 - The **Custom Remote MCP** endpoint (`https://mcp.debugbundle.com/custom`, feature-gated via `CUSTOM_MCP_ENABLED`) exposes the hosted read-only catalog for Gemini, Claude, ChatGPT Custom Connectors, Cursor, VS Code, Claude Code, and Codex with a dedicated OAuth 2.1 authorization server (`https://api.debugbundle.com/custom-oauth`, RFC 7591 bounded DCR + user-managed manual OAuth clients + per-project consent scoping + 90-day sliding refresh rotation) as well as scoped `dbundle_mem_*` and single-project `dbundle_agent_*` Bearer credentials, backed by the dashboard **AI & MCP** onboarding page (`/mcp`).
 
 ### Billing, Trials, Reports & Referrals (Hosted / Optional Modules)
+
 - Authoritative tier capability limits live in `packages/shared-types/src/tier-capabilities.ts` and USD catalog prices live in `packages/shared-types/src/billing-catalog.ts` (Self-hosted runs core services without hosted billing gates).
 - Optional hosted modules support Stripe subscriptions, grandfathered legacy Price IDs, 14-day no-card trials with in-trial tier switching, anchored monthly allowance windows, Smart Reports (factual Solo/Team + optional AI-assisted Business reports rendered to HTML/PDF/email), and versioned referral/introductory offer programmes (default-off on fresh installs).
 

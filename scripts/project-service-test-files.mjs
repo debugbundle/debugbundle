@@ -26,5 +26,6 @@ export const PROJECT_SERVICE_TEST_FILES = [
   "tests/integration/project-weekly-report-scopes.integration.test.ts",
   "tests/integration/project-health-scopes.integration.test.ts",
   "tests/integration/project-lifecycle-scopes.integration.test.ts",
-  "tests/integration/project-analytics-scopes.integration.test.ts"
+  "tests/integration/project-analytics-scopes.integration.test.ts",
+  "tests/integration/ingestion-analytics-efficiency.integration.test.ts"
 ];

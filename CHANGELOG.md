@@ -6,6 +6,19 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.43.1] - 2026-12-30
+
+### Changed
+
+- Batch raw error/incident ingestion and analytics ingestion persistence (`apps/api/src/routes/ingestion-persistence.ts`, `packages/storage/src/raw-ingestion-admission.ts`, `packages/storage/src/analytics-ingestion-admission.ts`, `packages/storage/src/ingestion-services.ts`): upload gzipped S3 payloads with bounded concurrency (6), commit held raw admissions and admitted analytics claims in a single PostgreSQL transaction per organization/billing window via `enqueueBatch`, and read active-window raw ingestion usage directly from `org_usage_counters` once seeded instead of repeating a 3-table `incident_events` join on every request.
+- Combine per-event analytics unique-subject checks (`hour` + `day`) into a single PostgreSQL `unnest` CTE roundtrip (`packages/storage/src/analytics-rollup-uniques.ts`) and isolate `aggregate-analytics-events`, `build-analytics-bundle`, and `evaluate-analytics-opportunities` onto their own worker lane (`apps/worker/src/analytics-lane.ts`) so analytics bursts never stall real-time incident normalization or alerting.
+- Tighten ephemeral retention windows while keeping all documented rollups and customer-facing reports intact (`packages/storage/src/retention-store.ts`, `packages/storage/src/operational-retention.ts`, `packages/storage/src/availability-check-store.ts`): prune `analytics_usage_claims` past 60 days (committed rows only), `analytics_ingestion_ledger` past 30 days once raw S3 objects are deleted, unlinked daily `analytics_rollup_uniques` past 30 days (retaining incident-linked funnel/transition rows for `aggregate_retention_months`), settled `raw_ingestion_admissions` past 30 days, and ephemeral `account_metric_events` past 45 days (preserving `account_metric_periods` totals and lifecycle markers); parallelize retention S3 object deletions with bounded concurrency (8) and bound availability result purges to 1,000 rows per 5-minute pass.
+- Add additive forward PostgreSQL migration `202612300002_add_ingestion_analytics_retention_indexes` with 5 retention indexes (`availability_check_results_completed_at_idx`, `account_metric_events_occurred_at_idx`, `raw_ingestion_admissions_queued_expiry_idx`, `analytics_ingestion_ledger_prune_idx`, `analytics_rollup_uniques_prune_idx`) and fail-closed startup readiness validation.
+
+### Fixed
+
+- Classify `CUSTOM_MCP_OAUTH_TABLES` as `unchanged_account` in `packages/storage/src/project-merge-inventory.ts` so project consolidation inventory checks stay complete alongside the 1.43.0 Custom MCP OAuth tables.
+
 ## [1.43.0] - 2026-12-30
 
 ### Added

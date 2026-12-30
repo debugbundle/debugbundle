@@ -11,7 +11,11 @@ import {
   lockAnalyticsCorrelation,
   hashAnalyticsSessionSubject
 } from "./analytics-correlation-store.js";
-import { recordAnalyticsUniqueRollupSubject } from "./analytics-rollup-uniques.js";
+import {
+  recordAnalyticsUniqueRollupSubjectsBatch,
+  type AnalyticsUniqueRollupBatchEntry,
+  type AnalyticsUniqueRollupSubjectResult
+} from "./analytics-rollup-uniques.js";
 import { runInTransaction } from "./transaction.js";
 import type { Queryable } from "./types.js";
 
@@ -141,82 +145,138 @@ export function createPostgresAnalyticsRollupStore(db: Queryable): AnalyticsRoll
         const isSessionSummary = input.event.payload.kind === "session_summary";
         const isBounce = isSessionSummary && (sessionMetrics?.pageviews ?? 0) <= 1;
 
-        for (const bucketGranularity of ["hour", "day"] as const) {
-          const scope: AnalyticsRollupScope = {
+        const traceIdHash = hashAnalyticsCorrelationValue(input.event.correlation.trace_id);
+        const deployId = input.event.correlation.deploy_id;
+        const pageViewLike = isPageViewLike(input.event);
+        const transitionRollupKey =
+          transitionKey === null
+            ? null
+            : `${transitionKey.fromRouteKey}|${transitionKey.toRouteKey}`;
+        const actionRollupKey =
+          actionKey === null ? null : `${actionKey.routeKey}|${actionKey.actionKey}`;
+        const funnelRollupKey =
+          funnelSignal === null ? null : `${funnelSignal.funnelKey}|${funnelSignal.stepKey}`;
+
+        const granularities = ["hour", "day"] as const;
+        const scopes: AnalyticsRollupScope[] = granularities.map((bucketGranularity) => ({
+          projectId: input.project_id,
+          service: input.event.service.name,
+          environment: input.event.service.environment,
+          bucketStart: getBucketStart(input.event.occurred_at, bucketGranularity),
+          bucketGranularity,
+          dimensions,
+          dimensionHash,
+          deviceType: input.event.payload.dimensions.device_type,
+          browserFamily: input.event.payload.dimensions.browser_family,
+          osFamily: input.event.payload.dimensions.os_family,
+          language: input.event.payload.dimensions.language,
+          countryCode: input.event.payload.dimensions.country_code,
+          authState: input.event.payload.dimensions.auth_state,
+          traceIdHash,
+          deployId
+        }));
+
+        // Collect all unique-subject checks across hour + day granularities so they
+        // execute in a single Postgres CTE roundtrip instead of 6–12 per event.
+        const uniqueEntries: AnalyticsUniqueRollupBatchEntry[] = [];
+        const uniqueIndices = scopes.map((scope) => {
+          const add = (
+            rollupKind: AnalyticsUniqueRollupBatchEntry["rollupKind"],
+            rollupKey: string,
+            subjectHash: string
+          ): number => {
+            const index = uniqueEntries.length;
+            uniqueEntries.push({
+              rollupKind,
+              bucketStart: scope.bucketStart,
+              bucketGranularity: scope.bucketGranularity,
+              rollupKey,
+              subjectHash
+            });
+            return index;
+          };
+          return {
+            session: add("session", "active", sessionSubjectHash),
+            visitor: add("visitor", "active", visitorSubjectHash),
+            newVisitor:
+              visitorClassification === "new"
+                ? add("new_visitor", "active", visitorSubjectHash)
+                : null,
+            returningVisitor:
+              visitorClassification === "returning"
+                ? add("returning_visitor", "active", visitorSubjectHash)
+                : null,
+            routeSession:
+              routeKey !== null && pageViewLike
+                ? add("route_session", routeKey, sessionSubjectHash)
+                : null,
+            transitionSession:
+              transitionRollupKey !== null
+                ? add("transition_session", transitionRollupKey, sessionSubjectHash)
+                : null,
+            actionSession:
+              actionRollupKey !== null
+                ? add("action_session", actionRollupKey, sessionSubjectHash)
+                : null,
+            funnelStep:
+              funnelRollupKey !== null
+                ? add("funnel_step_session", funnelRollupKey, sessionSubjectHash)
+                : null,
+            funnelCompletion:
+              funnelRollupKey !== null && funnelSignal?.isCompletion === true
+                ? add("funnel_completion_session", funnelRollupKey, sessionSubjectHash)
+                : null
+          };
+        });
+
+        const uniqueResults = await recordAnalyticsUniqueRollupSubjectsBatch(
+          tx,
+          {
             projectId: input.project_id,
             service: input.event.service.name,
             environment: input.event.service.environment,
-            bucketStart: getBucketStart(input.event.occurred_at, bucketGranularity),
-            bucketGranularity,
-            dimensions,
             dimensionHash,
-            deviceType: input.event.payload.dimensions.device_type,
-            browserFamily: input.event.payload.dimensions.browser_family,
-            osFamily: input.event.payload.dimensions.os_family,
-            language: input.event.payload.dimensions.language,
-            countryCode: input.event.payload.dimensions.country_code,
-            authState: input.event.payload.dimensions.auth_state,
-            traceIdHash: hashAnalyticsCorrelationValue(input.event.correlation.trace_id),
-            deployId: input.event.correlation.deploy_id
-          };
+            traceIdHash,
+            deployId
+          },
+          uniqueEntries
+        );
+        const resultAt = (index: number | null): AnalyticsUniqueRollupSubjectResult | null =>
+          index === null ? null : (uniqueResults[index] ?? null);
 
-          const sessionSubject = await recordAnalyticsUniqueRollupSubject(tx, {
-            ...scope,
-            rollupKind: "session",
-            rollupKey: "active",
-            subjectHash: sessionSubjectHash
-          });
-          const visitorSubject = await recordAnalyticsUniqueRollupSubject(tx, {
-            ...scope,
-            rollupKind: "visitor",
-            rollupKey: "active",
-            subjectHash: visitorSubjectHash
-          });
-          const newVisitorSubject =
-            visitorClassification === "new"
-              ? await recordAnalyticsUniqueRollupSubject(tx, {
-                  ...scope,
-                  rollupKind: "new_visitor",
-                  rollupKey: "active",
-                  subjectHash: visitorSubjectHash
-                })
-              : null;
-          const returningVisitorSubject =
-            visitorClassification === "returning"
-              ? await recordAnalyticsUniqueRollupSubject(tx, {
-                  ...scope,
-                  rollupKind: "returning_visitor",
-                  rollupKey: "active",
-                  subjectHash: visitorSubjectHash
-                })
-              : null;
+        for (let scopeIndex = 0; scopeIndex < scopes.length; scopeIndex++) {
+          const scope = scopes[scopeIndex]!;
+          const idx = uniqueIndices[scopeIndex]!;
+          const sessionSubject = resultAt(idx.session);
+          const visitorSubject = resultAt(idx.visitor);
+          const newVisitorSubject = resultAt(idx.newVisitor);
+          const returningVisitorSubject = resultAt(idx.returningVisitor);
+
           await upsertSessionRollup(tx, scope, {
-            sessions: sessionSubject.inserted ? 1 : 0,
-            activeVisitors: visitorSubject.inserted ? 1 : 0,
+            sessions: sessionSubject?.inserted === true ? 1 : 0,
+            activeVisitors: visitorSubject?.inserted === true ? 1 : 0,
             newVisitors: newVisitorSubject?.inserted === true ? 1 : 0,
             returningVisitors: returningVisitorSubject?.inserted === true ? 1 : 0,
             bounces: isBounce ? 1 : 0,
             exits: isSessionSummary ? 1 : 0,
             totalDurationMs: isSessionSummary ? (sessionMetrics?.duration_ms ?? 0) : 0,
-            totalPageviews: isPageViewLike(input.event) ? 1 : 0
+            totalPageviews: pageViewLike ? 1 : 0
           });
 
-          if (routeKey !== null && isPageViewLike(input.event)) {
-            const routeSessionSubject = await recordAnalyticsUniqueRollupSubject(tx, {
-              ...scope,
-              rollupKind: "route_session",
-              rollupKey: routeKey,
-              subjectHash: sessionSubjectHash
-            });
+          if (routeKey !== null && pageViewLike) {
+            const routeSessionSubject = resultAt(idx.routeSession);
             await upsertRouteRollup(tx, scope, routeKey, {
               pageviews: 1,
-              uniqueSessions: routeSessionSubject.inserted ? 1 : 0,
+              uniqueSessions: routeSessionSubject?.inserted === true ? 1 : 0,
               entrances: input.event.payload.kind === "page_view" ? 1 : 0,
               exits: 0,
               bounces: 0,
               durationBucketCounts: {}
             });
-            if (routeSessionSubject.inserted || routeSessionSubject.correlation_enriched) {
+            if (
+              routeSessionSubject?.inserted === true ||
+              routeSessionSubject?.correlation_enriched === true
+            ) {
               await createPostgresAnalyticsCorrelationStore(tx).linkAnalyticsRouteSession({
                 project_id: scope.projectId,
                 service: scope.service,
@@ -243,51 +303,26 @@ export function createPostgresAnalyticsRollupStore(db: Queryable): AnalyticsRoll
           }
 
           if (transitionKey !== null) {
-            const transitionRollupKey = `${transitionKey.fromRouteKey}|${transitionKey.toRouteKey}`;
-            const transitionSessionSubject = await recordAnalyticsUniqueRollupSubject(tx, {
-              ...scope,
-              rollupKind: "transition_session",
-              rollupKey: transitionRollupKey,
-              subjectHash: sessionSubjectHash
-            });
+            const transitionSessionSubject = resultAt(idx.transitionSession);
             await upsertTransitionRollup(tx, scope, transitionKey, {
               transitionCount: 1,
-              uniqueSessions: transitionSessionSubject.inserted ? 1 : 0
+              uniqueSessions: transitionSessionSubject?.inserted === true ? 1 : 0
             });
           }
 
           if (actionKey !== null) {
-            const actionRollupKey = `${actionKey.routeKey}|${actionKey.actionKey}`;
-            const actionSessionSubject = await recordAnalyticsUniqueRollupSubject(tx, {
-              ...scope,
-              rollupKind: "action_session",
-              rollupKey: actionRollupKey,
-              subjectHash: sessionSubjectHash
-            });
+            const actionSessionSubject = resultAt(idx.actionSession);
             await upsertActionRollup(tx, scope, actionKey, {
               eventCount: 1,
-              uniqueSessions: actionSessionSubject.inserted ? 1 : 0
+              uniqueSessions: actionSessionSubject?.inserted === true ? 1 : 0
             });
           }
 
           if (funnelSignal !== null) {
-            const funnelRollupKey = `${funnelSignal.funnelKey}|${funnelSignal.stepKey}`;
-            const funnelStepSubject = await recordAnalyticsUniqueRollupSubject(tx, {
-              ...scope,
-              rollupKind: "funnel_step_session",
-              rollupKey: funnelRollupKey,
-              subjectHash: sessionSubjectHash
-            });
-            const funnelCompletionSubject = funnelSignal.isCompletion
-              ? await recordAnalyticsUniqueRollupSubject(tx, {
-                  ...scope,
-                  rollupKind: "funnel_completion_session",
-                  rollupKey: funnelRollupKey,
-                  subjectHash: sessionSubjectHash
-                })
-              : null;
+            const funnelStepSubject = resultAt(idx.funnelStep);
+            const funnelCompletionSubject = resultAt(idx.funnelCompletion);
             await upsertFunnelRollup(tx, scope, funnelSignal, {
-              sessionsEntered: funnelStepSubject.inserted ? 1 : 0,
+              sessionsEntered: funnelStepSubject?.inserted === true ? 1 : 0,
               sessionsCompleted: funnelCompletionSubject?.inserted === true ? 1 : 0
             });
           }

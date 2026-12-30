@@ -42,7 +42,11 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
       failure_threshold: Number(row["failure_threshold"]),
       recovery_threshold: Number(row["recovery_threshold"]),
       environment: String(row["environment"]),
-      ...(row["incident_severity"] === undefined ? {} : { incident_severity: AvailabilityIncidentSeveritySchema.parse(row["incident_severity"]) }),
+      ...(row["incident_severity"] === undefined
+        ? {}
+        : {
+            incident_severity: AvailabilityIncidentSeveritySchema.parse(row["incident_severity"])
+          }),
       service_name: typeof row["service_name"] === "string" ? row["service_name"] : null,
       due_at: String(row["due_at"]),
       claimed_at: String(row["claimed_at"]),
@@ -160,7 +164,13 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
           failure_threshold: Number(row["failure_threshold"]),
           recovery_threshold: Number(row["recovery_threshold"]),
           environment: String(row["environment"]),
-      ...(row["incident_severity"] === undefined ? {} : { incident_severity: AvailabilityIncidentSeveritySchema.parse(row["incident_severity"]) }),
+          ...(row["incident_severity"] === undefined
+            ? {}
+            : {
+                incident_severity: AvailabilityIncidentSeveritySchema.parse(
+                  row["incident_severity"]
+                )
+              }),
           service_name: typeof row["service_name"] === "string" ? row["service_name"] : null,
           due_at: input.scheduled_for,
           claimed_at: input.started_at,
@@ -173,7 +183,10 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
         };
 
         const resultId = randomUUID();
-        const classified = await tx.query<{ maintenance_window_id: string | null; reset_streak: boolean }>(
+        const classified = await tx.query<{
+          maintenance_window_id: string | null;
+          reset_streak: boolean;
+        }>(
           `
             INSERT INTO availability_check_results (
               id,
@@ -359,7 +372,12 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
               VALUES($1,$2,$3,$4,'unknown',1)
               ON CONFLICT(check_id,day) DO UPDATE SET
                 maintenance_checks=availability_check_daily_rollups.maintenance_checks+1,updated_at=now()`,
-            [randomUUID(),input.check_id,claimedCheck.project_id,availabilityCheckDayBucket(input.completed_at)]
+            [
+              randomUUID(),
+              input.check_id,
+              claimedCheck.project_id,
+              availabilityCheckDayBucket(input.completed_at)
+            ]
           );
         } else if (!unverified) {
           const day = availabilityCheckDayBucket(input.completed_at);
@@ -506,11 +524,19 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
     },
 
     async purgeExpiredResults(input) {
+      // Bounded delete leverages availability_check_results_completed_at_idx so
+      // 30-day pruning stays index-driven and avoids long locks on large backlogs.
       const result = await db.query<{ count: string }>(
         `
           WITH deleted AS (
             DELETE FROM availability_check_results
-            WHERE completed_at < $1::timestamptz - interval '30 days'
+            WHERE ctid IN (
+              SELECT ctid
+              FROM availability_check_results
+              WHERE completed_at < $1::timestamptz - interval '30 days'
+              ORDER BY completed_at ASC
+              LIMIT 1000
+            )
             RETURNING id
           )
           SELECT COUNT(*)::text AS count

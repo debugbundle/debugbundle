@@ -127,6 +127,48 @@ export async function pruneExpiredOperationalRecords(
         RETURNING 1 AS deleted
       `,
       params: [input.now, limit, auditRetentionDays]
+    },
+    {
+      // Settled raw ingestion admissions are only needed for short-window retry dedupe
+      // alongside processed_events (30 days); active holds remain untouched.
+      sql: `
+        DELETE FROM raw_ingestion_admissions
+        WHERE id IN (
+          SELECT id
+          FROM raw_ingestion_admissions
+          WHERE state = 'queued'
+            AND expires_at < $1::timestamptz - interval '30 days'
+          ORDER BY expires_at ASC, id ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
+    },
+    {
+      // All account metric totals live permanently in account_metric_periods; the
+      // dedupe log is only queried for current-UTC-month active-account windows.
+      // Preserve backfill and once-per-account lifecycle markers indefinitely.
+      sql: `
+        DELETE FROM account_metric_events
+        WHERE ctid IN (
+          SELECT ctid
+          FROM account_metric_events
+          WHERE occurred_at < $1::timestamptz - interval '45 days'
+            AND metric_source NOT IN (
+              'backfill_retained_rows',
+              'account_created',
+              'account_deleted',
+              'trial_started',
+              'trial_converted',
+              'trial_expired'
+            )
+          ORDER BY occurred_at ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
     }
   ];
 

@@ -73,14 +73,7 @@ import {
   processNextDeliverWebhookJob,
   processNextGenerateWeeklyReportJob
 } from "./processor.js";
-import {
-  processNextAggregateAnalyticsEventsJob,
-  type AggregateAnalyticsWorkerQueue
-} from "./analytics-aggregation.js";
-import {
-  processNextEvaluateAnalyticsOpportunitiesJob,
-  type AnalyticsOpportunityEvaluationQueue
-} from "./analytics-opportunity-evaluation.js";
+import { createAnalyticsLaneProcessor } from "./analytics-lane.js";
 import { processAvailabilityCheckBatch } from "./availability-checks.js";
 import { createAvailabilityNetworkVerifier } from "../../../packages/storage/src/availability-network-verification.js";
 import { processNextDeliverOperationalEmailJob } from "./operational-email-processor.js";
@@ -89,7 +82,6 @@ import {
   processNextBuildImprovementBundleJob,
   type ImprovementBundleJobQueue
 } from "./improvement-bundle-processor.js";
-import { processNextBuildAnalyticsBundleJob } from "./analytics-bundle-processor.js";
 import { registerWorkerDogfooding } from "./dogfooding.js";
 import { createOpenAiOAuthMaintenance } from "./openai-oauth-maintenance.js";
 import { createCustomMcpOAuthMaintenance } from "./custom-mcp-oauth-maintenance.js";
@@ -278,6 +270,7 @@ export async function runWorkerFromEnv(
   const redisQueue = createRedisQueueClient({ redisUrl: env.REDIS_URL, redisClient: sharedRedis });
   const queue = createDurableWorkerQueue(queryable, redisQueue);
   const deliveryQueue = createDurableWorkerQueue(queryable, redisQueue, false);
+  const analyticsQueue = createDurableWorkerQueue(queryable, redisQueue, false);
   const durableJobs = createWorkerJobStore(queryable);
   const rawAdmission = createPostgresRawIngestionAdmissionStore(queryable);
 
@@ -570,7 +563,9 @@ export async function runWorkerFromEnv(
   let lastAvailabilityRetentionPurgeAt = 0;
   const processAvailabilityBatch = async (): Promise<{ processed: boolean; reason?: string }> => {
     const now = Date.now();
-    const purgeRetainedDataOnNoDue = now - lastAvailabilityRetentionPurgeAt >= 60_000;
+    // 30-day availability retention allows up to 24h lag (INV-9); throttle
+    // purge queries to every 5 minutes instead of every idle minute.
+    const purgeRetainedDataOnNoDue = now - lastAvailabilityRetentionPurgeAt >= 5 * 60_000;
     if (purgeRetainedDataOnNoDue) {
       lastAvailabilityRetentionPurgeAt = now;
     }
@@ -766,11 +761,29 @@ export async function runWorkerFromEnv(
       deliver: dailyNotificationTransport
     })
   });
+  const processAnalyticsPass = createAnalyticsLaneProcessor({
+    logger,
+    queue: analyticsQueue,
+    shutdownState,
+    runOnce: env.WORKER_RUN_ONCE === "1",
+    objectStore,
+    analyticsRollupStore,
+    analyticsSettingsStore,
+    analyticsJourneySampleStore,
+    analyticsUsageStore,
+    analyticsBundleGenerationStore,
+    analyticsMetricsStore,
+    analyticsOpportunitySchedulerStore,
+    analyticsOpportunityEvaluator,
+    billingStore,
+    resolveOrganizationIdForProject
+  });
   let dailyLoopPromise: Promise<void> | null = null;
   let referralLoopPromise: Promise<void> | null = null;
   let reportLoopPromise: Promise<void> | null = null;
   let availabilityLoopPromise: Promise<void> | null = null;
   let deliveryLoopPromise: Promise<void> | null = null;
+  let analyticsLoopPromise: Promise<void> | null = null;
   try {
     if (!activationState.isActive()) logger.info({}, "worker_waiting_for_activation");
     await activationState.wait(shutdownState);
@@ -815,6 +828,13 @@ export async function runWorkerFromEnv(
         idleIntervalMs: Math.max(env.WORKER_POLL_INTERVAL_MS, 2_000),
         processPass: processDeliveryPass
       });
+      analyticsLoopPromise = runWorkerLane({
+        logger,
+        name: "analytics-lane",
+        shutdown: shutdownState,
+        idleIntervalMs: Math.max(env.WORKER_POLL_INTERVAL_MS, 1_500),
+        processPass: processAnalyticsPass
+      });
     }
     do {
       passDidWork = false;
@@ -834,24 +854,6 @@ export async function runWorkerFromEnv(
       }
 
       await runClaimedProcessStep("normalize-events", durableProcessing.normalize);
-
-      await runClaimedProcessStep("aggregate-analytics-events", async () =>
-        processNextAggregateAnalyticsEventsJob({
-          queue: queue as unknown as AggregateAnalyticsWorkerQueue,
-          objectStore,
-          analyticsRollupStore,
-          analyticsJourneySamples: {
-            analyticsSettingsStore,
-            analyticsJourneySampleStore,
-            analyticsUsageStore,
-            billingStore,
-            resolveOrganizationIdForProject,
-            acquireLease: (key, ttlSeconds) => queue.acquireLease(key, ttlSeconds),
-            releaseLease: (key) => queue.releaseLease(key),
-            objectStore
-          }
-        })
-      );
 
       await runClaimedProcessStep("group-incident", durableProcessing.group);
 
@@ -900,25 +902,6 @@ export async function runWorkerFromEnv(
         })
       );
 
-      await runClaimedProcessStep("build-analytics-bundle", async () =>
-        processNextBuildAnalyticsBundleJob({
-          queue,
-          analyticsBundleGenerationStore,
-          analyticsMetricsStore,
-          analyticsJourneySampleStore,
-          objectStore,
-          logger
-        })
-      );
-
-      await runClaimedProcessStep("evaluate-analytics-opportunities", async () =>
-        processNextEvaluateAnalyticsOpportunitiesJob({
-          queue: queue as unknown as AnalyticsOpportunityEvaluationQueue,
-          projectStore: analyticsOpportunitySchedulerStore,
-          opportunityEvaluator: analyticsOpportunityEvaluator
-        })
-      );
-
       await runClaimedProcessStep("build-reproduction", async () =>
         processNextBuildReproductionJob({
           projectJobAuthorization,
@@ -940,6 +923,7 @@ export async function runWorkerFromEnv(
       await maintainJobs();
 
       if (env.WORKER_RUN_ONCE === "1") {
+        await processAnalyticsPass();
         await runWorkerProcessStep(logger, "smart-report-lane", processSmartReports);
         if (processReferralReceipts !== null)
           await runWorkerProcessStep(
@@ -965,9 +949,11 @@ export async function runWorkerFromEnv(
       await availabilityLoopPromise;
     }
     if (deliveryLoopPromise !== null) await deliveryLoopPromise;
+    if (analyticsLoopPromise !== null) await analyticsLoopPromise;
     if (dailyLoopPromise !== null) await dailyLoopPromise;
     if (referralLoopPromise !== null) await referralLoopPromise;
     if (reportLoopPromise !== null) await reportLoopPromise;
+    await analyticsQueue.close();
     await deliveryQueue.close();
     if (healthServer !== null) {
       healthServer.close();

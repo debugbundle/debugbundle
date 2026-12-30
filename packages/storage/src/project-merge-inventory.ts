@@ -17,6 +17,7 @@ import type { Queryable } from "./types.js";
 import { PROJECT_SCOPED_RULE_TABLES } from "./project-rule-scope-schema.js";
 import { NOISE_SHIELD_TABLES } from "./noise-shield-schema.js";
 import { CORE_EFFICIENCY_AND_CONTEXT_TABLES } from "./core-efficiency-and-context-schema.js";
+import { CUSTOM_MCP_OAUTH_TABLES } from "./custom-mcp-oauth-schema.js";
 import { PROJECT_OBJECT_PREFIXES } from "./helpers.js";
 
 /** Every table needs an explicit disposition before consolidation can use it. */
@@ -159,6 +160,7 @@ export const PROJECT_MERGE_TABLE_DISPOSITIONS = {
     "oauth_identities",
     "oauth_provider_artifacts",
     "oauth_refresh_tokens",
+    ...CUSTOM_MCP_OAUTH_TABLES,
     "org_usage_counters",
     "probe_activation_usage",
     "webhook_delivery_usage",

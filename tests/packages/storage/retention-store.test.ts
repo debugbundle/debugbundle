@@ -360,6 +360,8 @@ describe("retention cleanup service", () => {
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] });
     const store = createPostgresRetentionStore({ query });
 
@@ -370,7 +372,7 @@ describe("retention cleanup service", () => {
       reached_batch_limit: true
     });
 
-    expect(query).toHaveBeenCalledTimes(14);
+    expect(query).toHaveBeenCalledTimes(16);
     expect(query).toHaveBeenNthCalledWith(
       1,
       expect.stringContaining("DELETE FROM analytics_rollup_uniques target"),
@@ -378,69 +380,87 @@ describe("retention cleanup service", () => {
     );
     expect(query).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("DELETE FROM analytics_session_rollups target"),
+      expect.stringContaining("DELETE FROM analytics_rollup_uniques target"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
     expect(query).toHaveBeenNthCalledWith(
       3,
-      expect.stringContaining("DELETE FROM analytics_route_rollups target"),
+      expect.stringContaining("DELETE FROM analytics_session_rollups target"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
     expect(query).toHaveBeenNthCalledWith(
       4,
-      expect.stringContaining("DELETE FROM analytics_action_rollups target"),
+      expect.stringContaining("DELETE FROM analytics_route_rollups target"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
     expect(query).toHaveBeenNthCalledWith(
       5,
-      expect.stringContaining("DELETE FROM analytics_funnel_rollups target"),
+      expect.stringContaining("DELETE FROM analytics_action_rollups target"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
     expect(query).toHaveBeenNthCalledWith(
       6,
-      expect.stringContaining("DELETE FROM analytics_transition_rollups target"),
+      expect.stringContaining("DELETE FROM analytics_funnel_rollups target"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
     expect(query).toHaveBeenNthCalledWith(
       7,
-      expect.stringContaining("DELETE FROM analytics_incident_session_links target"),
+      expect.stringContaining("DELETE FROM analytics_transition_rollups target"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
     expect(query).toHaveBeenNthCalledWith(
       8,
-      expect.stringContaining("DELETE FROM analytics_incident_correlations target"),
+      expect.stringContaining("DELETE FROM analytics_incident_session_links target"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
     expect(query).toHaveBeenNthCalledWith(
       9,
-      expect.stringContaining("DELETE FROM analytics_ingestion_ledger target"),
+      expect.stringContaining("DELETE FROM analytics_incident_correlations target"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
     expect(query).toHaveBeenNthCalledWith(
       10,
-      expect.stringContaining("DELETE FROM analytics_visitor_first_seen target"),
+      expect.stringContaining("DELETE FROM analytics_ingestion_ledger target"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
     expect(query).toHaveBeenNthCalledWith(
       11,
-      expect.stringContaining("DELETE FROM analytics_usage_claims claims"),
+      expect.stringContaining("DELETE FROM analytics_ingestion_ledger target"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
     expect(query).toHaveBeenNthCalledWith(
       12,
+      expect.stringContaining("DELETE FROM analytics_visitor_first_seen target"),
+      ["2026-07-08T12:00:00.000Z", 2]
+    );
+    expect(query).toHaveBeenNthCalledWith(
+      13,
+      expect.stringContaining("DELETE FROM analytics_usage_claims claims"),
+      ["2026-07-08T12:00:00.000Z", 2]
+    );
+    expect(query).toHaveBeenNthCalledWith(
+      14,
       expect.stringContaining("DELETE FROM analytics_flow_handoffs"),
       ["2026-07-08T12:00:00.000Z", 2]
     );
-    for (const call of query.mock.calls.slice(0, 7)) {
+    expect(String(query.mock.calls[0]?.[0])).toContain("candidate.bucket_granularity = 'hour'");
+    expect(String(query.mock.calls[0]?.[0])).toContain("settings.hourly_retention_days");
+    expect(String(query.mock.calls[1]?.[0])).toContain("candidate.bucket_granularity = 'day'");
+    expect(String(query.mock.calls[1]?.[0])).toContain("analytics_incident_session_links");
+    expect(String(query.mock.calls[1]?.[0])).toContain("interval '30 days'");
+    for (const call of query.mock.calls.slice(2, 8)) {
       expect(String(call[0])).toContain("settings.aggregate_retention_months");
       expect(String(call[0])).toContain("settings.hourly_retention_days");
       expect(String(call[0])).toContain("candidate.bucket_start");
       expect(String(call[0])).toContain("candidate.bucket_granularity = 'hour'");
     }
-    expect(String(query.mock.calls[7]?.[0])).toContain("candidate.occurred_at");
     expect(String(query.mock.calls[8]?.[0])).toContain("candidate.occurred_at");
-    expect(String(query.mock.calls[9]?.[0])).toContain("candidate.last_seen_at");
-    expect(String(query.mock.calls[10]?.[0])).toContain("interval '13 months'");
+    expect(String(query.mock.calls[9]?.[0])).toContain("candidate.raw_deleted_at IS NOT NULL");
+    expect(String(query.mock.calls[9]?.[0])).toContain("interval '30 days'");
+    expect(String(query.mock.calls[10]?.[0])).toContain("candidate.occurred_at");
+    expect(String(query.mock.calls[11]?.[0])).toContain("candidate.last_seen_at");
+    expect(String(query.mock.calls[12]?.[0])).toContain("interval '60 days'");
+    expect(String(query.mock.calls[12]?.[0])).toContain("candidate.ingestion_hold_until IS NULL");
   });
 
   it("prunes expired public flow state in bounded batches", async (): Promise<void> => {

@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import {
   enqueueAdmittedAnalyticsEvent,
+  enqueueAdmittedAnalyticsEventsBatch,
   type AnalyticsIngestionAdmissionScope
 } from "./analytics-ingestion-admission.js";
 import {
@@ -338,6 +339,94 @@ export function createIngestionPersistenceService(
     return false;
   }
 
+  async function persistPreparedRawEventsBatch(
+    items: ReadonlyArray<{
+      prepared: PreparedRawEvent;
+      hold?: import("./raw-ingestion-admission.js").RawIngestionHold;
+    }>
+  ): Promise<boolean[]> {
+    if (items.length === 0) return [];
+    if (items.length === 1) {
+      return [await persistPreparedRawEvent(items[0]!.prepared, items[0]!.hold)];
+    }
+
+    const admission = input.rawAdmission;
+    const results = new Array<boolean>(items.length).fill(false);
+    const uploadedHolds: Array<{
+      index: number;
+      hold: import("./raw-ingestion-admission.js").RawIngestionHold;
+    }> = [];
+    const uploadedUnmetered: PreparedRawEvent[] = [];
+
+    let cursor = 0;
+    const concurrency = Math.min(DEFAULT_BATCH_PUT_CONCURRENCY, items.length);
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (cursor < items.length) {
+          const index = cursor++;
+          const { prepared, hold } = items[index]!;
+          if (hold !== undefined) {
+            if (admission === undefined) throw new Error("raw_admission_unavailable");
+            if (createHash("sha256").update(prepared.body).digest("hex") !== hold.body_sha256)
+              throw new Error("raw_admission_body_mismatch");
+            if (!(await admission.mayWrite(hold))) {
+              if (await admission.isQueued(hold)) {
+                results[index] = false;
+                continue;
+              }
+              throw new Error("raw_admission_pending_reconciliation");
+            }
+          }
+
+          await input.objectStore.putObject({
+            key: hold?.job.object_key ?? prepared.job.object_key,
+            body: prepared.body,
+            contentType: "application/json",
+            contentEncoding: "gzip",
+            ...(hold === undefined ? {} : { timeoutMs: RAW_INGESTION_PUT_TIMEOUT_MS })
+          });
+
+          if (hold !== undefined) {
+            uploadedHolds.push({ index, hold });
+          } else {
+            uploadedUnmetered.push(prepared);
+          }
+        }
+      })
+    );
+
+    if (uploadedHolds.length > 0 && admission !== undefined) {
+      uploadedHolds.sort((left, right) => left.index - right.index);
+      const outcomes =
+        admission.commitBatch !== undefined
+          ? await admission.commitBatch(uploadedHolds.map((entry) => entry.hold))
+          : await Promise.all(uploadedHolds.map((entry) => admission.commit(entry.hold)));
+      for (let offset = 0; offset < outcomes.length; offset++) {
+        const outcome = outcomes[offset]!;
+        if (outcome === "released") throw new Error("raw_admission_released");
+        results[uploadedHolds[offset]!.index] = outcome === "queued";
+      }
+    }
+
+    if (uploadedUnmetered.length > 0) {
+      if (input.workerJobStore?.enqueueBatch !== undefined) {
+        await input.workerJobStore.enqueueBatch(
+          uploadedUnmetered.map((entry) => ({ name: "normalize-events", input: entry.job }))
+        );
+      } else {
+        for (const entry of uploadedUnmetered) {
+          if (input.workerJobStore !== undefined) {
+            await input.workerJobStore.enqueue("normalize-events", entry.job);
+          } else {
+            await input.queue.enqueue("normalize-events", entry.job);
+          }
+        }
+      }
+    }
+
+    return results;
+  }
+
   return {
     ...(input.analyticsAdmissionDb === undefined ? {} : { durableAnalyticsIngestion: true }),
     ...(input.rawAdmission === undefined
@@ -346,7 +435,8 @@ export function createIngestionPersistenceService(
           rawAdmission: {
             reserve: input.rawAdmission.reserve.bind(input.rawAdmission),
             prepare: prepareRawEvent,
-            persist: persistPreparedRawEvent
+            persist: persistPreparedRawEvent,
+            persistBatch: persistPreparedRawEventsBatch
           }
         }),
     ...(input.evidenceReceipts === undefined
@@ -443,6 +533,87 @@ export function createIngestionPersistenceService(
       return {
         object_key: objectKey
       };
+    },
+
+    async persistAnalyticsAndEnqueueBatch(items): Promise<Array<{ object_key: string }>> {
+      if (items.length === 0) return [];
+      if (items.length === 1) {
+        const single = items[0]!;
+        return [
+          await this.persistAnalyticsAndEnqueue(single.event, single.projectId, single.scope)
+        ];
+      }
+
+      const uploaded = new Array<{
+        job: { project_id: string; event_id: string; object_key: string };
+        scope?: AnalyticsIngestionAdmissionScope;
+      }>(items.length);
+
+      let cursor = 0;
+      const concurrency = Math.min(DEFAULT_BATCH_PUT_CONCURRENCY, items.length);
+      await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+          while (cursor < items.length) {
+            const index = cursor++;
+            const item = items[index]!;
+            const objectKey = buildAnalyticsRawEventObjectKey({
+              projectId: item.projectId,
+              eventId: item.event.event_id,
+              occurredAt: new Date(item.event.occurred_at)
+            });
+            const body = await gzipAsync(Buffer.from(JSON.stringify(item.event), "utf8"));
+            await input.objectStore.putObject({
+              key: objectKey,
+              body,
+              contentType: "application/json",
+              contentEncoding: "gzip",
+              ...(item.scope === undefined ? {} : { timeoutMs: RAW_INGESTION_PUT_TIMEOUT_MS })
+            });
+            uploaded[index] = {
+              job: {
+                project_id: item.projectId,
+                event_id: item.event.event_id,
+                object_key: objectKey
+              },
+              ...(item.scope === undefined ? {} : { scope: item.scope })
+            };
+          }
+        })
+      );
+
+      const scoped: Array<{
+        scope: AnalyticsIngestionAdmissionScope;
+        job: { project_id: string; event_id: string; object_key: string };
+      }> = [];
+      const unscoped: Array<{ project_id: string; event_id: string; object_key: string }> = [];
+      for (const entry of uploaded) {
+        if (entry.scope !== undefined && input.analyticsAdmissionDb !== undefined) {
+          scoped.push({ scope: entry.scope, job: entry.job });
+        } else {
+          unscoped.push(entry.job);
+        }
+      }
+
+      if (scoped.length > 0 && input.analyticsAdmissionDb !== undefined) {
+        await enqueueAdmittedAnalyticsEventsBatch(input.analyticsAdmissionDb, scoped);
+      }
+      if (unscoped.length > 0) {
+        if (input.workerJobStore?.enqueueBatch !== undefined) {
+          await input.workerJobStore.enqueueBatch(
+            unscoped.map((job) => ({ name: "aggregate-analytics-events", input: job }))
+          );
+        } else if (input.workerJobStore !== undefined) {
+          for (const job of unscoped) {
+            await input.workerJobStore.enqueue("aggregate-analytics-events", job);
+          }
+        } else {
+          for (const job of unscoped) {
+            await analyticsQueue.enqueue("aggregate-analytics-events", job);
+          }
+        }
+      }
+
+      return uploaded.map((entry) => ({ object_key: entry.job.object_key }));
     }
   };
 }

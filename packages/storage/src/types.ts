@@ -167,6 +167,9 @@ export interface IngestionPersistenceService {
       options?: RawEventPersistenceOptions
     ) => Promise<PreparedRawEvent>;
     persist: (prepared: PreparedRawEvent, hold?: RawIngestionHold) => Promise<boolean>;
+    persistBatch?: (
+      items: ReadonlyArray<{ prepared: PreparedRawEvent; hold?: RawIngestionHold }>
+    ) => Promise<boolean[]>;
   };
   claimEvidenceReceipt?(
     event: EventEnvelope,

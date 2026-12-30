@@ -8,7 +8,10 @@ export interface AggregateAnalyticsEventsJob {
 }
 
 export interface AnalyticsQueueClient {
-  enqueue(jobName: "aggregate-analytics-events", payload: AggregateAnalyticsEventsJob): Promise<void>;
+  enqueue(
+    jobName: "aggregate-analytics-events",
+    payload: AggregateAnalyticsEventsJob
+  ): Promise<void>;
 }
 
 export interface AnalyticsIngestionPersistenceService {
@@ -18,4 +21,11 @@ export interface AnalyticsIngestionPersistenceService {
     projectId: string,
     scope?: AnalyticsIngestionAdmissionScope
   ): Promise<{ object_key: string }>;
+  persistAnalyticsAndEnqueueBatch?(
+    items: ReadonlyArray<{
+      event: AnalyticsEventEnvelope;
+      projectId: string;
+      scope?: AnalyticsIngestionAdmissionScope;
+    }>
+  ): Promise<Array<{ object_key: string }>>;
 }
