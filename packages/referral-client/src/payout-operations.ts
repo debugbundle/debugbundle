@@ -9,7 +9,17 @@ import {
   SavePayoutPreferenceActorSchema,
   PrepareProgrammePayoutSchema
 } from "../../referrals/src/payout-preferences.js";
+import {
+  CancelPayoutSchema,
+  CreatorEarningsBreakdownSchema,
+  EnrichedPayoutSchema,
+  OperatorHoldsSummarySchema,
+  OperatorPartnerReadinessSchema,
+  PayoutEmailDeliverySummarySchema,
+  RecordPayoutV2BaseSchema
+} from "../../referrals/src/payout-evidence-contracts.js";
 import { ReferralPayoutSchema } from "../../referrals/src/referral-ledger-contracts.js";
+
 const instructions = z
   .object({
     batch_id: z.uuid(),
@@ -19,6 +29,14 @@ const instructions = z
     details: PayoutStoredDetailsSchema
   })
   .strict();
+
+const pageQuery = z
+  .object({
+    limit: z.number().int().min(1).max(100).default(25),
+    before: z.uuid().optional()
+  })
+  .strict();
+
 // Billing-operator endpoints use their own allowlist. The programme delegation
 // bit is false so a programme proof can never substitute for that authority.
 export const PAYOUT_OPERATIONS = {
@@ -79,6 +97,92 @@ export const PAYOUT_OPERATIONS = {
     input: z.object({ batch_id: z.uuid() }).strict(),
     response: z.object({ instructions: instructions.nullable() }).strict(),
     read: true,
+    operator: false
+  },
+  earnings_breakdown: {
+    method: "GET",
+    path: "/v2/referrals/earnings/breakdown",
+    input: z.object({}).strict(),
+    response: CreatorEarningsBreakdownSchema,
+    read: true,
+    operator: false
+  },
+  list_payouts: {
+    method: "GET",
+    path: "/v2/referrals/payouts",
+    input: pageQuery,
+    response: z.object({ payouts: z.array(EnrichedPayoutSchema).max(100) }).strict(),
+    read: true,
+    operator: false
+  },
+  operator_partners: {
+    method: "GET",
+    path: "/v2/referrals/operator/partners",
+    input: pageQuery.extend({
+      ready_only: z.boolean().optional()
+    }),
+    response: z.object({ partners: z.array(OperatorPartnerReadinessSchema).max(100) }).strict(),
+    read: true,
+    operator: false
+  },
+  operator_payouts: {
+    method: "GET",
+    path: "/v2/referrals/operator/payouts",
+    input: pageQuery.extend({
+      partner_id: z.uuid().optional(),
+      status: z.enum(["claimed", "uncertain", "paid", "cancelled"]).optional()
+    }),
+    response: z.object({ payouts: z.array(EnrichedPayoutSchema).max(100) }).strict(),
+    read: true,
+    operator: false
+  },
+  record_payout: {
+    method: "POST",
+    path: "/v2/referrals/payouts/:batch_id/paid",
+    input: RecordPayoutV2BaseSchema,
+    response: z.object({ payout: EnrichedPayoutSchema }).strict(),
+    read: false,
+    operator: false
+  },
+  cancel_payout: {
+    method: "POST",
+    path: "/v2/referrals/payouts/:batch_id/cancel",
+    input: CancelPayoutSchema,
+    response: z.object({ payout: EnrichedPayoutSchema }).strict(),
+    read: false,
+    operator: false
+  },
+  resend_payout_email: {
+    method: "POST",
+    path: "/v2/referrals/payouts/:batch_id/resend-email",
+    input: z.object({ batch_id: z.uuid() }).strict(),
+    response: z.object({ delivery: PayoutEmailDeliverySummarySchema }).strict(),
+    read: false,
+    operator: false
+  },
+  operator_holds: {
+    method: "GET",
+    path: "/v2/referrals/operator/holds",
+    input: z
+      .object({
+        limit: z.number().int().min(1).max(100).default(50)
+      })
+      .strict(),
+    response: OperatorHoldsSummarySchema,
+    read: true,
+    operator: false
+  },
+  dismiss_reconciliation_hold: {
+    method: "POST",
+    path: "/v2/referrals/operator/holds/dismiss",
+    input: z
+      .object({
+        event_id: z.string().min(1).max(255),
+        reason: z.string().trim().min(3).max(300)
+      })
+      .strict(),
+    response: z.object({ ok: z.literal(true) }).strict(),
+    read: false,
     operator: false
   }
 } as const;

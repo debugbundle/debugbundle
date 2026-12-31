@@ -8,13 +8,24 @@ import {
   CUSTOM_MCP_RESOURCE_METADATA_URL,
   CUSTOM_MCP_SCOPES,
   CUSTOM_OAUTH_ACCESS_TOKEN_PREFIX,
+  CUSTOM_OAUTH_CLIENT_ID_PREFIX,
+  CUSTOM_OAUTH_CODE_PREFIX,
+  CUSTOM_OAUTH_REFRESH_TOKEN_PREFIX,
+  OPENAI_MCP_ISSUER,
+  UNIFIED_MCP_ENDPOINT,
+  UNIFIED_MCP_RESOURCE_METADATA_URL,
   buildCustomMcpProtectedResourceMetadata,
   buildCustomOAuthAuthorizationServerMetadata,
+  buildOpenAiMcpPathProtectedResourceMetadata,
   customMcpBearerChallenge,
   generateCustomOAuthToken,
   hashCustomOAuthSecret,
   isAllowedCustomMcpResource,
+  isCustomOAuthClientId,
+  isCustomOAuthToken,
   isValidPkceChallenge,
+  mergeUnifiedAuthorizationServerMetadata,
+  normalizeCustomMcpResource,
   parseRequestedCustomScopes,
   validateCustomOAuthRedirectUri,
   verifyCustomOAuthSecret,
@@ -88,16 +99,38 @@ describe("custom MCP OAuth helpers", () => {
 
   it("validates resource indicators and builds RFC 9728 / RFC 8414 metadata", () => {
     expect(isAllowedCustomMcpResource(undefined)).toBe(true);
+    expect(isAllowedCustomMcpResource("https://mcp.debugbundle.com")).toBe(true);
+    expect(isAllowedCustomMcpResource(UNIFIED_MCP_ENDPOINT)).toBe(true);
+    expect(isAllowedCustomMcpResource(`${UNIFIED_MCP_ENDPOINT}/`)).toBe(true);
     expect(isAllowedCustomMcpResource(CUSTOM_MCP_RESOURCE)).toBe(true);
     expect(isAllowedCustomMcpResource(`${CUSTOM_MCP_RESOURCE}/`)).toBe(true);
-    expect(isAllowedCustomMcpResource("https://mcp.debugbundle.com/mcp")).toBe(false);
     expect(isAllowedCustomMcpResource("https://api.debugbundle.com")).toBe(false);
+    expect(isAllowedCustomMcpResource("https://mcp.debugbundle.com/other")).toBe(false);
+    expect(normalizeCustomMcpResource(undefined, UNIFIED_MCP_ENDPOINT)).toBe(UNIFIED_MCP_ENDPOINT);
+    expect(normalizeCustomMcpResource(`${UNIFIED_MCP_ENDPOINT}/`, CUSTOM_MCP_RESOURCE)).toBe(
+      UNIFIED_MCP_ENDPOINT
+    );
+
+    expect(isCustomOAuthClientId(`${CUSTOM_OAUTH_CLIENT_ID_PREFIX}abc`)).toBe(true);
+    expect(isCustomOAuthClientId("https://chatgpt.com/oauth/client.json")).toBe(false);
+    expect(isCustomOAuthToken(`${CUSTOM_OAUTH_ACCESS_TOKEN_PREFIX}tok`)).toBe(true);
+    expect(isCustomOAuthToken(`${CUSTOM_OAUTH_REFRESH_TOKEN_PREFIX}tok`)).toBe(true);
+    expect(isCustomOAuthToken(`${CUSTOM_OAUTH_CODE_PREFIX}code`)).toBe(true);
+    expect(isCustomOAuthToken("eyJhbGciOiJSUzI1NiJ9.payload.sig")).toBe(false);
 
     const prm = buildCustomMcpProtectedResourceMetadata();
     expect(prm).toMatchObject({
       resource: CUSTOM_MCP_RESOURCE,
       authorization_servers: [CUSTOM_MCP_ISSUER],
       bearer_methods_supported: ["header"]
+    });
+
+    const unifiedPathPrm = buildOpenAiMcpPathProtectedResourceMetadata();
+    expect(unifiedPathPrm).toMatchObject({
+      resource: UNIFIED_MCP_ENDPOINT,
+      authorization_servers: [OPENAI_MCP_ISSUER],
+      bearer_methods_supported: ["header"],
+      scopes_supported: [...CUSTOM_MCP_SCOPES]
     });
 
     const asMeta = buildCustomOAuthAuthorizationServerMetadata();
@@ -111,8 +144,39 @@ describe("custom MCP OAuth helpers", () => {
       authorization_response_iss_parameter_supported: true
     });
 
+    const merged = mergeUnifiedAuthorizationServerMetadata({
+      issuer: OPENAI_MCP_ISSUER,
+      authorization_endpoint: `${OPENAI_MCP_ISSUER}/oauth/authorize`,
+      token_endpoint: `${OPENAI_MCP_ISSUER}/oauth/token`,
+      client_id_metadata_document_supported: true,
+      token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      scopes_supported: ["openid", "email"]
+    });
+    expect(merged).toMatchObject({
+      issuer: OPENAI_MCP_ISSUER,
+      registration_endpoint: `${OPENAI_MCP_ISSUER}/oauth/register`,
+      client_id_metadata_document_supported: true,
+      token_endpoint_auth_methods_supported: [
+        "private_key_jwt",
+        "none",
+        "client_secret_post",
+        "client_secret_basic"
+      ],
+      revocation_endpoint_auth_methods_supported: [
+        "private_key_jwt",
+        "none",
+        "client_secret_post",
+        "client_secret_basic"
+      ],
+      scopes_supported: ["openid", "email", ...CUSTOM_MCP_SCOPES],
+      resource_indicators_supported: true
+    });
+
     expect(customMcpBearerChallenge()).toBe(
       `Bearer resource_metadata="${CUSTOM_MCP_RESOURCE_METADATA_URL}"`
+    );
+    expect(customMcpBearerChallenge(undefined, undefined, UNIFIED_MCP_RESOURCE_METADATA_URL)).toBe(
+      `Bearer resource_metadata="${UNIFIED_MCP_RESOURCE_METADATA_URL}"`
     );
     expect(customMcpBearerChallenge("insufficient_scope", "debugbundle:health:read")).toBe(
       `Bearer resource_metadata="${CUSTOM_MCP_RESOURCE_METADATA_URL}", error="insufficient_scope", scope="debugbundle:health:read"`

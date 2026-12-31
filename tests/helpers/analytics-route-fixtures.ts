@@ -320,6 +320,7 @@ export function createDependencies(
     analyticsSettingsManagement?: ApiDependencies["analyticsSettingsManagement"];
     analyticsUsage?: ApiDependencies["analyticsUsage"];
     billingManagement?: ApiDependencies["billingManagement"];
+    serviceDefinitions?: ApiDependencies["serviceDefinitions"];
     objectStoreReader?: ApiDependencies["objectStoreReader"];
     projectAccess?: ReturnType<typeof createProjectAccess> | null;
     incident?: { project_id: string; first_seen_at: string; last_seen_at: string } | null;
@@ -372,7 +373,10 @@ export function createDependencies(
     analyticsBundles: overrides.analyticsBundles,
     analyticsSettingsManagement: overrides.analyticsSettingsManagement,
     analyticsUsage: overrides.analyticsUsage,
-    billingManagement: overrides.billingManagement
+    billingManagement: overrides.billingManagement,
+    ...(overrides.serviceDefinitions === undefined
+      ? {}
+      : { serviceDefinitions: overrides.serviceDefinitions })
   });
 }
 

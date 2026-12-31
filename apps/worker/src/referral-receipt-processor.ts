@@ -31,6 +31,7 @@ import { createWorkerJobStore } from "../../../packages/storage/src/worker-job-s
 import { runInTransaction } from "../../../packages/storage/src/transaction.js";
 import { createSavepointQueryable } from "../../../packages/storage/src/savepoint-queryable.js";
 import type { Queryable } from "../../../packages/storage/src/types.js";
+import type { RuntimeLogger } from "../../../packages/runtime-logger/src/index.js";
 
 const PayloadSchema = z.object({ event_id: z.string().min(1).max(255) }).strict();
 export async function processNextReferralReceiptJob(input: {
@@ -42,15 +43,20 @@ export async function processNextReferralReceiptJob(input: {
   restoreBenefit?: typeof restoreStripeReferralBenefit;
   restoreOfferBenefit?: typeof restoreStripeOfferBenefit;
   readResourceContext?: typeof readStripeReferralResourceContext;
+  logger?: Pick<RuntimeLogger, "warn">;
 }): Promise<{ processed: boolean }> {
   const jobs = createWorkerJobStore(input.db);
   await input.store.dispatchNext();
   const claim = await jobs.claim("reconcile-referral-receipts");
   if (!claim) return { processed: false };
+  let eventIdForLog: string | null = null;
+  let eventTypeForLog: string | null = null;
   try {
     const payload = PayloadSchema.parse(claim.payload),
       event = await input.store.get(payload.event_id);
     if (!event) throw new Error("referral_retained_source_missing");
+    eventIdForLog = event.event_id;
+    eventTypeForLog = event.event_type;
     if (event.status === "completed") {
       await runInTransaction(input.db, async (tx) => {
         const scoped = createWorkerJobStore(tx);
@@ -176,7 +182,20 @@ export async function processNextReferralReceiptJob(input: {
       await scopedJobs.complete(claim);
     });
     return { processed: true };
-  } catch {
+  } catch (error) {
+    // Log only fixed diagnostic code and opaque event identity (never customer PII or payloads).
+    const reasonCode =
+      error instanceof Error && /^[a-z0-9_]{1,80}$/.test(error.message)
+        ? error.message
+        : "referral_reconciliation_unavailable";
+    input.logger?.warn(
+      {
+        event_id: eventIdForLog,
+        event_type: eventTypeForLog,
+        reason_code: reasonCode
+      },
+      "referral_receipt_reconciliation_failed"
+    );
     await jobs.fail(claim).catch(() => undefined);
     throw new Error("referral_reconciliation_unavailable");
   }
@@ -186,6 +205,7 @@ export function createReferralReceiptProcessor(input: {
   db: Queryable;
   provider: StripeBillingProvider | null;
   secret: string | undefined;
+  logger?: Pick<RuntimeLogger, "warn">;
 }): (() => Promise<{ processed: boolean }>) | null {
   const secret = z.string().min(32).max(4096).safeParse(input.secret);
   if (!input.provider) return null;
@@ -194,5 +214,11 @@ export function createReferralReceiptProcessor(input: {
       secret.success ? { identityHashSecret: secret.data } : {}
     ),
     provider = input.provider;
-  return () => processNextReferralReceiptJob({ db: input.db, store, provider });
+  return () =>
+    processNextReferralReceiptJob({
+      db: input.db,
+      store,
+      provider,
+      ...(input.logger ? { logger: input.logger } : {})
+    });
 }

@@ -86,14 +86,21 @@ export function createAnalyticsMetricsApi(httpClient: {
         AnalyticsFilterOptionsResponseSchema,
         "filter options"
       ),
-    getUsageSummary: (input) =>
-      requestMetric(
+    getUsageSummary: (input) => {
+      const extraParams = [
+        input.includeSeries ? "&include_series=true" : "",
+        input.includeCountries ? "&include_countries=true" : "",
+        input.includeEngagement ? "&include_engagement=true" : "",
+        input.breakdownBy ? `&breakdown_by=${encodeURIComponent(input.breakdownBy)}` : ""
+      ].join("");
+      return requestMetric(
         httpClient,
-        `/v1/analytics/summary?${buildMetricsQueryString(input)}${input.includeSeries ? "&include_series=true" : ""}`,
+        `/v1/analytics/summary?${buildMetricsQueryString(input)}${extraParams}`,
         input.bearerToken,
         AnalyticsUsageSummaryResponseSchema,
         "summary"
-      ),
+      );
+    },
     getRouteMetrics: (input) =>
       requestMetric(
         httpClient,
@@ -113,7 +120,7 @@ export function createAnalyticsMetricsApi(httpClient: {
     getDeviceBreakdown: (input) =>
       requestMetric(
         httpClient,
-        `/v1/analytics/devices?${buildMetricsQueryString(input)}`,
+        `/v1/analytics/devices?${buildMetricsQueryString(input)}${input.includeCountries ? "&include_countries=true" : ""}`,
         input.bearerToken,
         AnalyticsDeviceBreakdownResponseSchema,
         "device breakdown"

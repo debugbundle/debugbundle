@@ -137,6 +137,38 @@ describe("worker availability checks", () => {
     });
   });
 
+  it("purges retained availability data even when due checks are claimed if purgeRetainedData is enabled", async () => {
+    const check = createClaimedCheck();
+    executeAvailabilityCheckMock.mockResolvedValueOnce(createExecutionResult());
+    const availabilityCheckStore = {
+      claimDueChecks: vi.fn().mockResolvedValue([check]),
+      recordCheckExecution: vi.fn().mockResolvedValue(createRecordedExecution(check)),
+      purgeExpiredResults: vi.fn().mockResolvedValue(12),
+      purgeExpiredDailyRollups: vi.fn().mockResolvedValue(2)
+    };
+
+    const result = await processAvailabilityCheckBatch({
+      availabilityCheckStore: availabilityCheckStore as never,
+      incidentStore: {} as never,
+      incidentLifecycle: { resolveIncidentForOrganization: vi.fn() },
+      queue: { enqueue: vi.fn() } as never,
+      objectStore: { putObject: vi.fn() } as never,
+      lifecycleWebhookPublisher: { publish: vi.fn() } as never,
+      batchSize: 5,
+      concurrency: 2,
+      purgeRetainedData: true,
+      now: new Date("2026-06-15T10:05:00.000Z")
+    });
+
+    expect(result).toEqual(expect.objectContaining({ processed: true, completed_count: 1 }));
+    expect(availabilityCheckStore.purgeExpiredResults).toHaveBeenCalledWith({
+      now: "2026-06-15T10:05:00.000Z"
+    });
+    expect(availabilityCheckStore.purgeExpiredDailyRollups).toHaveBeenCalledWith({
+      now: "2026-06-15T10:05:00.000Z"
+    });
+  });
+
   it("claims and executes due checks in a bounded batch", async () => {
     const checks = [
       createClaimedCheck({ check_id: "11111111-1111-4111-8111-111111111111" }),

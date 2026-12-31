@@ -29,7 +29,12 @@ export function registerReferralFinanceRoutes(
     guard(handler: Handler): Handler;
     audit(
       request: FastifyRequest,
-      input: { user_id: string; organization_id: string; action: string }
+      input: {
+        user_id: string;
+        organization_id: string;
+        action: string;
+        target_id?: string | null;
+      }
     ): void;
   }
 ): void {
@@ -55,12 +60,27 @@ export function registerReferralFinanceRoutes(
           method === "GET" ? "management-read" : "management-write"
         );
         if (!member) return;
-        if (action)
+        if (action) {
+          const paramsObj = (request.params ?? {}) as Record<string, unknown>;
+          const bodyObj =
+            request.body !== null &&
+            typeof request.body === "object" &&
+            !Array.isArray(request.body)
+              ? (request.body as Record<string, unknown>)
+              : {};
+          const targetId =
+            typeof paramsObj["id"] === "string"
+              ? paramsObj["id"]
+              : typeof bodyObj["claim_id"] === "string"
+                ? bodyObj["claim_id"]
+                : null;
           hooks.audit(request, {
             user_id: member.member_id,
             organization_id: member.organization_id,
-            action
+            action,
+            target_id: targetId
           });
+        }
         const service = dependencies.referrals?.finance;
         if (!service) return reply.status(503).send({ error: "program_unavailable" });
         return run(service, member.member_id, request, reply);

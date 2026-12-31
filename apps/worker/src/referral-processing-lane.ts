@@ -1,4 +1,5 @@
 import { createStripeConfig } from "../../../packages/billing/src/stripe-config.js";
+import type { RuntimeLogger } from "../../../packages/runtime-logger/src/index.js";
 import type { Queryable } from "../../../packages/storage/src/types.js";
 import { createReferralReceiptProcessor } from "./referral-receipt-processor.js";
 import { createOfferSignupProcessor } from "./offer-signup-processor.js";
@@ -7,12 +8,14 @@ import { createOfferSignupProcessor } from "./offer-signup-processor.js";
 export function createReferralProcessingLane(input: {
   db: Queryable;
   env: Record<string, string | undefined>;
+  logger?: Pick<RuntimeLogger, "warn">;
 }): (() => Promise<{ processed: boolean }>) | null {
   const provider = createStripeConfig(input.env, { requireWebhookSecret: false });
   const receipts = createReferralReceiptProcessor({
     db: input.db,
     provider,
-    secret: input.env["REFERRAL_SECRET"]
+    secret: input.env["REFERRAL_SECRET"],
+    ...(input.logger ? { logger: input.logger } : {})
   });
   if (!receipts) return null;
   const signup = createOfferSignupProcessor({

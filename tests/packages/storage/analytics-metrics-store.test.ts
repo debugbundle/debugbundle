@@ -697,4 +697,109 @@ describe("analytics metrics store", () => {
       ]);
     }
   });
+
+  it("computes opt-in countries, engagement rates, sentinel filters, and breakdown series", async (): Promise<void> => {
+    const queryMock = vi.fn(async (sqlText: string, params: unknown[]) => {
+      if (sqlText.startsWith("SELECT debugbundle_project_origins"))
+        return { rows: [{ origin_ids: [PROJECT_ID] }] };
+      if (sqlText.includes("SUM(bounces)") && sqlText.includes("FROM analytics_session_rollups")) {
+        expect(sqlText).toContain("NULLIF(dimensions->>'referrer_domain', '') IS NULL");
+        expect(sqlText).toContain("NULLIF(country_code, '') IS NULL");
+        return {
+          rows: [
+            {
+              sessions: "20",
+              pageviews: "50",
+              active_visitors: "15",
+              new_visitors: "10",
+              returning_visitors: "5",
+              exits: "10",
+              bounces: "4",
+              total_duration_ms: "600000"
+            }
+          ]
+        };
+      }
+      if (
+        sqlText.includes("converting_sessions") &&
+        sqlText.includes("FROM analytics_action_rollups")
+      ) {
+        return { rows: [{ conversions: "7", converting_sessions: "5" }] };
+      }
+      if (sqlText.includes("GROUP BY value")) {
+        if (sqlText.includes("country_code")) {
+          return { rows: [{ value: "GB", sessions: "12", pageviews: "30" }] };
+        }
+        return { rows: [] };
+      }
+      if (sqlText.includes("GROUP BY 1, 2")) {
+        return {
+          rows: [
+            {
+              starts_at: "2026-03-01T00:00:00.000Z",
+              segment: "GB",
+              sessions: "12",
+              pageviews: "30",
+              active_visitors: "10",
+              conversions: "3"
+            },
+            {
+              starts_at: "2026-03-01T00:00:00.000Z",
+              segment: "US",
+              sessions: "8",
+              pageviews: "20",
+              active_visitors: "5",
+              conversions: "2"
+            }
+          ]
+        };
+      }
+      if (sqlText.includes("GROUP BY 1")) {
+        return {
+          rows: [
+            {
+              starts_at: "2026-03-01T00:00:00.000Z",
+              sessions: "20",
+              pageviews: "50",
+              active_visitors: "15",
+              conversions: "7"
+            }
+          ]
+        };
+      }
+      void params;
+      throw new Error(`Unhandled SQL: ${sqlText}`);
+    });
+
+    const store = createPostgresAnalyticsMetricsStore({ query: queryMock as Queryable["query"] });
+    const result = await store.getUsageSummary({
+      project_id: PROJECT_ID,
+      from: "2026-03-01T00:00:00.000Z",
+      to: "2026-03-02T00:00:00.000Z",
+      granularity: "day",
+      referrer: "direct",
+      country: "unknown",
+      include_countries: true,
+      include_engagement: true,
+      include_series: true,
+      breakdown_by: "country"
+    });
+
+    expect(result.summary).toMatchObject({
+      bounces: 4,
+      bounce_rate: 0.4,
+      avg_session_duration_ms: 60_000,
+      pages_per_session: 2.5,
+      converting_sessions: 5,
+      conversion_rate: 0.25
+    });
+    expect(result.breakdowns.countries).toEqual([{ value: "GB", sessions: 12, pageviews: 30 }]);
+    expect(result.series?.breakdown).toEqual({
+      by: "country",
+      series: [
+        { value: "GB", sessions: [12], pageviews: [30], active_visitors: [10], conversions: [3] },
+        { value: "US", sessions: [8], pageviews: [20], active_visitors: [5], conversions: [2] }
+      ]
+    });
+  });
 });

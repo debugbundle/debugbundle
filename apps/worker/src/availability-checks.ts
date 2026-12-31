@@ -128,6 +128,8 @@ export interface ProcessAvailabilityChecksInput {
   batchSize?: number;
   concurrency?: number;
   purgeRetainedDataOnNoDue?: boolean;
+  /** Runs the 30-day availability purge even when due checks were claimed in this batch. */
+  purgeRetainedData?: boolean;
   now?: Date;
 }
 
@@ -668,7 +670,7 @@ export async function processAvailabilityCheckBatch(
           .then((check) => (check === null ? [] : [check]));
 
   if (claimed.length === 0) {
-    if (input.purgeRetainedDataOnNoDue !== false) {
+    if (input.purgeRetainedData === true || input.purgeRetainedDataOnNoDue !== false) {
       await input.availabilityCheckStore.purgeExpiredResults({ now: now.toISOString() });
       await input.availabilityCheckStore.purgeExpiredDailyRollups({ now: now.toISOString() });
     }
@@ -760,6 +762,11 @@ export async function processAvailabilityCheckBatch(
       avg_duration_ms: summary.avg_duration_ms ?? null,
       saturated: summary.saturated
     });
+  }
+
+  if (input.purgeRetainedData === true) {
+    await input.availabilityCheckStore.purgeExpiredResults({ now: now.toISOString() });
+    await input.availabilityCheckStore.purgeExpiredDailyRollups({ now: now.toISOString() });
   }
 
   return {

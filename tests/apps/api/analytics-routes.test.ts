@@ -325,35 +325,62 @@ describe("analytics metrics routes", () => {
       summary: "Authorization: Bearer SYNTHETIC_SUMMARY_SECRET",
       evidence: { password: "SYNTHETIC_EVIDENCE_SECRET", sessions: 120 }
     });
-    const app = createDependencies({ analyticsOpportunities: createAnalyticsOpportunitiesDependency({
-      listAnalyticsOpportunitiesForProject: vi.fn().mockResolvedValue({ opportunities: [opportunity], next_cursor: null }),
-      getAnalyticsOpportunityForProject: vi.fn().mockResolvedValue({ opportunity })
-    }) });
+    const app = createDependencies({
+      analyticsOpportunities: createAnalyticsOpportunitiesDependency({
+        listAnalyticsOpportunitiesForProject: vi
+          .fn()
+          .mockResolvedValue({ opportunities: [opportunity], next_cursor: null }),
+        getAnalyticsOpportunityForProject: vi.fn().mockResolvedValue({ opportunity })
+      })
+    });
     const headers = { authorization: "Bearer dbundle_mem_test_token" };
-    const list = await app.inject({ method: "GET", url: `/v1/analytics/opportunities?project_id=${PROJECT_ID}`, headers });
-    const detail = await app.inject({ method: "GET",
-      url: `/v1/analytics/opportunities/${opportunity.opportunity_id}?project_id=${PROJECT_ID}`, headers });
+    const list = await app.inject({
+      method: "GET",
+      url: `/v1/analytics/opportunities?project_id=${PROJECT_ID}`,
+      headers
+    });
+    const detail = await app.inject({
+      method: "GET",
+      url: `/v1/analytics/opportunities/${opportunity.opportunity_id}?project_id=${PROJECT_ID}`,
+      headers
+    });
     expect(list.statusCode).toBe(200);
     expect(detail.statusCode).toBe(200);
     for (const response of [list, detail]) {
       expect(response.body).not.toContain("SYNTHETIC_");
       expect(response.body).toContain("[REDACTED]");
     }
-    expect(detail.json().opportunity.evidence).toMatchObject({ password: "[REDACTED]", sessions: 120 });
+    expect(detail.json().opportunity.evidence).toMatchObject({
+      password: "[REDACTED]",
+      sessions: 120
+    });
   });
 
   it("withholds credential text from retained aggregate route keys", async () => {
     const routes = {
       window: metricsWindow,
-      routes: [{ route_key: "/checkout?token=SYNTHETIC_ROUTE_SECRET", pageviews: 10,
-        unique_sessions: 8, entrances: 3, exits: 2, bounces: 1, linked_incident_sessions: 0 }]
+      routes: [
+        {
+          route_key: "/checkout?token=SYNTHETIC_ROUTE_SECRET",
+          pageviews: 10,
+          unique_sessions: 8,
+          entrances: 3,
+          exits: 2,
+          bounces: 1,
+          linked_incident_sessions: 0
+        }
+      ]
     };
-    const app = createDependencies({ analyticsMetrics: createAnalyticsMetricsDependency({
-      getRouteMetricsForProject: vi.fn().mockResolvedValue(routes)
-    }) });
-    const response = await app.inject({ method: "GET",
+    const app = createDependencies({
+      analyticsMetrics: createAnalyticsMetricsDependency({
+        getRouteMetricsForProject: vi.fn().mockResolvedValue(routes)
+      })
+    });
+    const response = await app.inject({
+      method: "GET",
       url: `/v1/analytics/routes?project_id=${PROJECT_ID}&from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}`,
-      headers: { authorization: "Bearer dbundle_mem_test_token" } });
+      headers: { authorization: "Bearer dbundle_mem_test_token" }
+    });
     expect(response.statusCode).toBe(200);
     expect(response.body).not.toContain("SYNTHETIC_ROUTE_SECRET");
     expect(response.body).toContain("[REDACTED]");
@@ -439,4 +466,128 @@ describe("analytics metrics routes", () => {
     expect(notFound.json()).toEqual({ error: "analytics_opportunity_not_found" });
   });
 
+  it("supports opt-in countries, engagement rates, series breakdown_by, and service input_name aliasing", async () => {
+    const getUsageSummaryForProject = vi.fn().mockResolvedValue({
+      ...createSummary(),
+      summary: {
+        ...createSummary().summary,
+        bounces: 3,
+        bounce_rate: 0.25,
+        avg_session_duration_ms: 45_000,
+        pages_per_session: 2.5,
+        converting_sessions: 4,
+        conversion_rate: 0.2
+      },
+      breakdowns: {
+        ...createSummary().breakdowns,
+        countries: [{ value: "GB", sessions: 10, pageviews: 25 }]
+      },
+      series: {
+        bucket_seconds: 86400,
+        points: [
+          {
+            starts_at: FROM,
+            sessions: 20,
+            pageviews: 50,
+            active_visitors: 18,
+            conversions: 4
+          }
+        ],
+        breakdown: {
+          by: "country",
+          series: [
+            {
+              value: "GB",
+              sessions: [10],
+              pageviews: [25],
+              active_visitors: [9],
+              conversions: [2]
+            }
+          ]
+        }
+      }
+    });
+    const getDeviceBreakdownForProject = vi.fn().mockResolvedValue({
+      window: metricsWindow,
+      device_types: [],
+      browsers: [],
+      os: [],
+      languages: [],
+      countries: [{ value: "GB", sessions: 10, pageviews: 25 }]
+    });
+    const listServices = vi.fn().mockResolvedValue({
+      services: [
+        {
+          service_definition_id: "00000000-0000-4000-8000-000000000999",
+          project_id: PROJECT_ID,
+          origin_project_id: PROJECT_ID,
+          name: "Site",
+          input_name: "debugbundle-site",
+          description: null,
+          repository_url: null,
+          repository_root: null,
+          repository: null,
+          environments: ["production"],
+          created_at: FROM,
+          updated_at: FROM
+        }
+      ],
+      next_cursor: null
+    });
+
+    const app = createDependencies({
+      analyticsMetrics: createAnalyticsMetricsDependency({
+        getUsageSummaryForProject,
+        getDeviceBreakdownForProject
+      }),
+      serviceDefinitions: {
+        list: listServices,
+        get: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn()
+      }
+    });
+    const headers = { authorization: "Bearer dbundle_mem_test_token" };
+
+    const summaryResponse = await app.inject({
+      method: "GET",
+      url: `/v1/analytics/summary?project_id=${PROJECT_ID}&from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&service=debugbundle-site&include_series=true&include_countries=true&include_engagement=true&breakdown_by=country`,
+      headers
+    });
+    expect(summaryResponse.statusCode).toBe(200);
+    expect(summaryResponse.json().summary.conversion_rate).toBe(0.2);
+    expect(summaryResponse.json().breakdowns.countries).toEqual([
+      { value: "GB", sessions: 10, pageviews: 25 }
+    ]);
+    expect(getUsageSummaryForProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        service: "Site",
+        include_series: true,
+        include_countries: true,
+        include_engagement: true,
+        breakdown_by: "country"
+      })
+    );
+
+    const devicesResponse = await app.inject({
+      method: "GET",
+      url: `/v1/analytics/devices?project_id=${PROJECT_ID}&from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&include_countries=true`,
+      headers
+    });
+    expect(devicesResponse.statusCode).toBe(200);
+    expect(devicesResponse.json().countries).toEqual([
+      { value: "GB", sessions: 10, pageviews: 25 }
+    ]);
+    expect(getDeviceBreakdownForProject).toHaveBeenCalledWith(
+      expect.objectContaining({ include_countries: true })
+    );
+
+    const badBreakdown = await app.inject({
+      method: "GET",
+      url: `/v1/analytics/summary?project_id=${PROJECT_ID}&from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&breakdown_by=invalid`,
+      headers
+    });
+    expect(badBreakdown.statusCode).toBe(400);
+    expect(badBreakdown.json()).toEqual({ error: "invalid_query" });
+  });
 });

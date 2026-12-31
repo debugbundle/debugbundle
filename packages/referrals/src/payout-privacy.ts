@@ -11,7 +11,10 @@ export const REFERRAL_PAYOUT_REDACT_FIELDS = [
   "holder",
   "destination",
   "iban",
+  "bic",
+  "routing_number",
   "wisetag",
   "revtag",
+  "paypal",
   "encrypted_details"
 ] as const;

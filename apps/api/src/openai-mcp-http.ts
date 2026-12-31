@@ -4,7 +4,11 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
-import { buildOpenAiProtectedResourceMetadata } from "../../../packages/auth/src/index.js";
+import {
+  buildOpenAiMcpPathProtectedResourceMetadata,
+  buildOpenAiProtectedResourceMetadata
+} from "../../../packages/auth/src/index.js";
+import { isCustomMcpBearerToken } from "./custom-mcp-http.js";
 import { createOpenAiAdmissionGate } from "../../../packages/mcp-core/src/openai-admission.js";
 import {
   OPENAI_TOOL_NAMES,
@@ -56,6 +60,9 @@ export interface OpenAiMcpHttpOptions {
   domainVerificationToken?: string;
   readinessCheck?: () => Promise<void>;
   operationalMonitor?: OpenAiOperationalMonitor;
+  unifiedCustomMcp?: {
+    handlePost(request: FastifyRequest, reply: FastifyReply): Promise<unknown>;
+  };
 }
 
 const OPENAI_TOOL_NAME_SET = new Set<string>(OPENAI_TOOL_NAMES);
@@ -279,6 +286,15 @@ export function registerOpenAiMcpHttpRoutes(
       .send(buildOpenAiProtectedResourceMetadata());
   });
 
+  app.get("/.well-known/oauth-protected-resource/mcp", async (request, reply) => {
+    if (!requireCanonicalHost(request, reply, options.expectedHost)) {
+      return;
+    }
+    return reply
+      .header("Cache-Control", "public, max-age=300")
+      .send(buildOpenAiMcpPathProtectedResourceMetadata());
+  });
+
   app.get("/mcp", async (request, reply) => {
     if (!requireCanonicalHost(request, reply, options.expectedHost)) {
       return;
@@ -414,6 +430,11 @@ export function registerOpenAiMcpHttpRoutes(
         options.operationalMonitor
       );
       return sendBearerChallenge(reply);
+    }
+
+    if (options.unifiedCustomMcp !== undefined && isCustomMcpBearerToken(token)) {
+      await options.unifiedCustomMcp.handlePost(request, reply);
+      return;
     }
 
     let auth: AuthInfo;

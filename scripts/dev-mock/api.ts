@@ -693,11 +693,24 @@ export function createDevMockApi(scenario: PreviewScenario = "storefront") {
       ],
       languages: [{ value: "en", sessions: 500, pageviews: 1420 }]
     };
-    const referrers = [
-      { value: "direct", sessions: 300, pageviews: 900 },
-      { value: "search", sessions: 200, pageviews: 520 }
+    const countries = [
+      { value: "US", sessions: 225, pageviews: 680 },
+      { value: "GB", sessions: 140, pageviews: 420 },
+      { value: "SI", sessions: 85, pageviews: 210 },
+      { value: "DE", sessions: 50, pageviews: 110 }
     ];
-    if (read && route === "/v1/analytics/series") return reply(mockUsageSeries(window));
+    const referrers = [
+      { value: "direct", sessions: 280, pageviews: 840 },
+      { value: "github.com", sessions: 130, pageviews: 360 },
+      { value: "www.google.com", sessions: 90, pageviews: 220 }
+    ];
+    const breakdownBy = (query.get("breakdown_by") ?? undefined) as
+      | import("../../packages/shared-types/src/index.js").AnalyticsBreakdownBy
+      | undefined;
+    if (read && route === "/v1/analytics/series")
+      return reply(
+        mockUsageSeries({ ...window, ...(breakdownBy ? { breakdown_by: breakdownBy } : {}) })
+      );
     if (read && route === "/v1/analytics/summary")
       return reply({
         summary: {
@@ -708,11 +721,29 @@ export function createDevMockApi(scenario: PreviewScenario = "storefront") {
           new_visitors: 300,
           returning_visitors: 120,
           exits: 490,
-          conversions: 82
+          conversions: 82,
+          ...(query.get("include_engagement") === "true"
+            ? {
+                bounces: 118,
+                bounce_rate: 118 / 490,
+                avg_session_duration_ms: 94_000,
+                pages_per_session: 2.84,
+                converting_sessions: 76,
+                conversion_rate: 76 / 500
+              }
+            : {})
         },
-        ...(query.get("include_series") === "true" ? { series: mockUsageSeries(window) } : {}),
+        ...(query.get("include_series") === "true"
+          ? {
+              series: mockUsageSeries({
+                ...window,
+                ...(breakdownBy ? { breakdown_by: breakdownBy } : {})
+              })
+            }
+          : {}),
         breakdowns: {
           ...devices,
+          ...(query.get("include_countries") === "true" ? { countries } : {}),
           referrers,
           auth_states: [{ value: "anonymous", sessions: 400, pageviews: 1200 }]
         }
@@ -730,7 +761,12 @@ export function createDevMockApi(scenario: PreviewScenario = "storefront") {
           linked_incident_sessions: i === 2 ? 12 : 0
         }))
       });
-    if (read && route === "/v1/analytics/devices") return reply({ window, ...devices });
+    if (read && route === "/v1/analytics/devices")
+      return reply({
+        window,
+        ...devices,
+        ...(query.get("include_countries") === "true" ? { countries } : {})
+      });
     if (read && route === "/v1/analytics/referrers")
       return reply({ window, referrers, utm_sources: [], utm_mediums: [], utm_campaigns: [] });
     if (read && route === "/v1/analytics/funnels") return reply({ window, funnels: [] });

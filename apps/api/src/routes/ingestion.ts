@@ -69,6 +69,7 @@ import { redactEvent } from "../api-helpers.js";
 import { parseCompatibleIngestionRequest } from "../ingestion-request-compatibility.js";
 import { isProjectTokenOriginAllowed } from "../project-token-origins.js";
 import {
+  extractTrustedEdgeCountryCode,
   isAnalyticsEventCandidate,
   parseAnalyticsEventCandidate,
   selectAcceptedAnalyticsEvents,
@@ -90,7 +91,13 @@ type ValidDebugEvent = { index: number; event: ReturnType<typeof redactEvent> };
 
 const DEFAULT_INGESTION_PERSIST_CONCURRENCY = 6;
 
-export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiDependencies): void {
+export function registerIngestionRoutes(
+  app: FastifyInstance,
+  dependencies: ApiDependencies,
+  options: {
+    trustedProxyPolicy?: false | ((address: string, hop: number) => boolean);
+  } = {}
+): void {
   app.post(
     "/v1/events",
     {
@@ -369,6 +376,21 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
         typeof request.headers["user-agent"] === "string"
           ? request.headers["user-agent"]
           : undefined;
+      const requestSecChUa =
+        typeof request.headers["sec-ch-ua"] === "string" ? request.headers["sec-ch-ua"] : undefined;
+      const requestPurpose =
+        typeof request.headers["purpose"] === "string" ? request.headers["purpose"] : undefined;
+      const requestSecPurpose =
+        typeof request.headers["sec-purpose"] === "string"
+          ? request.headers["sec-purpose"]
+          : undefined;
+      const isTrustedEdgePeer =
+        typeof options.trustedProxyPolicy === "function" &&
+        typeof request.socket?.remoteAddress === "string" &&
+        options.trustedProxyPolicy(request.socket.remoteAddress, 0);
+      const edgeCountryCode = isTrustedEdgePeer
+        ? extractTrustedEdgeCountryCode(request.headers)
+        : null;
       const analyticsSelection = await selectAcceptedAnalyticsEvents({
         dependencies,
         events: validAnalyticsEvents,
@@ -376,7 +398,11 @@ export function registerIngestionRoutes(app: FastifyInstance, dependencies: ApiD
         organizationPlan: project.organization_plan,
         projectId: project.canonical_project_id ?? project.project_id,
         analyticsAvailable: caps.analytics_bundle,
-        userAgent: requestUserAgent
+        userAgent: requestUserAgent,
+        secChUa: requestSecChUa,
+        purpose: requestPurpose,
+        secPurpose: requestSecPurpose,
+        edgeCountryCode
       });
       errors.push(...analyticsSelection.errors);
       let acceptedAnalyticsEvents = analyticsSelection.acceptedEvents;

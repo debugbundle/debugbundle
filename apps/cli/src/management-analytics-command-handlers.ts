@@ -1,10 +1,12 @@
 import {
+  AnalyticsBreakdownBySchema,
   AnalyticsFlowDefinitionInputSchema,
   AnalyticsBundleAnalysisKindSchema,
   AnalyticsBundleSeveritySchema,
   AnalyticsOpportunityBundleStatusSchema,
   AnalyticsSavedFunnelCreateSchema,
   AnalyticsSavedFunnelUpdateSchema,
+  type AnalyticsBreakdownBy,
   type AnalyticsBundleAnalysisKind,
   type AnalyticsSettingsUpdate
 } from "../../../packages/shared-types/src/index.js";
@@ -73,6 +75,14 @@ function readFloatOption(parsedArgv: ParsedArgv, optionName: string): number | u
   }
 
   return value;
+}
+
+function readAnalyticsBreakdownBy(parsedArgv: ParsedArgv): AnalyticsBreakdownBy | undefined {
+  const raw = readStringOption(parsedArgv, "breakdown-by");
+  if (raw === undefined) return undefined;
+  const parsed = AnalyticsBreakdownBySchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  throw new CliInputError("Invalid value for --breakdown-by.");
 }
 
 function readAnalyticsSeverity(parsedArgv: ParsedArgv): "low" | "medium" | "high" | undefined {
@@ -385,7 +395,10 @@ export async function handleAnalyticsCommand(
       "service",
       "environment",
       ...(resource === "filter-options" ? [] : ANALYTICS_METRIC_FILTER_OPTIONS),
-      ...(resource === "summary" ? ["include-series"] : []),
+      ...(resource === "summary"
+        ? ["include-series", "include-countries", "include-engagement", "breakdown-by"]
+        : []),
+      ...(resource === "devices" ? ["include-countries"] : []),
       "limit",
       "auth-file",
       "json"
@@ -405,8 +418,18 @@ export async function handleAnalyticsCommand(
       service: readStringOption(parsedArgv, "service"),
       environment: readStringOption(parsedArgv, "environment"),
       ...readAnalyticsMetricFilters(parsedArgv),
-      ...(resource === "summary" && readBooleanOption(parsedArgv, "include-series")
+      ...(resource === "summary" && readBooleanOption(parsedArgv, "include-series") === true
         ? { includeSeries: true }
+        : {}),
+      ...((resource === "summary" || resource === "devices") &&
+      readBooleanOption(parsedArgv, "include-countries") === true
+        ? { includeCountries: true }
+        : {}),
+      ...(resource === "summary" && readBooleanOption(parsedArgv, "include-engagement") === true
+        ? { includeEngagement: true }
+        : {}),
+      ...(resource === "summary" && readAnalyticsBreakdownBy(parsedArgv) !== undefined
+        ? { breakdownBy: readAnalyticsBreakdownBy(parsedArgv) }
         : {}),
       limit: readIntegerOption(parsedArgv, "limit")
     });

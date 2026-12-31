@@ -1,5 +1,8 @@
 import { pruneOfferTransientState } from "./offer-transient-retention.js";
-import { pruneExpiredOperationalRecords } from "./operational-retention.js";
+import {
+  pruneExpiredAvailabilityData,
+  pruneExpiredOperationalRecords
+} from "./operational-retention.js";
 import { pruneRequestRouteEvidence } from "./request-route-evidence-store.js";
 import { createPostgresCaptureRuleThresholdStore } from "./capture-rule-threshold-store.js";
 import { createPostgresNoiseShieldStore } from "./noise-shield-store.js";
@@ -174,6 +177,7 @@ export function createPostgresRetentionStore(db: Queryable): RetentionStore {
       );
     },
     pruneExpiredOrganizationCredentials: (input) => pruneExpiredOrganizationCredentials(db, input),
+    pruneExpiredAvailabilityData: (input) => pruneExpiredAvailabilityData(db, input),
     pruneExpiredOperationalRecords: (input) => pruneExpiredOperationalRecords(db, input),
     async pruneExpiredBrowserRecoveryEvents(input) {
       const result = await db.query(
@@ -705,6 +709,7 @@ export function createRetentionCleanupService(input: {
         "pruneExpiredReportAvailability",
         "pruneExpiredReportSourceText",
         "pruneOfferTransientState",
+        "pruneExpiredAvailabilityData",
         "pruneExpiredOperationalRecords"
       ] as const) {
         if (input.retentionStore[method] === undefined) continue;

@@ -426,7 +426,10 @@ export function registerAnalyticsRoutes(app: FastifyInstance, dependencies: ApiD
 
   app.get("/v1/analytics/summary", async (request, reply) => {
     const input = await requireAnalyticsMetricsQuery(request, reply, dependencies, {
-      acceptSeries: true
+      acceptSeries: true,
+      acceptCountries: true,
+      acceptEngagement: true,
+      acceptBreakdown: true
     });
     if (input === null) {
       return;
@@ -437,22 +440,28 @@ export function registerAnalyticsRoutes(app: FastifyInstance, dependencies: ApiD
       ...(input.include_series
         ? {
             include_series: true,
+            ...(input.breakdown_by ? { breakdown_by: input.breakdown_by } : {}),
             ...(input.origin_project_ids ? { origin_project_ids: input.origin_project_ids } : {})
           }
-        : {})
+        : {}),
+      ...(input.include_countries ? { include_countries: true } : {}),
+      ...(input.include_engagement ? { include_engagement: true } : {})
     });
 
     return sendProjectedAnalyticsRead(reply, summary, AnalyticsUsageSummaryResponseSchema);
   });
 
   app.get("/v1/analytics/series", async (request, reply) => {
-    const input = await requireAnalyticsMetricsQuery(request, reply, dependencies);
+    const input = await requireAnalyticsMetricsQuery(request, reply, dependencies, {
+      acceptBreakdown: true
+    });
     if (input === null) return;
     const metrics = dependencies.analyticsMetrics;
     if (!metrics?.getUsageSeriesForProject)
       return reply.status(503).send({ error: "analytics_series_unavailable" });
     const series = await metrics.getUsageSeriesForProject({
       ...toMetricsInput(input),
+      ...(input.breakdown_by ? { breakdown_by: input.breakdown_by } : {}),
       ...(input.origin_project_ids ? { origin_project_ids: input.origin_project_ids } : {})
     });
     return sendProjectedAnalyticsRead(reply, series, AnalyticsUsageSeriesSchema);
@@ -485,14 +494,17 @@ export function registerAnalyticsRoutes(app: FastifyInstance, dependencies: ApiD
   });
 
   app.get("/v1/analytics/devices", async (request, reply) => {
-    const input = await requireAnalyticsMetricsQuery(request, reply, dependencies);
+    const input = await requireAnalyticsMetricsQuery(request, reply, dependencies, {
+      acceptCountries: true
+    });
     if (input === null) {
       return;
     }
 
-    const devices = await dependencies.analyticsMetrics!.getDeviceBreakdownForProject(
-      toMetricsInput(input)
-    );
+    const devices = await dependencies.analyticsMetrics!.getDeviceBreakdownForProject({
+      ...toMetricsInput(input),
+      ...(input.include_countries ? { include_countries: true } : {})
+    });
 
     return sendProjectedAnalyticsRead(reply, devices, AnalyticsDeviceBreakdownResponseSchema);
   });

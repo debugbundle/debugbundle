@@ -323,6 +323,10 @@ export function createApiDependencies(input: CreateApiDependenciesInput): Defaul
         finance: referrals.finance,
         ...(input.referralPayoutEncryptionKey
           ? { encryptionKey: input.referralPayoutEncryptionKey }
+          : {}),
+        ...(input.referralConfig ? { referralSecret: input.referralConfig.secret } : {}),
+        ...(input.objectStore
+          ? { objectStoreWriter: input.objectStore, objectStoreReader: input.objectStore }
           : {})
       })
     : undefined;

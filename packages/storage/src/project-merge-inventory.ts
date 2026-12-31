@@ -1,6 +1,7 @@
 import { REFERRAL_BENEFIT_TABLES } from "./referral-benefit-schema.js";
 import { OFFER_PROGRAMME_TABLES } from "./offer-programme-schema.js";
 import { PAYOUT_PREFERENCE_TABLES } from "./payout-preference-schema.js";
+import { PAYOUT_SYSTEM_TABLES } from "./payout-system-schema.js";
 import { CREATOR_EMAIL_TABLES } from "./creator-email-schema.js";
 import { REPORT_HEALTH_TABLES } from "./report-health-schema.js";
 import { REPORT_COLLECTOR_TABLES } from "./report-collector-schema.js";
@@ -137,6 +138,7 @@ export const PROJECT_MERGE_TABLE_DISPOSITIONS = {
     ...OFFER_PROGRAMME_TABLES,
     "referral_link_visits",
     ...PAYOUT_PREFERENCE_TABLES,
+    ...PAYOUT_SYSTEM_TABLES,
     ...CREATOR_EMAIL_TABLES,
     "account_analytics_accounts",
     "account_deletion_challenges",

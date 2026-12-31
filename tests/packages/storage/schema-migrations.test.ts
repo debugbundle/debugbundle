@@ -12,6 +12,7 @@ import { NOISE_SHIELD_MIGRATION } from "../../../packages/storage/src/noise-shie
 import { PROJECT_ICON_MIGRATION } from "../../../packages/storage/src/project-icon-schema.js";
 import { CORE_EFFICIENCY_AND_CONTEXT_MIGRATION } from "../../../packages/storage/src/core-efficiency-and-context-schema.js";
 import { CUSTOM_MCP_OAUTH_MIGRATION } from "../../../packages/storage/src/custom-mcp-oauth-schema.js";
+import { CUSTOM_MCP_OAUTH_UNIFY_MIGRATION } from "../../../packages/storage/src/custom-mcp-oauth-unify-schema.js";
 import { INGESTION_ANALYTICS_RETENTION_MIGRATION } from "../../../packages/storage/src/ingestion-analytics-retention-schema.js";
 import { INCIDENT_TRENDS_MIGRATION } from "../../../packages/storage/src/incident-trends-schema.js";
 import { REQUEST_ROUTE_EVIDENCE_MIGRATION } from "../../../packages/storage/src/request-route-evidence-schema.js";
@@ -20,6 +21,10 @@ import { ALERT_ENVIRONMENT_MIGRATION } from "../../../packages/storage/src/alert
 import { OFFER_PROGRAMME_MIGRATION } from "../../../packages/storage/src/offer-programme-schema.js";
 import { OFFER_PUBLICATION_MIGRATION } from "../../../packages/storage/src/offer-publication-migration.js";
 import { PAYOUT_PREFERENCE_MIGRATION } from "../../../packages/storage/src/payout-preference-schema.js";
+import {
+  PAYOUT_SYSTEM_MIGRATION,
+  payoutSystemSchemaAvailable
+} from "../../../packages/storage/src/payout-system-schema.js";
 import { CREATOR_EMAIL_MIGRATION } from "../../../packages/storage/src/creator-email-schema.js";
 import { REFERRAL_VISIT_MIGRATION } from "../../../packages/storage/src/referral-visit-schema.js";
 import { CAPTURE_RULE_THRESHOLD_MIGRATION } from "../../../packages/storage/src/capture-rule-threshold-schema.js";
@@ -505,7 +510,9 @@ describe("storage schema migrations", () => {
       PROJECT_ICON_MIGRATION.id,
       CORE_EFFICIENCY_AND_CONTEXT_MIGRATION.id,
       CUSTOM_MCP_OAUTH_MIGRATION.id,
-      INGESTION_ANALYTICS_RETENTION_MIGRATION.id
+      INGESTION_ANALYTICS_RETENTION_MIGRATION.id,
+      CUSTOM_MCP_OAUTH_UNIFY_MIGRATION.id,
+      PAYOUT_SYSTEM_MIGRATION.id
     ]);
     expect(result.already_applied).toEqual(
       STORAGE_SCHEMA_MIGRATIONS.filter(
@@ -535,7 +542,9 @@ describe("storage schema migrations", () => {
             PROJECT_ICON_MIGRATION.id,
             CORE_EFFICIENCY_AND_CONTEXT_MIGRATION.id,
             CUSTOM_MCP_OAUTH_MIGRATION.id,
-            INGESTION_ANALYTICS_RETENTION_MIGRATION.id
+            INGESTION_ANALYTICS_RETENTION_MIGRATION.id,
+            CUSTOM_MCP_OAUTH_UNIFY_MIGRATION.id,
+            PAYOUT_SYSTEM_MIGRATION.id
           ].includes(migration.id)
       ).map((migration) => migration.id)
     );
@@ -552,6 +561,31 @@ describe("storage schema migrations", () => {
         "ALTER TABLE github_dispatch_deliveries RENAME COLUMN incident_fingerprint TO target_fingerprint"
       ),
       []
+    );
+  });
+
+  it("adds payout evidence, cancellation archive, payout email outbox and dismissal tables via an ordered migration and fails closed when incomplete", async (): Promise<void> => {
+    const migration = STORAGE_SCHEMA_MIGRATIONS.find(
+      (entry) => entry.id === PAYOUT_SYSTEM_MIGRATION.id
+    );
+    expect(migration).toBeDefined();
+    const sql = migration!.statements.join("\n");
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS referral_payout_cancelled_entries");
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS referral_payout_evidence");
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS referral_payout_email_deliveries");
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS referral_reconciliation_dismissals");
+    expect(sql).toContain("'paypal','us_ach'");
+    expect(sql).toContain("cancelled_at");
+    expect(sql).toContain("settled_currency");
+    expect(sql).not.toMatch(/DELETE FROM|TRUNCATE|DROP TABLE/);
+
+    const missingQuery = vi.fn().mockResolvedValueOnce({ rows: [{ ready: false }] });
+    await expect(payoutSystemSchemaAvailable({ query: missingQuery } as Queryable)).resolves.toBe(
+      false
+    );
+    const presentQuery = vi.fn().mockResolvedValueOnce({ rows: [{ ready: true }] });
+    await expect(payoutSystemSchemaAvailable({ query: presentQuery } as Queryable)).resolves.toBe(
+      true
     );
   });
 

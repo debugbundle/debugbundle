@@ -65,6 +65,22 @@ export function parseArgv(argv: string[]): ParsedArgv {
       continue;
     }
 
+    if (
+      token === "--include-series" ||
+      token === "--include-countries" ||
+      token === "--include-engagement"
+    ) {
+      const optionName = token.slice(2);
+      const nextToken = argv[index + 1];
+      if (nextToken === "true" || nextToken === "false") {
+        options.set(optionName, nextToken === "true");
+        index += 1;
+      } else {
+        options.set(optionName, true);
+      }
+      continue;
+    }
+
     if (token === "--source-maps") {
       const nextToken = argv[index + 1];
       if (nextToken !== undefined && !nextToken.startsWith("--") && nextToken.length > 0) {
@@ -204,11 +220,14 @@ export function readWeeklyReportDayOfWeekOption(
 
 export function readBooleanOption(parsedArgv: ParsedArgv, optionName: string): boolean | undefined {
   const value = parsedArgv.options.get(optionName);
-  if (value !== true) {
-    return undefined;
+  if (value === true || value === "true") {
+    return true;
+  }
+  if (value === false || value === "false") {
+    return false;
   }
 
-  return true;
+  return undefined;
 }
 
 export function readLimitOption(parsedArgv: ParsedArgv): number | undefined {

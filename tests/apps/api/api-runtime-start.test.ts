@@ -166,8 +166,10 @@ describe("api runtime start", () => {
     });
 
     // Startup validates each installed guard alongside the ordered ledger.
-    expect(queryMock).toHaveBeenCalledTimes(49);
+    expect(queryMock).toHaveBeenCalledTimes(51);
     for (const guard of [
+      "referral_payout_evidence_guard",
+      "custom_oauth_grants_resource_allowed_check",
       "availability_check_results_completed_at_idx",
       "custom_oauth_refresh_tokens_one_current_family_idx",
       "referral_creator_email_deliveries",
@@ -245,6 +247,36 @@ describe("api runtime start", () => {
         ANALYTICS_HASH_SECRET: "test-analytics-secret"
       })
     ).rejects.toThrow("ingestion_analytics_retention_schema_incomplete");
+    expect(listenMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to listen when payout system storage is incomplete despite a complete ledger", async () => {
+    queryMock.mockImplementation(async (sql: string) =>
+      sql.includes("referral_payout_evidence_guard")
+        ? { rows: [{ ready: false }] }
+        : buildMigratedRuntimeSchemaRows(sql)
+    );
+    await expect(
+      startApiServerFromEnv({
+        DEBUGBUNDLE_PROBE_TRIGGER_SECRET: "test-probe-secret",
+        ANALYTICS_HASH_SECRET: "test-analytics-secret"
+      })
+    ).rejects.toThrow("payout_system_schema_incomplete");
+    expect(listenMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to listen when custom MCP OAuth unified resource migration is incomplete despite a complete ledger", async () => {
+    queryMock.mockImplementation(async (sql: string) =>
+      sql.includes("custom_oauth_grants_resource_allowed_check")
+        ? { rows: [{ ready: false }] }
+        : buildMigratedRuntimeSchemaRows(sql)
+    );
+    await expect(
+      startApiServerFromEnv({
+        DEBUGBUNDLE_PROBE_TRIGGER_SECRET: "test-probe-secret",
+        ANALYTICS_HASH_SECRET: "test-analytics-secret"
+      })
+    ).rejects.toThrow("custom_mcp_oauth_unify_schema_incomplete");
     expect(listenMock).not.toHaveBeenCalled();
   });
 

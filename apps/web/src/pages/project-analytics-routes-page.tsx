@@ -1,3 +1,4 @@
+import { AnalyticsFilterToggleButton } from "../components/system/analytics-filter-toggle-button.js";
 import { TablePlaceholder } from "../components/system/loading-placeholders.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import { WaypointsIcon } from "lucide-react";
@@ -31,9 +32,14 @@ import { cn } from "../lib/utils.js";
 import type { ProjectAnalyticsContext } from "./project-analytics-layout.js";
 
 const INTEGER_FORMAT = new Intl.NumberFormat();
+const PERCENT_FORMAT = new Intl.NumberFormat(undefined, {
+  style: "percent",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1
+});
 
 export function ProjectAnalyticsRoutesPage(): JSX.Element {
-  const { projectId, query } = useOutletContext<ProjectAnalyticsContext>();
+  const { projectId, query, toggleDimensionFilter } = useOutletContext<ProjectAnalyticsContext>();
   const queryKey = JSON.stringify(query);
   const cacheKey = `/v1/analytics/routes?project=${projectId}&query=${queryKey}`;
   const initialCached = peekCachedView<ProjectAnalyticsRouteMetricsResponse>(cacheKey);
@@ -142,6 +148,7 @@ export function ProjectAnalyticsRoutesPage(): JSX.Element {
                 <TableHead className="text-right">Entrances</TableHead>
                 <TableHead className="text-right">Exits</TableHead>
                 <TableHead className="text-right">Bounces</TableHead>
+                <TableHead className="text-right">Bounce rate</TableHead>
                 <TableHead className="text-right">Incident-linked sessions</TableHead>
               </TableRow>
             </TableHeader>
@@ -149,13 +156,28 @@ export function ProjectAnalyticsRoutesPage(): JSX.Element {
               {response.routes.map((route) => (
                 <TableRow key={route.route_key}>
                   <TableCell className="max-w-72 truncate font-mono text-xs">
-                    {route.route_key}
+                    {toggleDimensionFilter ? (
+                      <AnalyticsFilterToggleButton
+                        active={query.route === route.route_key}
+                        filterLabel="route"
+                        displayValue={route.route_key}
+                        mono
+                        onToggle={() => toggleDimensionFilter("route", route.route_key)}
+                      />
+                    ) : (
+                      route.route_key
+                    )}
                   </TableCell>
                   <MetricCell value={route.pageviews} />
                   <MetricCell value={route.unique_sessions} />
                   <MetricCell value={route.entrances} />
                   <MetricCell value={route.exits} />
                   <MetricCell value={route.bounces} />
+                  <TableCell className="text-right tabular-nums">
+                    {route.exits > 0
+                      ? PERCENT_FORMAT.format(Math.min(1, route.bounces / route.exits))
+                      : "—"}
+                  </TableCell>
                   <MetricCell value={route.linked_incident_sessions} />
                 </TableRow>
               ))}

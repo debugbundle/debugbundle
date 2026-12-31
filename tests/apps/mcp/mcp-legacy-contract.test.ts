@@ -81,7 +81,27 @@ function addOptionalProjectInputs(name: string, schema: unknown): void {
     update_alert: { projectScope: scope, environments },
     create_health_check: { incidentSeverity },
     update_health_check: { incidentSeverity },
-    get_usage_summary: { includeSeries: { type: "boolean" } },
+    get_usage_summary: {
+      includeSeries: { type: "boolean" },
+      includeCountries: { type: "boolean" },
+      includeEngagement: { type: "boolean" },
+      breakdownBy: {
+        enum: [
+          "service",
+          "referrer",
+          "country",
+          "language",
+          "device_type",
+          "browser",
+          "os",
+          "auth_state"
+        ],
+        type: "string"
+      }
+    },
+    get_device_breakdown: {
+      includeCountries: { type: "boolean" }
+    },
     get_incident_context: { compact: { type: "boolean" } },
     // FR-ALT-03 / AC-ALT-SCOPE: opt-in read metadata leaves every old call and
     // default response unchanged. Keep the frozen fixture itself intact.
@@ -179,6 +199,18 @@ describe("legacy MCP and OpenClaw contract", () => {
     ]) {
       expect(tool.description).toBe("Update the capture policy for a project.");
       tool.description = "Update the capture policy and Noise Shield toggles for a project.";
+    }
+    for (const tool of [
+      expected.tools.result.tools.find((item) => item.name === "get_device_breakdown")!,
+      expected.openClaw.tools.find(
+        (item) => item.openClawToolName === "debugbundle_get_device_breakdown"
+      )!
+    ]) {
+      expect(tool.description).toBe(
+        "Get aggregate AnalyticsBundle device, browser, OS, and language breakdowns."
+      );
+      tool.description =
+        "Get aggregate AnalyticsBundle device, browser, OS, language, and optional country breakdowns.";
     }
     for (const tool of expected.tools.result.tools)
       addOptionalProjectInputs(tool.name, tool.inputSchema);

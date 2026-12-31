@@ -238,6 +238,23 @@ export function CountLineChart({
   );
 }
 
+function resolveCanvasColor(
+  style: CSSStyleDeclaration,
+  rawColor: string | undefined,
+  fallbackVar: string
+): string {
+  if (rawColor === undefined) {
+    return style.getPropertyValue(fallbackVar).trim();
+  }
+  const cssVarMatch = /^var\((--[^),]+)\)$/.exec(rawColor.trim());
+  if (cssVarMatch !== null) {
+    return (
+      style.getPropertyValue(cssVarMatch[1]!).trim() || style.getPropertyValue(fallbackVar).trim()
+    );
+  }
+  return rawColor;
+}
+
 function drawChart(
   canvas: HTMLCanvasElement,
   dates: readonly string[],
@@ -301,8 +318,11 @@ function drawChart(
 
   const markerRadius = detailed && dates.length <= 14 ? 3 : 2;
   for (const [index, dataset] of series.entries()) {
-    const colour =
-      dataset.color ?? style.getPropertyValue(index === 0 ? "--chart-2" : "--foreground").trim();
+    const colour = resolveCanvasColor(
+      style,
+      dataset.color,
+      index === 0 ? "--chart-2" : "--foreground"
+    );
     context.strokeStyle = colour;
     context.fillStyle = colour;
     context.lineWidth = 2;

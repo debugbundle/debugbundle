@@ -4,6 +4,7 @@ import {
   AnalyticsFilterOptionsQuerySchema,
   AnalyticsFilterOptionsResponseSchema,
   AnalyticsActionMetricsResponseSchema,
+  AnalyticsBreakdownBySchema,
   AnalyticsBundleV1Schema,
   AnalyticsBundleGenerationsListResponseSchema,
   AnalyticsBundleGenerationStatusSchema,
@@ -469,7 +470,10 @@ export function createAnalyticsMetricOpenApiOperations(options: {
       tags: ["Analytics"],
       security: options.anyMemberAuth,
       query: AnalyticsSummaryQuerySchema.extend({
-        include_series: z.enum(["true", "false"]).optional()
+        include_series: z.enum(["true", "false"]).optional(),
+        include_countries: z.enum(["true", "false"]).optional(),
+        include_engagement: z.enum(["true", "false"]).optional(),
+        breakdown_by: AnalyticsBreakdownBySchema.optional()
       }),
       responses: {
         "200": {
@@ -486,7 +490,9 @@ export function createAnalyticsMetricOpenApiOperations(options: {
       summary: "Get bounded project analytics time buckets without a usage summary",
       tags: ["Analytics"],
       security: options.anyMemberAuth,
-      query: AnalyticsSummaryQuerySchema,
+      query: AnalyticsSummaryQuerySchema.extend({
+        breakdown_by: AnalyticsBreakdownBySchema.optional()
+      }),
       responses: {
         "200": {
           description: "Analytics usage time series.",
@@ -515,7 +521,9 @@ export function createAnalyticsMetricOpenApiOperations(options: {
       summary: "Get aggregate AnalyticsBundle device metrics for a project",
       tags: ["Analytics"],
       security: options.anyMemberAuth,
-      query: AnalyticsSummaryQuerySchema,
+      query: AnalyticsSummaryQuerySchema.extend({
+        include_countries: z.enum(["true", "false"]).optional()
+      }),
       responses: {
         "200": {
           description: "Analytics device, browser, OS, and language metrics.",

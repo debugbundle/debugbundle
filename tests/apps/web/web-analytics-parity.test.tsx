@@ -234,7 +234,7 @@ it("applies custom UTC windows, hourly granularity and all supported dimension f
     "Device type": "Mobile",
     "Operating system": "Linux",
     Language: "sl",
-    Referrer: "direct",
+    Referrer: "Direct",
     "UTM source": "mail",
     "UTM medium": "email",
     "UTM campaign": "launch"
@@ -243,7 +243,7 @@ it("applies custom UTC windows, hourly granularity and all supported dimension f
   fireEvent.change(within(panel).getByLabelText("Metric limit"), { target: { value: "50" } });
   await chooseSelectOption(user, "Authentication state", "Authenticated");
   await chooseSelectOption(user, "Browser", "Firefox");
-  await chooseSelectOption(user, "Country", "SI");
+  await chooseSelectOption(user, "Country", "Slovenia (SI)");
   await chooseSelectOption(user, "Custom dimension: plan", "team");
   await chooseSelectOption(user, "Granularity", "Hourly");
   await user.click(within(panel).getByRole("button", { name: "Apply filters" }));

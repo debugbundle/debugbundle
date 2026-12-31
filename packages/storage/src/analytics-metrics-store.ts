@@ -1,6 +1,6 @@
 import {
   readSummaryTotals,
-  readConversionTotal,
+  readConversionSummary,
   readSegments,
   readJourneyPatternSampleIds,
   buildAnalyticsRollupWhere,
@@ -24,6 +24,7 @@ import {
   AnalyticsFunnelAnalysisResponseSchema,
   AnalyticsFunnelsResponseSchema,
   AnalyticsJourneyPatternsResponseSchema,
+  type AnalyticsBreakdownBy,
   type AnalyticsIncidentImpactResponse,
   AnalyticsReferrerMetricsResponseSchema,
   AnalyticsRouteMetricsResponseSchema,
@@ -86,14 +87,21 @@ export interface AnalyticsIncidentImpactReadOptions extends AnalyticsJourneyPatt
 
 export interface AnalyticsMetricsStore {
   getUsageSummary(
-    input: AnalyticsUsageSummaryInput & { include_series?: boolean | undefined }
+    input: AnalyticsUsageSummaryInput & {
+      include_series?: boolean | undefined;
+      include_countries?: boolean | undefined;
+      include_engagement?: boolean | undefined;
+      breakdown_by?: AnalyticsBreakdownBy | undefined;
+    }
   ): Promise<AnalyticsUsageSummaryResponse>;
   getRouteMetrics(input: AnalyticsRouteContextInput): Promise<AnalyticsRouteMetricsResponse>;
   getJourneyPatterns(
     input: AnalyticsRouteContextInput,
     options?: AnalyticsJourneyPatternReadOptions
   ): Promise<AnalyticsJourneyPatternsResponse>;
-  getDeviceBreakdown(input: AnalyticsUsageSummaryInput): Promise<AnalyticsDeviceBreakdownResponse>;
+  getDeviceBreakdown(
+    input: AnalyticsUsageSummaryInput & { include_countries?: boolean | undefined }
+  ): Promise<AnalyticsDeviceBreakdownResponse>;
   getReferrerMetrics(input: AnalyticsUsageSummaryInput): Promise<AnalyticsReferrerMetricsResponse>;
   getActionMetrics(input: AnalyticsUsageSummaryInput): Promise<AnalyticsActionMetricsResponse>;
   listFunnels(input: AnalyticsUsageSummaryInput): Promise<AnalyticsFunnelsResponse>;
@@ -109,17 +117,41 @@ export function createPostgresAnalyticsMetricsStore(db: Queryable): AnalyticsMet
     async getUsageSummary(input) {
       const limit = normalizeLimit(input.limit);
       const totals = await readSummaryTotals(db, input);
-      const conversions = await readConversionTotal(db, input);
-      const [deviceTypes, browsers, os, languages, referrers, authStates, series] =
+      const conversionSummary = await readConversionSummary(db, input);
+      const [deviceTypes, browsers, os, languages, countries, referrers, authStates, series] =
         await Promise.all([
           readSegments(db, input, "device_types", limit),
           readSegments(db, input, "browsers", limit),
           readSegments(db, input, "os", limit),
           readSegments(db, input, "languages", limit),
+          input.include_countries ? readSegments(db, input, "countries", limit) : undefined,
           readSegments(db, input, "referrers", limit),
           readSegments(db, input, "auth_states", limit),
-          input.include_series ? readAnalyticsOverviewSeries(db, input) : undefined
+          input.include_series
+            ? readAnalyticsOverviewSeries(db, {
+                ...input,
+                ...(input.breakdown_by ? { breakdown_by: input.breakdown_by } : {})
+              })
+            : undefined
         ]);
+
+      const boundedConvertingSessions = Math.min(
+        totals.sessions,
+        conversionSummary.converting_sessions
+      );
+      const engagementFields = input.include_engagement
+        ? {
+            bounces: totals.bounces,
+            bounce_rate: totals.exits > 0 ? Math.min(1, totals.bounces / totals.exits) : null,
+            avg_session_duration_ms:
+              totals.exits > 0 ? Math.round(totals.total_duration_ms / totals.exits) : null,
+            pages_per_session:
+              totals.sessions > 0 ? Number((totals.pageviews / totals.sessions).toFixed(2)) : 0,
+            converting_sessions: boundedConvertingSessions,
+            conversion_rate:
+              totals.sessions > 0 ? Math.min(1, boundedConvertingSessions / totals.sessions) : 0
+          }
+        : {};
 
       return AnalyticsUsageSummaryResponseSchema.parse({
         summary: {
@@ -135,7 +167,8 @@ export function createPostgresAnalyticsMetricsStore(db: Queryable): AnalyticsMet
           new_visitors: totals.new_visitors,
           returning_visitors: totals.returning_visitors,
           exits: totals.exits,
-          conversions,
+          conversions: conversionSummary.conversions,
+          ...engagementFields,
           ...(await readAnalyticsOriginScope(db, input.project_id, input.origin_project_ids))
         },
         ...(series === undefined ? {} : { series }),
@@ -144,6 +177,7 @@ export function createPostgresAnalyticsMetricsStore(db: Queryable): AnalyticsMet
           browsers,
           os,
           languages,
+          ...(countries === undefined ? {} : { countries }),
           referrers,
           auth_states: authStates
         }
@@ -239,11 +273,12 @@ export function createPostgresAnalyticsMetricsStore(db: Queryable): AnalyticsMet
 
     async getDeviceBreakdown(input) {
       const limit = normalizeLimit(input.limit);
-      const [deviceTypes, browsers, os, languages] = await Promise.all([
+      const [deviceTypes, browsers, os, languages, countries] = await Promise.all([
         readSegments(db, input, "device_types", limit),
         readSegments(db, input, "browsers", limit),
         readSegments(db, input, "os", limit),
-        readSegments(db, input, "languages", limit)
+        readSegments(db, input, "languages", limit),
+        input.include_countries ? readSegments(db, input, "countries", limit) : undefined
       ]);
 
       return AnalyticsDeviceBreakdownResponseSchema.parse({
@@ -251,7 +286,8 @@ export function createPostgresAnalyticsMetricsStore(db: Queryable): AnalyticsMet
         device_types: deviceTypes,
         browsers,
         os,
-        languages
+        languages,
+        ...(countries === undefined ? {} : { countries })
       });
     },
 

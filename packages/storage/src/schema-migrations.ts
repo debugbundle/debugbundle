@@ -3,6 +3,11 @@ import {
   customMcpOAuthSchemaAvailable
 } from "./custom-mcp-oauth-schema.js";
 import {
+  CUSTOM_MCP_OAUTH_UNIFY_MIGRATION,
+  customMcpOAuthUnifySchemaAvailable
+} from "./custom-mcp-oauth-unify-schema.js";
+import { PAYOUT_SYSTEM_MIGRATION, payoutSystemSchemaAvailable } from "./payout-system-schema.js";
+import {
   CORE_EFFICIENCY_AND_CONTEXT_MIGRATION,
   coreEfficiencyAndContextSchemaAvailable
 } from "./core-efficiency-and-context-schema.js";
@@ -267,7 +272,9 @@ export const STORAGE_SCHEMA_MIGRATIONS: readonly StorageSchemaMigration[] = [
   PROJECT_ICON_MIGRATION,
   CORE_EFFICIENCY_AND_CONTEXT_MIGRATION,
   CUSTOM_MCP_OAUTH_MIGRATION,
-  INGESTION_ANALYTICS_RETENTION_MIGRATION
+  INGESTION_ANALYTICS_RETENTION_MIGRATION,
+  CUSTOM_MCP_OAUTH_UNIFY_MIGRATION,
+  PAYOUT_SYSTEM_MIGRATION
 ].sort((left, right) => left.id.localeCompare(right.id));
 
 function validateStorageSchemaMigrations(migrations: readonly StorageSchemaMigration[]): void {
@@ -375,6 +382,8 @@ async function reconcileMigrationLedgerInTransaction(
   const projectIconReady = await projectIconSchemaAvailable(db);
   const coreEfficiencyReady = await coreEfficiencyAndContextSchemaAvailable(db);
   const customMcpOAuthReady = await customMcpOAuthSchemaAvailable(db);
+  const customMcpOAuthUnifyReady = await customMcpOAuthUnifySchemaAvailable(db);
+  const payoutSystemReady = await payoutSystemSchemaAvailable(db);
   const ingestionAnalyticsRetentionReady = await ingestionAnalyticsRetentionSchemaAvailable(db);
   const trendsReady = await incidentTrendsSchemaAvailable(db);
   const requestRouteEvidenceReady = await requestRouteEvidenceSchemaAvailable(db);
@@ -396,6 +405,8 @@ async function reconcileMigrationLedgerInTransaction(
       (migration.id !== PROJECT_ICON_MIGRATION.id || projectIconReady) &&
       (migration.id !== CORE_EFFICIENCY_AND_CONTEXT_MIGRATION.id || coreEfficiencyReady) &&
       (migration.id !== CUSTOM_MCP_OAUTH_MIGRATION.id || customMcpOAuthReady) &&
+      (migration.id !== CUSTOM_MCP_OAUTH_UNIFY_MIGRATION.id || customMcpOAuthUnifyReady) &&
+      (migration.id !== PAYOUT_SYSTEM_MIGRATION.id || payoutSystemReady) &&
       (migration.id !== INGESTION_ANALYTICS_RETENTION_MIGRATION.id ||
         ingestionAnalyticsRetentionReady) &&
       (migration.id !== INCIDENT_TRENDS_MIGRATION.id || trendsReady) &&
@@ -639,6 +650,9 @@ export async function assertStorageSchemaMigrationsApplied(db: Queryable): Promi
     throw new Error("core_efficiency_and_context_schema_incomplete");
   if (!(await customMcpOAuthSchemaAvailable(db)))
     throw new Error("custom_mcp_oauth_schema_incomplete");
+  if (!(await customMcpOAuthUnifySchemaAvailable(db)))
+    throw new Error("custom_mcp_oauth_unify_schema_incomplete");
+  if (!(await payoutSystemSchemaAvailable(db))) throw new Error("payout_system_schema_incomplete");
   if (!(await ingestionAnalyticsRetentionSchemaAvailable(db)))
     throw new Error("ingestion_analytics_retention_schema_incomplete");
   if (!(await incidentTrendsSchemaAvailable(db)))

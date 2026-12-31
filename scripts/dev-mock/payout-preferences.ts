@@ -65,6 +65,31 @@ export function createPayoutPreferenceMocks(accepted: () => ProgrammeVersion[]) 
           return reply({ instructions: null });
         case "prepare_payout":
           return { status: 409, body: { error: "no_available_commission" } };
+        case "earnings_breakdown":
+          return reply({
+            balance: null,
+            earliest_pending_available_at: null,
+            has_held_invoices: false,
+            has_reconciliation_hold: false,
+            programmes: []
+          });
+        case "list_payouts":
+        case "operator_payouts":
+          return reply({ payouts: [] });
+        case "operator_partners":
+          return reply({ partners: [] });
+        case "operator_holds":
+          return reply({
+            global_payout_hold_active: false,
+            pending_reconciliation_events: [],
+            held_invoices_count: 0
+          });
+        case "record_payout":
+        case "cancel_payout":
+        case "resend_payout_email":
+          return { status: 404, body: { error: "payout_not_found" } };
+        case "dismiss_reconciliation_hold":
+          return { status: 404, body: { error: "reconciliation_event_not_found" } };
         default:
           return undefined;
       }

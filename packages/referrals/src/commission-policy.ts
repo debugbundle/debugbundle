@@ -16,7 +16,7 @@ const LineSchema = z
   .strict()
   .refine((line) => {
     const duration = Date.parse(line.service_ends_at) - Date.parse(line.service_starts_at);
-    return line.plan === "business" && line.kind === "plan" && line.net_amount_minor > 0
+    return line.plan !== "free" && line.kind === "plan" && line.net_amount_minor > 0
       ? duration > 0
       : duration >= 0;
   }, "invalid_service_period");
@@ -115,6 +115,7 @@ function eligibleLine(
     return fraction(0n);
   const from = Date.parse(line.service_starts_at),
     to = Date.parse(line.service_ends_at);
+  if (to <= from) throw new Error("invalid_service_period");
   const overlap = Math.max(0, Math.min(end, to) - Math.max(start, from));
   return fraction(BigInt(line.net_amount_minor) * BigInt(overlap), BigInt(to - from));
 }

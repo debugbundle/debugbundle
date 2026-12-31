@@ -108,6 +108,10 @@ export {
   ingestionAnalyticsRetentionSchemaAvailable
 } from "./ingestion-analytics-retention-schema.js";
 export {
+  CUSTOM_MCP_OAUTH_UNIFY_MIGRATION,
+  customMcpOAuthUnifySchemaAvailable
+} from "./custom-mcp-oauth-unify-schema.js";
+export {
   NOISE_SHIELD_MIGRATION,
   NOISE_SHIELD_TABLES,
   noiseShieldSchemaAvailable
@@ -305,6 +309,7 @@ export {
 } from "./ingestion-services.js";
 export {
   resolveAuditLogRetentionDays,
+  pruneExpiredAvailabilityData,
   pruneExpiredOperationalRecords
 } from "./operational-retention.js";
 export {

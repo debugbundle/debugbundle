@@ -30,7 +30,9 @@ import { SECURITY_MIGRATION } from "../../packages/storage/src/security-schema.j
 import { NOISE_SHIELD_MIGRATION } from "../../packages/storage/src/noise-shield-schema.js";
 import { CORE_EFFICIENCY_AND_CONTEXT_MIGRATION } from "../../packages/storage/src/core-efficiency-and-context-schema.js";
 import { CUSTOM_MCP_OAUTH_MIGRATION } from "../../packages/storage/src/custom-mcp-oauth-schema.js";
+import { CUSTOM_MCP_OAUTH_UNIFY_MIGRATION } from "../../packages/storage/src/custom-mcp-oauth-unify-schema.js";
 import { INGESTION_ANALYTICS_RETENTION_MIGRATION } from "../../packages/storage/src/ingestion-analytics-retention-schema.js";
+import { PAYOUT_SYSTEM_MIGRATION } from "../../packages/storage/src/payout-system-schema.js";
 import { INCIDENT_TRENDS_MIGRATION } from "../../packages/storage/src/incident-trends-schema.js";
 import {
   createIntegrationPool,
@@ -194,7 +196,9 @@ runIntegration("storage bootstrap integration", () => {
       NOISE_SHIELD_MIGRATION.id,
       CORE_EFFICIENCY_AND_CONTEXT_MIGRATION.id,
       CUSTOM_MCP_OAUTH_MIGRATION.id,
-      INGESTION_ANALYTICS_RETENTION_MIGRATION.id
+      INGESTION_ANALYTICS_RETENTION_MIGRATION.id,
+      CUSTOM_MCP_OAUTH_UNIFY_MIGRATION.id,
+      PAYOUT_SYSTEM_MIGRATION.id
     ];
     const projectId = randomUUID();
     await seedOwnedProject({

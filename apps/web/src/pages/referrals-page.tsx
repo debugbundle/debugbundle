@@ -13,7 +13,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ReferralPartnerResponse } from "../../../../packages/referrals/src/referral-contracts.js";
 import type { ReferralEarningsResponse } from "../../../../packages/referrals/src/referral-ledger-contracts.js";
-import { referralApi, referralErrorMessage } from "../lib/referral-api.js";
+import type { CreatorEarningsBreakdown } from "../../../../packages/referrals/src/payout-evidence-contracts.js";
+import { referralApi, referralErrorMessage, formatReferralAmount } from "../lib/referral-api.js";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from "../components/ui/table.js";
 import { useSession } from "../lib/session.js";
 import { usePendingAction } from "../lib/use-pending-action.js";
 import { PageHeader } from "../components/system/page-header.js";
@@ -44,6 +53,7 @@ export function ReferralsPage(): JSX.Element {
   const [capabilityError, setCapabilityError] = useState(false);
   const [status, setStatus] = useState<ReferralPartnerResponse | null>(null),
     [earnings, setEarnings] = useState<ReferralEarningsResponse | null>(null),
+    [breakdown, setBreakdown] = useState<CreatorEarningsBreakdown | null>(null),
     [loadError, setLoadError] = useState<unknown>(null),
     [earningsError, setEarningsError] = useState(false),
     [joinError, setJoinError] = useState<string | null>(null),
@@ -88,6 +98,14 @@ export function ReferralsPage(): JSX.Element {
             setEarnings(null);
             setEarningsError(true);
           }
+        }),
+      offerApi
+        .execute("earnings_breakdown", {})
+        .then((result) => {
+          if (current === generation.current) setBreakdown(result);
+        })
+        .catch(() => {
+          if (current === generation.current) setBreakdown(null);
         })
     ]).finally(() => {
       if (current === generation.current) setLoading(false);
@@ -100,6 +118,7 @@ export function ReferralsPage(): JSX.Element {
     setOffersEnabled(null);
     setStatus(null);
     setEarnings(null);
+    setBreakdown(null);
     setJoinError(null);
     load();
     return () => {
@@ -304,7 +323,67 @@ export function ReferralsPage(): JSX.Element {
               />
             )
           ) : earnings?.balance ? (
-            <ReferralBalanceSummary balance={earnings.balance} />
+            <>
+              <ReferralBalanceSummary balance={earnings.balance} />
+              {breakdown?.earliest_pending_available_at ? (
+                <Notice>
+                  Next pending earnings clear on{" "}
+                  <span className="font-medium">
+                    {new Date(breakdown.earliest_pending_available_at).toLocaleDateString()}
+                  </span>{" "}
+                  (subject to cleared-funds and dispute checks).
+                </Notice>
+              ) : null}
+              {breakdown?.has_held_invoices || breakdown?.has_reconciliation_hold ? (
+                <Notice tone="warning">
+                  Some earnings are temporarily held while a customer dispute or payment
+                  reconciliation completes.
+                </Notice>
+              ) : null}
+              {breakdown && breakdown.programmes.length > 1 ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Earnings by programme</CardTitle>
+                    <CardDescription>
+                      Payouts are prepared per programme using each programme’s saved payment
+                      preferences.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Programme</TableHead>
+                          <TableHead>Available</TableHead>
+                          <TableHead>Pending</TableHead>
+                          <TableHead>Claimed</TableHead>
+                          <TableHead>Paid</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {breakdown.programmes.map((item) => (
+                          <TableRow key={item.programme_id ?? "legacy"}>
+                            <TableCell className="font-medium">{item.name}</TableCell>
+                            <TableCell className="tabular-nums">
+                              {formatReferralAmount(item.available_minor)}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {formatReferralAmount(item.pending_minor)}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {formatReferralAmount(item.claimed_minor)}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {formatReferralAmount(item.paid_minor)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              ) : null}
+            </>
           ) : loading ? (
             <Skeleton className="h-32 w-full" />
           ) : (

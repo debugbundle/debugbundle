@@ -9,8 +9,8 @@ import { sanitizeTelemetry } from "../../../../packages/redaction/src/index.js";
 import {
   AnalyticsFlowDefinitionInputSchema,
   AnalyticsFlowKeySchema,
-  classifyCaptureRuleClientFromUserAgent,
-  getTierCapabilities
+  getTierCapabilities,
+  isAutomatedAnalyticsHeaders
 } from "../../../../packages/shared-types/src/index.js";
 import { AnalyticsFlowError } from "../../../../packages/storage/src/analytics-flow-store.js";
 import { enforceRequestRateLimit, requireRateLimitedProjectAccess } from "../api-helpers.js";
@@ -218,7 +218,20 @@ async function capture(
   }
   const requestUserAgent =
     typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined;
-  if (classifyCaptureRuleClientFromUserAgent(requestUserAgent).client_kind === "bot") {
+  const requestSecChUa =
+    typeof request.headers["sec-ch-ua"] === "string" ? request.headers["sec-ch-ua"] : undefined;
+  const requestPurpose =
+    typeof request.headers["purpose"] === "string" ? request.headers["purpose"] : undefined;
+  const requestSecPurpose =
+    typeof request.headers["sec-purpose"] === "string" ? request.headers["sec-purpose"] : undefined;
+  if (
+    isAutomatedAnalyticsHeaders({
+      userAgent: requestUserAgent,
+      secChUa: requestSecChUa,
+      purpose: requestPurpose,
+      secPurpose: requestSecPurpose
+    })
+  ) {
     return reply.status(200).send({ ignored: true });
   }
   const organizationId = auth.context.organization_id;

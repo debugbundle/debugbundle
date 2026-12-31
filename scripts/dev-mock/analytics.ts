@@ -12,6 +12,7 @@ import {
   ANALYTICS_BUNDLE_GENERATION_ID_HEADER
 } from "../../packages/shared-types/src/index.js";
 import type {
+  AnalyticsBreakdownBy,
   AnalyticsFlowDefinition,
   AnalyticsSavedFunnel,
   AnalyticsUsageSeries,
@@ -30,6 +31,7 @@ export function mockUsageSeries(range: {
   to: string;
   granularity: "hour" | "day";
   project_id?: string;
+  breakdown_by?: AnalyticsBreakdownBy;
 }): AnalyticsUsageSeries {
   const from = Date.parse(range.from);
   const to = Date.parse(range.to);
@@ -88,7 +90,53 @@ export function mockUsageSeries(range: {
       });
     });
   }
-  return { bucket_seconds: width / 1000, points };
+  const breakdown = range.breakdown_by
+    ? {
+        by: range.breakdown_by,
+        series: (range.breakdown_by === "country"
+          ? [
+              { value: "US", weight: 0.45 },
+              { value: "GB", weight: 0.28 },
+              { value: "SI", weight: 0.17 },
+              { value: "DE", weight: 0.1 }
+            ]
+          : range.breakdown_by === "referrer"
+            ? [
+                { value: "direct", weight: 0.56 },
+                { value: "github.com", weight: 0.26 },
+                { value: "www.google.com", weight: 0.18 }
+              ]
+            : range.breakdown_by === "service"
+              ? [
+                  { value: "storefront-web", weight: 0.68 },
+                  { value: "checkout-api", weight: 0.32 }
+                ]
+              : [
+                  { value: "desktop", weight: 0.64 },
+                  { value: "mobile", weight: 0.36 }
+                ]
+        ).map(({ value, weight }) => ({
+          value,
+          sessions: points.map((p) =>
+            p.sessions == null ? null : Math.round(p.sessions * weight)
+          ),
+          pageviews: points.map((p) =>
+            p.pageviews == null ? null : Math.round(p.pageviews * weight)
+          ),
+          active_visitors: points.map((p) =>
+            p.active_visitors == null ? null : Math.round(p.active_visitors * weight)
+          ),
+          conversions: points.map((p) =>
+            p.conversions == null ? null : Math.round(p.conversions * weight)
+          )
+        }))
+      }
+    : undefined;
+  return {
+    bucket_seconds: width / 1000,
+    points,
+    ...(breakdown === undefined ? {} : { breakdown })
+  };
 }
 
 /** Synthetic artifact identifiers remain distinct from fixture-owned project identifiers. */

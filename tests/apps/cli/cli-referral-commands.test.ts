@@ -103,3 +103,83 @@ it("requires a stable payout claim ID and explicit confirmation before recording
     json: false
   });
 });
+
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+it("uploads, removes and downloads payout receipts with 0600 local permissions via CLI", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "db-payout-cli-"));
+  const batchId = "11111111-1111-4111-8111-111111111111";
+  const evidenceId = "22222222-2222-4222-8222-222222222222";
+  const pdf = Buffer.from("%PDF-1.7\ncli-receipt");
+  try {
+    const srcPath = join(dir, "receipt.pdf");
+    const outPath = join(dir, "downloaded.pdf");
+    await writeFile(srcPath, pdf);
+    const evidence = {
+      evidence_id: evidenceId,
+      batch_id: batchId,
+      filename: "receipt.pdf",
+      content_type: "application/pdf",
+      byte_size: pdf.length,
+      sha256: "a".repeat(64),
+      uploaded_at: "2026-12-31T10:00:00.000Z"
+    };
+    const auth = {
+      readAuthState: vi.fn().mockResolvedValue({
+        base_url: "https://api.debugbundle.test",
+        bearer_token: "cli-token"
+      })
+    };
+
+    const uploadFetch = vi.fn().mockResolvedValue(Response.json({ evidence }));
+    const uploaded = await referralsWithAuthCommand(
+      { action: "payout-evidence-upload", batchId, filePath: srcPath, json: true },
+      { ...auth, fetchImpl: uploadFetch }
+    );
+    expect(uploaded.exitCode).toBe(0);
+    expect(JSON.parse(uploaded.output)).toEqual({ evidence });
+    expect(uploadFetch).toHaveBeenCalledWith(
+      `https://api.debugbundle.test/v2/referrals/payouts/${batchId}/evidence?filename=receipt.pdf`,
+      expect.objectContaining({ method: "POST" })
+    );
+
+    const downloadFetch = vi.fn().mockResolvedValue(
+      new Response(pdf, {
+        status: 200,
+        headers: { "content-type": "application/pdf" }
+      })
+    );
+    const downloaded = await referralsWithAuthCommand(
+      { action: "payout-evidence-download", batchId, evidenceId, outputPath: outPath, json: true },
+      { ...auth, fetchImpl: downloadFetch }
+    );
+    expect(downloaded.exitCode).toBe(0);
+    expect(await readFile(outPath)).toEqual(pdf);
+    expect((await stat(outPath)).mode & 0o777).toBe(0o600);
+
+    const removeFetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+    const removed = await referralsWithAuthCommand(
+      { action: "payout-evidence-remove", batchId, evidenceId, json: true },
+      { ...auth, fetchImpl: removeFetch }
+    );
+    expect(removed.exitCode).toBe(0);
+    expect(JSON.parse(removed.output)).toEqual({ ok: true });
+
+    // CLI argument parsing for new subcommands
+    const command = vi.fn().mockResolvedValue({ exitCode: 0, output: "ok" });
+    await runCli(
+      ["referrals", "payout-evidence-upload", "--batch", batchId, "--file", srcPath, "--json"],
+      { referralsCommand: command }
+    );
+    expect(command).toHaveBeenLastCalledWith({
+      action: "payout-evidence-upload",
+      batchId,
+      filePath: srcPath,
+      json: true
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

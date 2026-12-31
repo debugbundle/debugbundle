@@ -1,4 +1,5 @@
 import { renderCreatorReferralEmail } from "./creator-referral-emails.js";
+import { renderCreatorPayoutEmail } from "./payout-emails.js";
 import type { SystemEmailReviewEntry } from "./system-email-review.js";
 const options = {
   appBaseUrl: "https://app.debugbundle.local",
@@ -83,6 +84,61 @@ export const CREATOR_EMAIL_REVIEW_ENTRIES: readonly SystemEmailReviewEntry[] = [
           total_referrals: 3,
           total_commission_minor: 1720,
           other_programmes: 0
+        },
+        options
+      );
+    }
+  },
+  {
+    id: "creator-payout-paid",
+    title: "Creator payout sent",
+    category: "operational",
+    recipient: "Verified creator whose payout was recorded as paid",
+    trigger: "Operator records an external payout with reference and receipt",
+    requiredInV1: true,
+    implementationStatus: "implemented",
+    get preview() {
+      return renderCreatorPayoutEmail(
+        {
+          kind: "payout_paid",
+          batch_id: "33333333-3333-4333-8333-333333333333",
+          amount_minor: 12500,
+          currency: "usd",
+          external_reference: "WISE-2026-12-001",
+          paid_at: "2026-12-01T14:30:00.000Z",
+          programme_name: "DebugBundle Creators",
+          method: "wise",
+          masked_destination: "••••owen",
+          preferred_currency: "eur",
+          settled_currency: "eur",
+          settled_amount_minor: 11480,
+          operator_note: "Sent via Wise in EUR at current mid-market rate.",
+          has_evidence: true
+        },
+        options
+      );
+    }
+  },
+  {
+    id: "creator-payout-cancelled",
+    title: "Creator payout action needed",
+    category: "operational",
+    recipient: "Verified creator whose prepared payout was cancelled",
+    trigger: "Operator cancels a prepared payout and restores the creator's available balance",
+    requiredInV1: true,
+    implementationStatus: "implemented",
+    get preview() {
+      return renderCreatorPayoutEmail(
+        {
+          kind: "payout_cancelled",
+          batch_id: "44444444-4444-4444-8444-444444444444",
+          amount_minor: 12500,
+          currency: "usd",
+          cancelled_at: "2026-12-01T15:00:00.000Z",
+          reason: "invalid_destination",
+          programme_name: "DebugBundle Creators",
+          method: "iban",
+          masked_destination: "••••3000"
         },
         options
       );

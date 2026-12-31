@@ -150,7 +150,47 @@ function installMetricsFetch(
           device_types: input.empty ? [] : [{ value: "mobile", sessions: 720, pageviews: 2910 }],
           browsers: input.empty ? [] : [{ value: "chrome", sessions: 610, pageviews: 2500 }],
           os: input.empty ? [] : [{ value: "ios", sessions: 440, pageviews: 1810 }],
-          languages: input.empty ? [] : [{ value: "en-us", sessions: 810, pageviews: 3200 }]
+          languages: input.empty ? [] : [{ value: "en-us", sessions: 810, pageviews: 3200 }],
+          countries: input.empty ? [] : [{ value: "GB", sessions: 420, pageviews: 1680 }]
+        });
+      }
+
+      if (url.includes("/v1/analytics/actions?")) {
+        return jsonResponse(200, {
+          window: { ...metricsWindow, project_id: "00000000-0000-4000-8000-000000000123" },
+          actions: input.empty
+            ? []
+            : [
+                {
+                  action_key: "conversion:signup_completed",
+                  kind: "conversion",
+                  event_count: 140,
+                  unique_sessions: 120
+                }
+              ]
+        });
+      }
+
+      if (url.includes("/v1/analytics/summary?")) {
+        return jsonResponse(200, {
+          summary: {
+            ...metricsWindow,
+            sessions: input.empty ? 0 : 1000,
+            pageviews: input.empty ? 0 : 3200,
+            active_visitors: input.empty ? 0 : 800,
+            new_visitors: input.empty ? 0 : 500,
+            returning_visitors: input.empty ? 0 : 300,
+            exits: input.empty ? 0 : 900,
+            conversions: input.empty ? 0 : 120
+          },
+          breakdowns: {
+            device_types: [],
+            browsers: [],
+            os: [],
+            languages: [],
+            referrers: [],
+            auth_states: []
+          }
         });
       }
 
@@ -668,5 +708,62 @@ describe("web app - project analytics metrics", () => {
     render(<App initialEntries={["/projects/proj_123/analytics/audiences"]} />);
 
     expect(await screen.findByText(/no audience activity in this window/i)).toBeInTheDocument();
+  });
+
+  it("shows countries, pages per session, and click-to-filter in audiences", async () => {
+    const user = userEvent.setup();
+    const state = installMetricsFetch();
+
+    render(<App initialEntries={["/projects/proj_123/analytics/audiences"]} />);
+
+    const countriesTable = await screen.findByRole("table", { name: "Countries" });
+    expect(
+      within(countriesTable).getByRole("columnheader", { name: "Pages / sess." })
+    ).toBeInTheDocument();
+    expect(within(countriesTable).getByText("4.0")).toBeInTheDocument();
+    expect(
+      state
+        .requestedUrls()
+        .some(
+          (url) => url.includes("/v1/analytics/devices?") && url.includes("include_countries=true")
+        )
+    ).toBe(true);
+
+    await user.click(
+      within(countriesTable).getByRole("button", {
+        name: "Filter by countries United Kingdom (GB)"
+      })
+    );
+    await waitFor(() =>
+      expect(state.requestedUrls().some((url) => url.includes("country=GB"))).toBe(true)
+    );
+  });
+
+  it("shows route bounce rate, supports route click-to-filter, and computes action session rate", async () => {
+    const user = userEvent.setup();
+    const state = installMetricsFetch();
+
+    render(<App initialEntries={["/projects/proj_123/analytics/routes"]} />);
+
+    const routeTable = await screen.findByRole("table", { name: "Route metrics" });
+    expect(
+      within(routeTable).getByRole("columnheader", { name: "Bounce rate" })
+    ).toBeInTheDocument();
+    expect(within(routeTable).getByText("26.3%")).toBeInTheDocument();
+
+    await user.click(within(routeTable).getByRole("button", { name: "Filter by route /checkout" }));
+    await waitFor(() =>
+      expect(state.requestedUrls().some((url) => url.includes("route=%2Fcheckout"))).toBe(true)
+    );
+
+    const tabs = screen.getByRole("tablist", { name: "Analytics sections" });
+    await user.click(within(tabs).getByRole("tab", { name: "Actions" }));
+
+    const actionsTable = await screen.findByRole("table", { name: "Action metrics" });
+    expect(
+      within(actionsTable).getByRole("columnheader", { name: "Session rate" })
+    ).toBeInTheDocument();
+    expect(within(actionsTable).getByText("conversion:signup_completed")).toBeInTheDocument();
+    expect(within(actionsTable).getByText("12.0%")).toBeInTheDocument();
   });
 });

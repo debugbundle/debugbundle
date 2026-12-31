@@ -1,14 +1,21 @@
-import { AnalyticsUsageChart } from "../components/system/analytics-usage-chart.js";
+import {
+  AnalyticsUsageChart,
+  type AnalyticsChartBreakdownChoice
+} from "../components/system/analytics-usage-chart.js";
+import { AnalyticsFilterToggleButton } from "../components/system/analytics-filter-toggle-button.js";
 import { AnalyticsOverviewPlaceholder } from "../components/system/loading-placeholders.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import {
+  formatAnalyticsDuration,
   formatAnalyticsLabel,
   formatAnalyticsDimensionValue
 } from "../lib/analytics-presentation.js";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
 import {
   BarChart3Icon,
+  GlobeIcon,
   LightbulbIcon,
+  Link2Icon,
   MonitorIcon,
   MonitorSmartphoneIcon,
   RouteIcon,
@@ -51,10 +58,12 @@ import {
   getProjectAnalyticsRoutes,
   getProjectAnalyticsSummary,
   listProjectAnalyticsOpportunities,
+  type AnalyticsMetricsSegment,
   type AnalyticsOpportunityRecord,
   type ProjectAnalyticsRouteMetricsResponse,
   type ProjectAnalyticsUsageSummaryResponse
 } from "../lib/api.js";
+import type { AnalyticsDimensionKey } from "../lib/analytics-filter-form.js";
 import { getDashboardReadScope, peekCachedView, writeCachedView } from "../lib/api-client.js";
 import { cn } from "../lib/utils.js";
 import type { ProjectAnalyticsContext } from "./project-analytics-layout.js";
@@ -66,7 +75,11 @@ interface AnalyticsOverviewData {
 }
 
 const INTEGER_FORMAT = new Intl.NumberFormat();
-const METRIC_GRID = "grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4";
+const DECIMAL_FORMAT = new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1
+});
+const METRIC_GRID = "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5";
 const PERCENT_FORMAT = new Intl.NumberFormat(undefined, {
   style: "percent",
   minimumFractionDigits: 1,
@@ -79,8 +92,9 @@ const DEVICE_ICONS = new Map([
 ]);
 
 export function ProjectAnalyticsPage(): JSX.Element {
-  const { projectId, query } = useOutletContext<ProjectAnalyticsContext>();
-  const queryKey = JSON.stringify(query);
+  const { projectId, query, toggleDimensionFilter } = useOutletContext<ProjectAnalyticsContext>();
+  const [breakdownBy, setBreakdownBy] = useState<AnalyticsChartBreakdownChoice>("none");
+  const queryKey = JSON.stringify({ query, breakdownBy });
   const cacheKey = `/v1/analytics/overview?project=${projectId}&query=${queryKey}`;
   const initialCached = peekCachedView<AnalyticsOverviewData>(cacheKey);
   const [overview, setOverview] = useState<AnalyticsOverviewData | null>(
@@ -108,6 +122,9 @@ export function ProjectAnalyticsPage(): JSX.Element {
     void Promise.allSettled([
       getProjectAnalyticsSummary(projectId, query, {
         includeSeries: true,
+        includeCountries: true,
+        includeEngagement: true,
+        ...(breakdownBy === "none" ? {} : { breakdownBy }),
         refresh
       }),
       getProjectAnalyticsRoutes(projectId, query),
@@ -141,7 +158,7 @@ export function ProjectAnalyticsPage(): JSX.Element {
     return () => {
       active = false;
     };
-  }, [cacheKey, overviewAttempt, projectId, queryKey]);
+  }, [breakdownBy, cacheKey, overviewAttempt, projectId, queryKey]);
 
   const isEmpty =
     overview !== null &&
@@ -165,7 +182,8 @@ export function ProjectAnalyticsPage(): JSX.Element {
         </CardAction>
         <CardTitle>Analytics overview</CardTitle>
         <CardDescription>
-          Aggregate product usage, navigation, and improvement signals for this project.
+          Aggregate product usage, acquisition, navigation, and improvement signals for this
+          project.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
@@ -226,7 +244,10 @@ export function ProjectAnalyticsPage(): JSX.Element {
           >
             <AnalyticsOverviewContent
               overview={overview}
-              routeFiltered={query.route !== undefined}
+              query={query}
+              breakdownBy={breakdownBy}
+              onBreakdownByChange={setBreakdownBy}
+              toggleDimensionFilter={toggleDimensionFilter}
             />
           </div>
         ) : null}
@@ -237,15 +258,44 @@ export function ProjectAnalyticsPage(): JSX.Element {
 
 function AnalyticsOverviewContent({
   overview,
-  routeFiltered
+  query,
+  breakdownBy,
+  onBreakdownByChange,
+  toggleDimensionFilter
 }: {
   overview: AnalyticsOverviewData;
-  routeFiltered: boolean;
+  query: ProjectAnalyticsContext["query"];
+  breakdownBy: AnalyticsChartBreakdownChoice;
+  onBreakdownByChange: (value: AnalyticsChartBreakdownChoice) => void;
+  toggleDimensionFilter: ProjectAnalyticsContext["toggleDimensionFilter"];
 }): JSX.Element {
   const summary = overview.summary.summary;
+  const breakdowns = overview.summary.breakdowns;
   const topRoutes = overview.routes?.routes.slice(0, 5) ?? [];
+  const topReferrers = breakdowns.referrers.slice(0, 5);
+  const topCountries = (breakdowns.countries ?? []).slice(0, 5);
   const peak = Math.max(1, ...topRoutes.map((route) => route.unique_sessions));
   const isPartial = overview.routes === null || overview.opportunities === null;
+
+  const pagesPerSession =
+    summary.pages_per_session !== undefined
+      ? summary.pages_per_session
+      : summary.sessions > 0
+        ? summary.pageviews / summary.sessions
+        : null;
+  const bounceRate =
+    summary.bounce_rate !== undefined && summary.bounce_rate !== null
+      ? summary.bounce_rate
+      : summary.exits > 0 && summary.bounces !== undefined
+        ? Math.min(1, summary.bounces / summary.exits)
+        : null;
+  const conversionRate =
+    summary.conversion_rate !== undefined
+      ? summary.conversion_rate
+      : summary.sessions > 0
+        ? Math.min(1, summary.conversions / summary.sessions)
+        : null;
+
   return (
     <>
       {isPartial ? (
@@ -257,10 +307,40 @@ function AnalyticsOverviewContent({
 
       <div className="space-y-2">
         <div className={METRIC_GRID}>
-          <MetricCard label="Sessions" value={summary.sessions} />
-          <MetricCard label="Active visitors" value={summary.active_visitors} />
-          <MetricCard label="Page views" value={summary.pageviews} />
-          <MetricCard label="Conversions" value={summary.conversions} />
+          <MetricCard
+            label="Sessions"
+            value={INTEGER_FORMAT.format(summary.sessions)}
+            detail={
+              pagesPerSession !== null && summary.sessions > 0
+                ? `${DECIMAL_FORMAT.format(pagesPerSession)} pages / session`
+                : undefined
+            }
+          />
+          <MetricCard
+            label="Active visitors"
+            value={INTEGER_FORMAT.format(summary.active_visitors)}
+          />
+          <MetricCard label="Page views" value={INTEGER_FORMAT.format(summary.pageviews)} />
+          <MetricCard
+            label="Bounce rate"
+            value={bounceRate !== null ? PERCENT_FORMAT.format(bounceRate) : "—"}
+            detail={
+              bounceRate !== null && summary.avg_session_duration_ms != null
+                ? `Avg ${formatAnalyticsDuration(summary.avg_session_duration_ms)}`
+                : bounceRate === null
+                  ? "No exit data yet"
+                  : undefined
+            }
+          />
+          <MetricCard
+            label="Conversions"
+            value={INTEGER_FORMAT.format(summary.conversions)}
+            detail={
+              conversionRate !== null && summary.sessions > 0
+                ? `${PERCENT_FORMAT.format(conversionRate)} of sessions`
+                : undefined
+            }
+          />
         </div>
         {summary.conversions === 0 ? (
           <p className="text-xs text-muted-foreground">
@@ -280,11 +360,21 @@ function AnalyticsOverviewContent({
       <AnalyticsUsageChart
         series={overview.summary.series}
         chooseMetric
-        routeFiltered={routeFiltered}
+        routeFiltered={query.route !== undefined}
+        breakdownBy={breakdownBy}
+        onBreakdownByChange={onBreakdownByChange}
       />
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-        <MetricTableSection title="Top routes" id="analytics-top-routes-title">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <MetricTableSection
+          title="Top routes"
+          id="analytics-top-routes-title"
+          action={
+            <Button asChild variant="ghost" size="sm">
+              <Link to={`/projects/${summary.project_id}/analytics/routes`}>View all</Link>
+            </Button>
+          }
+        >
           {overview.routes === null ? (
             <p className="text-sm text-muted-foreground">Route preview unavailable.</p>
           ) : overview.routes.routes.length === 0 ? (
@@ -308,7 +398,17 @@ function AnalyticsOverviewContent({
                 {topRoutes.map((route) => (
                   <TableRow key={route.route_key}>
                     <TableCell className="truncate font-mono text-xs" title={route.route_key}>
-                      {route.route_key}
+                      {toggleDimensionFilter ? (
+                        <AnalyticsFilterToggleButton
+                          active={query.route === route.route_key}
+                          filterLabel="route"
+                          displayValue={route.route_key}
+                          mono
+                          onToggle={() => toggleDimensionFilter("route", route.route_key)}
+                        />
+                      ) : (
+                        route.route_key
+                      )}
                     </TableCell>
                     <TableCell className="tabular-nums">
                       <div className="flex items-center gap-5">
@@ -333,17 +433,84 @@ function AnalyticsOverviewContent({
           )}
         </MetricTableSection>
 
+        <MetricTableSection
+          title="Top referrers"
+          id="analytics-top-referrers-title"
+          action={
+            <Button asChild variant="ghost" size="sm">
+              <Link to={`/projects/${summary.project_id}/analytics/audiences`}>View all</Link>
+            </Button>
+          }
+        >
+          {topReferrers.length === 0 ? (
+            <ResourceEmptyState
+              icon={Link2Icon}
+              title="No referrer activity in this window"
+              description="Referrer sources appear when eligible visits match the selected period and filters."
+            />
+          ) : (
+            <OverviewSegmentTable
+              columnLabel="Source"
+              dimensionKey="referrer"
+              activeValue={query.referrer}
+              segments={topReferrers}
+              totalSessions={summary.sessions}
+              formatValue={(value) => formatAnalyticsDimensionValue("referrer", value)}
+              onToggle={toggleDimensionFilter}
+            />
+          )}
+        </MetricTableSection>
+
+        <MetricTableSection
+          title="Top countries"
+          id="analytics-top-countries-title"
+          action={
+            <Button asChild variant="ghost" size="sm">
+              <Link to={`/projects/${summary.project_id}/analytics/audiences`}>View all</Link>
+            </Button>
+          }
+        >
+          {topCountries.length === 0 ? (
+            <ResourceEmptyState
+              icon={GlobeIcon}
+              title="No country data in this window"
+              description="Coarse country metrics appear from trusted edge geo headers or browser timezone fallback."
+            />
+          ) : (
+            <OverviewSegmentTable
+              columnLabel="Country"
+              dimensionKey="country"
+              activeValue={query.country}
+              segments={topCountries}
+              totalSessions={summary.sessions}
+              formatValue={(value) => formatAnalyticsDimensionValue("country", value)}
+              onToggle={toggleDimensionFilter}
+            />
+          )}
+        </MetricTableSection>
+
         <MetricTableSection title="Devices" id="analytics-top-devices-title">
-          {overview.summary.breakdowns.device_types.length === 0 ? (
+          {breakdowns.device_types.length === 0 ? (
             <ResourceEmptyState
               icon={MonitorSmartphoneIcon}
               title="No device activity in this window"
               description="Device breakdowns appear when eligible analytics events match the selected period and filters."
             />
           ) : (
-            <SegmentTable
-              segments={overview.summary.breakdowns.device_types}
+            <OverviewSegmentTable
+              columnLabel="Device"
+              dimensionKey="device_type"
+              activeValue={query.device_type}
+              segments={breakdowns.device_types}
               totalSessions={summary.sessions}
+              formatValue={(value) => formatAnalyticsDimensionValue("device_type", value)}
+              renderIcon={(value) => {
+                const Icon = DEVICE_ICONS.get(value.toLowerCase()) ?? MonitorSmartphoneIcon;
+                return (
+                  <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                );
+              }}
+              onToggle={toggleDimensionFilter}
             />
           )}
         </MetricTableSection>
@@ -435,32 +602,55 @@ function MetricTableSection({
   );
 }
 
-function SegmentTable({
+function OverviewSegmentTable({
+  columnLabel,
+  dimensionKey,
+  activeValue,
   segments,
-  totalSessions
+  totalSessions,
+  formatValue,
+  renderIcon,
+  onToggle
 }: {
-  segments: ProjectAnalyticsUsageSummaryResponse["breakdowns"]["device_types"];
+  columnLabel: string;
+  dimensionKey: AnalyticsDimensionKey;
+  activeValue: string | undefined;
+  segments: AnalyticsMetricsSegment[];
   totalSessions: number;
+  formatValue: (value: string) => string;
+  renderIcon?: (value: string) => React.ReactNode;
+  onToggle?: ((key: AnalyticsDimensionKey, value: string) => void) | undefined;
 }): JSX.Element {
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead className="h-9">Device</TableHead>
+          <TableHead className="h-9">{columnLabel}</TableHead>
           <TableHead className="h-9 text-right">Sessions</TableHead>
           <TableHead className="h-9 text-right">% of total</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {segments.map((segment) => {
-          const Icon = DEVICE_ICONS.get(segment.value.toLowerCase()) ?? MonitorSmartphoneIcon;
+          const display = formatValue(segment.value);
+          const icon = renderIcon?.(segment.value);
           return (
             <TableRow key={segment.value}>
-              <TableCell>
-                <span className="flex items-center gap-2">
-                  <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                  {formatAnalyticsDimensionValue("device_type", segment.value)}
-                </span>
+              <TableCell className="max-w-52 truncate">
+                {onToggle ? (
+                  <AnalyticsFilterToggleButton
+                    active={activeValue === segment.value}
+                    filterLabel={columnLabel.toLowerCase()}
+                    displayValue={display}
+                    icon={icon}
+                    onToggle={() => onToggle(dimensionKey, segment.value)}
+                  />
+                ) : (
+                  <span className="flex items-center gap-2 truncate">
+                    {icon}
+                    <span className="truncate">{display}</span>
+                  </span>
+                )}
               </TableCell>
               <TableCell className="text-right tabular-nums">
                 {INTEGER_FORMAT.format(segment.sessions)}
@@ -476,13 +666,20 @@ function SegmentTable({
   );
 }
 
-function MetricCard({ label, value }: { label: string; value: number }): JSX.Element {
+function MetricCard({
+  label,
+  value,
+  detail
+}: {
+  label: string;
+  value: string;
+  detail?: string | undefined;
+}): JSX.Element {
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border/80 bg-background/60 p-3 sm:px-4">
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="text-xl font-medium tabular-nums text-foreground sm:text-2xl">
-        {INTEGER_FORMAT.format(value)}
-      </p>
+      <p className="text-xl font-medium tabular-nums text-foreground sm:text-2xl">{value}</p>
+      {detail ? <p className="truncate text-xs text-muted-foreground">{detail}</p> : null}
     </div>
   );
 }

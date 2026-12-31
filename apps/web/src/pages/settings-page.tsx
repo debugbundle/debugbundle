@@ -38,6 +38,7 @@ import {
 } from "../lib/api.js";
 import { showErrorToast, showSuccessToast } from "../lib/notify.js";
 import { useSession } from "../lib/session.js";
+import { referralApi, formatReferralAmount } from "../lib/referral-api.js";
 
 const DELETE_ACCOUNT_CONFIRMATION_TEXT = "Delete my account";
 
@@ -54,6 +55,28 @@ export function SettingsPage(): JSX.Element {
   const [isImportingAvatar, setIsImportingAvatar] = useState(false);
   const [isRequestingDeleteOtp, setIsRequestingDeleteOtp] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [unpaidReferralMinor, setUnpaidReferralMinor] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!isDeleteDialogOpen) return;
+    let cancelled = false;
+    void referralApi
+      .earnings()
+      .then((res) => {
+        if (cancelled || !res.balance) return;
+        const unpaid =
+          Math.max(0, res.balance.available_minor) +
+          Math.max(0, res.balance.pending_minor) +
+          Math.max(0, res.balance.claimed_minor);
+        setUnpaidReferralMinor(unpaid > 0 ? unpaid : null);
+      })
+      .catch(() => {
+        if (!cancelled) setUnpaidReferralMinor(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDeleteDialogOpen]);
 
   useEffect(() => {
     if (!isDeleteDialogOpen) {
@@ -355,6 +378,14 @@ export function SettingsPage(): JSX.Element {
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <div className="space-y-3">
+                    {unpaidReferralMinor !== null ? (
+                      <Notice tone="warning" title="Unpaid referral earnings on this account">
+                        You have {formatReferralAmount(unpaidReferralMinor)} USD in unpaid or
+                        in-progress referral earnings. Deleting your account unlinks your email from
+                        payout notifications and receipt downloads—settle or export your referral
+                        records first.
+                      </Notice>
+                    ) : null}
                     <Field>
                       <FieldLabel htmlFor="delete-account-confirmation-text">
                         Type the confirmation phrase

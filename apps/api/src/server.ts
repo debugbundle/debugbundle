@@ -9,7 +9,10 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 
 import { debugBundleRelayPlugin } from "@debugbundle/sdk-node/relay/fastify";
 import {
+  CUSTOM_MCP_RESOURCE,
   SESSION_COOKIE_NAME,
+  UNIFIED_MCP_ENDPOINT,
+  UNIFIED_MCP_RESOURCE_METADATA_URL,
   isValidCsrfToken,
   readCookieValue
 } from "../../../packages/auth/src/index.js";
@@ -18,13 +21,18 @@ import {
   ANALYTICS_BUNDLE_GENERATION_ID_HEADER,
   MAX_PROJECT_ICON_UPLOAD_BYTES
 } from "../../../packages/shared-types/src/index.js";
+import { MAX_PAYOUT_EVIDENCE_BYTES } from "../../../packages/referrals/src/payout-evidence-contracts.js";
 
 import type { ApiDependencies } from "./api-types.js";
 import { createTrustedProxyPolicy } from "./client-ip.js";
 import { resolveBrowserSession } from "./api-helpers.js";
 import { registerOpenAiMcpHttpRoutes, type OpenAiMcpHttpOptions } from "./openai-mcp-http.js";
 import { registerOpenAiOAuthHttpRoutes, type OpenAiOAuthHttpOptions } from "./openai-oauth-http.js";
-import { registerCustomMcpHttpRoutes, type CustomMcpHttpOptions } from "./custom-mcp-http.js";
+import {
+  createCustomMcpPostHandler,
+  registerCustomMcpHttpRoutes,
+  type CustomMcpHttpOptions
+} from "./custom-mcp-http.js";
 import { registerCustomOAuthHttpRoutes, type CustomOAuthHttpOptions } from "./custom-oauth-http.js";
 import { registerCustomMcpManagementRoutes } from "./routes/custom-mcp-management.js";
 import {
@@ -111,7 +119,8 @@ const ALLOWED_CORS_HEADERS = [
   "Content-Type",
   "X-CSRF-Token",
   "X-DebugBundle-Analytics-Config",
-  "X-Debugbundle-Trace-Id"
+  "X-Debugbundle-Trace-Id",
+  "X-Evidence-Filename"
 ];
 const ALLOWED_CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 const SDK_PROJECT_TOKEN_CORS_PATHS = new Set(["/v1/events", "/v1/sdk/config"]);
@@ -130,6 +139,8 @@ const CSRF_EXEMPT_ROUTE_KEYS = new Set([
   "POST /v1/auth/github/token/exchange",
   "POST /debugbundle/browser",
   "POST /oauth/*",
+  "POST /oauth/register",
+  "POST /mcp",
   "POST /custom-oauth/register",
   "POST /custom-oauth/token",
   "POST /custom-oauth/revoke",
@@ -374,7 +385,7 @@ function registerApiCors(
     reply.header("Access-Control-Allow-Credentials", "true");
     reply.header(
       "Access-Control-Expose-Headers",
-      `${ANALYTICS_BUNDLE_GENERATION_ID_HEADER}, Retry-After`
+      `${ANALYTICS_BUNDLE_GENERATION_ID_HEADER}, Retry-After, Content-Disposition`
     );
 
     if (!isCorsPreflightRequest(request)) {
@@ -445,6 +456,9 @@ function resolveContentLengthLimit(
   if (/^\/v1\/projects\/[^/]+\/icon$/.test(path)) {
     return MAX_PROJECT_ICON_UPLOAD_BYTES;
   }
+  if (/^\/v2\/referrals\/payouts\/[^/]+\/evidence$/.test(path)) {
+    return MAX_PAYOUT_EVIDENCE_BYTES;
+  }
   if (path === "/v1/security/events") {
     return SECURITY_EVENTS_BODY_LIMIT_BYTES;
   }
@@ -485,14 +499,15 @@ export function createApiServer(
   options: ApiServerOptions = {}
 ): FastifyInstance {
   const dogfoodingEnv = options.dogfoodingEnv ?? process.env;
+  const trustedProxyPolicy = createTrustedProxyPolicy(
+    options.trustedProxyIps ?? dogfoodingEnv["API_TRUSTED_PROXY_IPS"]
+  );
   const app: FastifyInstance = Fastify({
     ...(options.logger === undefined
       ? { logger: false }
       : { loggerInstance: options.logger as FastifyBaseLogger }),
     bodyLimit: SMALL_REQUEST_BODY_LIMIT_BYTES,
-    trustProxy: createTrustedProxyPolicy(
-      options.trustedProxyIps ?? dogfoodingEnv["API_TRUSTED_PROXY_IPS"]
-    )
+    trustProxy: trustedProxyPolicy
   });
   registerProjectConsolidationErrors(app);
   const dogfoodingConfig = resolveApiDogfoodingConfig(dogfoodingEnv);
@@ -595,13 +610,26 @@ export function createApiServer(
   registerProjectMergeRoutes(app, dependencies);
   registerIncidentRoutes(app, dependencies);
   registerImprovementRoutes(app, dependencies);
-  registerIngestionRoutes(app, dependencies);
+  registerIngestionRoutes(app, dependencies, { trustedProxyPolicy });
+
+  const unifiedMcpAuthEnabled = dogfoodingEnv["UNIFIED_MCP_AUTH_ENABLED"] !== "false";
 
   if (options.openAiMcp !== undefined) {
     const operationalMonitor = options.openAiMcp.operationalMonitor ?? dogfoodingOpenAiMonitor;
+    const unifiedCustomMcp =
+      unifiedMcpAuthEnabled && options.customMcp !== undefined
+        ? {
+            handlePost: createCustomMcpPostHandler(app, dependencies, options.customMcp, {
+              requiredSurface: "openai-mcp",
+              challengeMetadataUrl: UNIFIED_MCP_RESOURCE_METADATA_URL,
+              resourceUrl: UNIFIED_MCP_ENDPOINT
+            })
+          }
+        : undefined;
     registerOpenAiMcpHttpRoutes(app, {
       ...options.openAiMcp,
-      ...(operationalMonitor === undefined ? {} : { operationalMonitor })
+      ...(operationalMonitor === undefined ? {} : { operationalMonitor }),
+      ...(unifiedCustomMcp === undefined ? {} : { unifiedCustomMcp })
     });
   }
   if (options.openAiOAuth !== undefined) {
@@ -613,7 +641,10 @@ export function createApiServer(
       app,
       {
         ...options.openAiOAuth,
-        ...(operationalMonitor === undefined ? {} : { operationalMonitor })
+        ...(operationalMonitor === undefined ? {} : { operationalMonitor }),
+        ...(unifiedMcpAuthEnabled && options.customOAuth !== undefined
+          ? { unifiedCustomOAuth: options.customOAuth }
+          : {})
       },
       {
         async resolveBrowserSession(cookieHeader) {
@@ -630,9 +661,15 @@ export function createApiServer(
     );
   }
 
+  const canonicalMcpUrl =
+    unifiedMcpAuthEnabled && options.openAiMcp !== undefined && options.customMcp !== undefined
+      ? UNIFIED_MCP_ENDPOINT
+      : CUSTOM_MCP_RESOURCE;
+
   registerCustomMcpManagementRoutes(app, dependencies, {
     customMcpEnabled: options.customMcp !== undefined,
     openAiMcpEnabled: options.openAiMcp !== undefined,
+    canonicalMcpUrl,
     ...(options.customOAuth === undefined ? {} : { store: options.customOAuth.store }),
     ...(options.resolveCustomOrganizationName === undefined
       ? {}

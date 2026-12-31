@@ -244,3 +244,104 @@ it("reveals frozen instructions only after explicit action and clears them on ba
   await user.click(screen.getByRole("button", { name: "Show payment instructions" }));
   expect(await screen.findByText(/Legacy payment/)).toBeInTheDocument();
 });
+
+it("supports PayPal, US ACH (routing + account) and optional IBAN BIC, and renders US ACH instructions cleanly", async () => {
+  const user = userEvent.setup();
+  const writes: unknown[] = [];
+  let savedAch = false;
+  const achPreference = {
+    programme_id: id,
+    revision: "33333333-3333-4333-8333-333333333333",
+    method: "us_ach",
+    country: "US",
+    currency: "usd",
+    masked_destination: "••••9012",
+    updated_at: "2026-12-31T10:00:00.000Z"
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = requestPath(input);
+      if (path.endsWith("payout-policy"))
+        return Response.json({
+          configured: true,
+          currencies: ["usd", "eur", "gbp", "cad", "aud"],
+          methods: ["iban", "wise", "revolut", "paypal", "us_ach"],
+          countries: PAYOUT_COUNTRIES,
+          default_currency: "usd",
+          routine_minimum_usd_minor: 5000
+        });
+      if (init?.method === "POST") {
+        writes.push(JSON.parse(typeof init.body === "string" ? init.body : ""));
+        savedAch = true;
+        return Response.json({ preference: achPreference });
+      }
+      return Response.json({
+        user_id: id,
+        programmes: [
+          { programme_id: id, name: "Creators", preference: savedAch ? achPreference : null }
+        ]
+      });
+    })
+  );
+  const view = render(<CreatorPayoutPreferences identity={id} />);
+  await screen.findByLabelText("Account holder / recipient name");
+
+  // Select US ACH
+  await user.click(screen.getByRole("combobox", { name: "Payment method" }));
+  await user.click(screen.getByRole("option", { name: "US bank transfer (ACH)" }));
+  fireEvent.change(screen.getByLabelText("Account holder / recipient name"), {
+    target: { value: "Alex Creator" }
+  });
+  fireEvent.change(screen.getByLabelText("Routing number (9-digit ABA)"), {
+    target: { value: "021000021" }
+  });
+  fireEvent.change(screen.getByLabelText("Account number"), {
+    target: { value: "123456789012" }
+  });
+  await user.click(screen.getByRole("button", { name: "Save payout preferences" }));
+  await screen.findByText(/••••9012/);
+  expect(writes).toEqual([
+    {
+      expected_user_id: id,
+      programme_id: id,
+      expected_revision: null,
+      details: {
+        method: "us_ach",
+        holder: "Alex Creator",
+        country: "US",
+        currency: "usd",
+        routing_number: "021000021",
+        destination: "123456789012"
+      }
+    }
+  ]);
+  view.unmount();
+
+  // Verify PayoutInstructionDetails renders US ACH routing + account clearly
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValueOnce(
+      Response.json({
+        instructions: {
+          batch_id: id,
+          partner_id: id,
+          programme_id: id,
+          revision: id,
+          details: {
+            method: "us_ach",
+            holder: "Alex Creator",
+            country: "US",
+            currency: "usd",
+            routing_number: "021000021",
+            destination: "123456789012"
+          }
+        }
+      })
+    )
+  );
+  render(<PayoutInstructionDetails key="ach" batchId={id} />);
+  await user.click(screen.getByRole("button", { name: "Show payment instructions" }));
+  expect(await screen.findByLabelText("Routing number (ABA)")).toHaveValue("021000021");
+  expect(screen.getByLabelText("Account number")).toHaveValue("123456789012");
+});

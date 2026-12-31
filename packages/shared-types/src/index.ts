@@ -355,7 +355,11 @@ const ContextSuspectDeploySchema = z.object({
   compare_url: z.string().nullable(),
   deployed_at: z.string().datetime().nullable(),
   minutes_since_deploy: z.number().int().nonnegative().nullable(),
-  correlation_kind: z.enum(["new_incident_after_deploy", "regression_after_deploy", "active_deploy"])
+  correlation_kind: z.enum([
+    "new_incident_after_deploy",
+    "regression_after_deploy",
+    "active_deploy"
+  ])
 });
 
 const BundleContextSchema = z.object({
@@ -579,6 +583,7 @@ export {
   getCaptureRuleSpecificityScore,
   shouldSampleCaptureRuleEvent,
   classifyCaptureRuleClientFromUserAgent,
+  isAutomatedAnalyticsHeaders,
   captureRuleRequiresServerEvaluation,
   evaluateCaptureRules
 } from "./capture-rules.js";

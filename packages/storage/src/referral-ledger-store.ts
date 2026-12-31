@@ -15,10 +15,13 @@ import {
   type ReferralPayout,
   type ReferralPartnerEarnings
 } from "../../referrals/src/referral-ledger-contracts.js";
+import { PAYOUT_CURRENCIES } from "../../referrals/src/payout-preferences.js";
+import { PAYOUT_CANCELLATION_REASONS } from "../../referrals/src/payout-evidence-contracts.js";
 import type { Queryable } from "./types.js";
 import { runInTransaction } from "./transaction.js";
 import { OfferPolicySchema } from "../../referrals/src/programme-policy.js";
 import { capturePayoutInstructions, lockPayoutPartner } from "./payout-preference-store.js";
+import { queuePayoutEmail } from "./payout-email-store.js";
 import { REFERRAL_FINANCIAL_HOLD_SQL, PAYOUT_PROGRAMME_JOIN_SQL } from "./referral-payout-scope.js";
 
 export interface ReferralLedgerStore {
@@ -50,7 +53,19 @@ export interface ReferralLedgerStore {
     operator_user_id: string;
     now: string;
     external_reference: string;
+    settled_currency?: (typeof PAYOUT_CURRENCIES)[number];
+    settled_amount_minor?: number;
+    operator_note?: string;
+    require_evidence?: boolean;
   }): Promise<ReferralPayout>;
+  cancelPayout(input: {
+    batch_id: string;
+    operator_user_id: string;
+    now: string;
+    reason: (typeof PAYOUT_CANCELLATION_REASONS)[number];
+    confirmed_no_external_transfer?: boolean;
+    notify_creator?: boolean;
+  }): Promise<{ batch_id: string; partner_id: string; status: "cancelled"; cancelled_at: string }>;
   listPayouts(input: {
     partner_id?: string;
     limit: number;
@@ -439,20 +454,23 @@ export function createReferralLedgerStore(
           )
         ).rows[0];
         if (previous) {
+          if (previous["status"] === "cancelled") throw new Error("payout_claim_conflict");
           const batch = payout(previous);
           if (batch.partner_id !== input.partner_id) throw new Error("payout_claim_conflict");
+          const scope = (
+            await tx.query<{ programme_id: string; preference_revision: string }>(
+              "SELECT programme_id,preference_revision FROM referral_payout_instructions WHERE batch_id=$1",
+              [batch.batch_id]
+            )
+          ).rows[0];
           if (input.programme_id) {
-            const scope = (
-              await tx.query<{ programme_id: string; preference_revision: string }>(
-                "SELECT programme_id,preference_revision FROM referral_payout_instructions WHERE batch_id=$1",
-                [batch.batch_id]
-              )
-            ).rows[0];
             if (
               scope?.programme_id !== input.programme_id ||
               scope.preference_revision !== input.preference_revision
             )
               throw new Error("payout_claim_conflict");
+          } else if (scope !== undefined) {
+            throw new Error("payout_claim_conflict");
           }
           return batch;
         }
@@ -516,6 +534,7 @@ export function createReferralLedgerStore(
         ).rows[0];
         if (!row) throw new Error("payout_not_found");
         if (row["status"] === "paid") throw new Error("payout_already_paid");
+        if (row["status"] === "cancelled") throw new Error("payout_cancelled");
         const next = (
           await tx.query<PayoutRow>(
             `UPDATE referral_payout_batches SET status='uncertain',updated_by=$2 WHERE id=$1 RETURNING ${payoutColumns}`,
@@ -532,9 +551,23 @@ export function createReferralLedgerStore(
           .trim()
           .min(1)
           .max(200)
-          .regex(/^[A-Za-z0-9][A-Za-z0-9_.:/ -]*$/)
+          .regex(/^[A-Za-z0-9][A-Za-z0-9_.:/ -]*$/),
+        settled_currency: z.enum(PAYOUT_CURRENCIES).optional(),
+        settled_amount_minor: z.number().int().safe().min(1).max(1_000_000_000_000).optional(),
+        operator_note: z
+          .string()
+          .trim()
+          .min(1)
+          .max(500)
+          .refine((value) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value))
+          .optional(),
+        require_evidence: z.boolean().optional()
       })
         .strict()
+        .refine(
+          (value) =>
+            (value.settled_currency === undefined) === (value.settled_amount_minor === undefined)
+        )
         .parse(raw);
       return runInTransaction(db, async (tx) => {
         const row = (
@@ -544,10 +577,22 @@ export function createReferralLedgerStore(
           )
         ).rows[0];
         if (!row) throw new Error("payout_not_found");
+        if (row["status"] === "cancelled") throw new Error("payout_cancelled");
         if (row["status"] === "paid") {
           if (row["external_reference"] !== input.external_reference)
             throw new Error("payout_reference_conflict");
           return payout(row);
+        }
+        const evidenceCountRow = (
+          await tx.query<{ total: string }>(
+            `SELECT count(*)::text AS total FROM referral_payout_evidence
+             WHERE batch_id=$1 AND removed_at IS NULL`,
+            [input.batch_id]
+          )
+        ).rows[0];
+        const evidenceCount = Number(evidenceCountRow?.total ?? 0);
+        if (input.require_evidence === true && evidenceCount < 1) {
+          throw new Error("payout_evidence_required");
         }
         await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
           `referral-payout-reference:${input.external_reference}`
@@ -560,14 +605,173 @@ export function createReferralLedgerStore(
           ).rows.length
         )
           throw new Error("payout_reference_conflict");
-        return payout(
-          (
-            await tx.query<PayoutRow>(
-              `UPDATE referral_payout_batches SET status='paid',external_reference=$2,paid_at=$3,updated_by=$4 WHERE id=$1 RETURNING ${payoutColumns}`,
-              [input.batch_id, input.external_reference, input.now, input.operator_user_id]
-            )
-          ).rows[0]!
+        const updated = (
+          await tx.query<PayoutRow>(
+            `UPDATE referral_payout_batches
+             SET status='paid',external_reference=$2,paid_at=$3,updated_by=$4,
+                 settled_currency=$5,settled_amount_minor=$6,operator_note=$7
+             WHERE id=$1 RETURNING ${payoutColumns}`,
+            [
+              input.batch_id,
+              input.external_reference,
+              input.now,
+              input.operator_user_id,
+              input.settled_currency ?? null,
+              input.settled_amount_minor !== undefined ? String(input.settled_amount_minor) : null,
+              input.operator_note ?? null
+            ]
+          )
+        ).rows[0]!;
+        const context = (
+          await tx.query<{
+            user_id: string | null;
+            method: string | null;
+            masked_destination: string | null;
+            preferred_currency: (typeof PAYOUT_CURRENCIES)[number] | null;
+            programme_name: string | null;
+          }>(
+            `SELECT p.user_id,i.method,i.masked_destination,i.currency AS preferred_currency,
+               COALESCE(
+                 (SELECT v.name FROM offer_programme_versions v WHERE v.programme_id=i.programme_id ORDER BY v.revision DESC LIMIT 1),
+                 CASE WHEN i.programme_id IS NULL THEN 'Legacy Business referral' END
+               ) AS programme_name
+             FROM referral_partners p
+             LEFT JOIN referral_payout_instructions i ON i.batch_id=$2
+             WHERE p.id=$1`,
+            [updated["partner_id"], input.batch_id]
+          )
+        ).rows[0];
+        const result = payout(updated);
+        await queuePayoutEmail(tx, {
+          batch_id: result.batch_id,
+          partner_id: result.partner_id,
+          user_id: context?.user_id ?? null,
+          dedupe_key: result.batch_id,
+          payload: {
+            kind: "payout_paid",
+            batch_id: result.batch_id,
+            amount_minor: result.amount_minor,
+            currency: "usd",
+            external_reference: result.external_reference!,
+            paid_at: result.paid_at!,
+            programme_name: context?.programme_name ?? null,
+            method:
+              (context?.method as "iban" | "wise" | "revolut" | "paypal" | "us_ach" | null) ?? null,
+            masked_destination: context?.masked_destination ?? null,
+            preferred_currency: context?.preferred_currency ?? null,
+            settled_currency: input.settled_currency ?? null,
+            settled_amount_minor: input.settled_amount_minor ?? null,
+            operator_note: input.operator_note ?? null,
+            has_evidence: evidenceCount > 0
+          }
+        });
+        return result;
+      });
+    },
+    async cancelPayout(raw) {
+      const input = PayoutActorSchema.extend({
+        reason: z.enum(PAYOUT_CANCELLATION_REASONS),
+        confirmed_no_external_transfer: z.boolean().default(false),
+        notify_creator: z.boolean().default(true)
+      })
+        .strict()
+        .parse(raw);
+      return runInTransaction(db, async (tx) => {
+        const existing = (
+          await tx.query<
+            PayoutRow & {
+              cancelled_at: string | null;
+              cancellation_reason: string | null;
+            }
+          >(
+            `SELECT ${payoutColumns},cancelled_at::text,cancellation_reason
+             FROM referral_payout_batches WHERE id=$1 FOR UPDATE`,
+            [input.batch_id]
+          )
+        ).rows[0];
+        if (!existing) throw new Error("payout_not_found");
+        await lockPartner(tx, String(existing["partner_id"]));
+        if (existing["status"] === "paid") throw new Error("payout_already_paid");
+        if (existing["status"] === "cancelled") {
+          if (existing.cancellation_reason !== input.reason) {
+            throw new Error("payout_cancel_conflict");
+          }
+          return {
+            batch_id: String(existing["batch_id"]),
+            partner_id: String(existing["partner_id"]),
+            status: "cancelled" as const,
+            cancelled_at: new Date(existing.cancelled_at!).toISOString()
+          };
+        }
+        if (existing["status"] === "uncertain" && !input.confirmed_no_external_transfer) {
+          throw new Error("payout_uncertain_cancel_confirmation_required");
+        }
+        const cancelled = (
+          await tx.query<{
+            batch_id: string;
+            partner_id: string;
+            amount_minor: string;
+            cancelled_at: string;
+          }>(
+            `UPDATE referral_payout_batches
+             SET status='cancelled',cancelled_at=$2,cancelled_by=$3,cancellation_reason=$4,updated_by=$3
+             WHERE id=$1
+             RETURNING id AS batch_id,partner_id,amount_minor::text,cancelled_at::text`,
+            [input.batch_id, input.now, input.operator_user_id, input.reason]
+          )
+        ).rows[0]!;
+        await tx.query(
+          `INSERT INTO referral_payout_cancelled_entries(batch_id,ledger_entry_id,cancelled_at)
+           SELECT batch_id,ledger_entry_id,$2::timestamptz FROM referral_payout_entries WHERE batch_id=$1
+           ON CONFLICT(batch_id,ledger_entry_id) DO NOTHING`,
+          [input.batch_id, input.now]
         );
+        await tx.query(`DELETE FROM referral_payout_entries WHERE batch_id=$1`, [input.batch_id]);
+        if (input.notify_creator) {
+          const context = (
+            await tx.query<{
+              user_id: string | null;
+              method: string | null;
+              masked_destination: string | null;
+              programme_name: string | null;
+            }>(
+              `SELECT p.user_id,i.method,i.masked_destination,
+                 COALESCE(
+                   (SELECT v.name FROM offer_programme_versions v WHERE v.programme_id=i.programme_id ORDER BY v.revision DESC LIMIT 1),
+                   CASE WHEN i.programme_id IS NULL THEN 'Legacy Business referral' END
+                 ) AS programme_name
+               FROM referral_partners p
+               LEFT JOIN referral_payout_instructions i ON i.batch_id=$2
+               WHERE p.id=$1`,
+              [cancelled.partner_id, input.batch_id]
+            )
+          ).rows[0];
+          await queuePayoutEmail(tx, {
+            batch_id: cancelled.batch_id,
+            partner_id: cancelled.partner_id,
+            user_id: context?.user_id ?? null,
+            dedupe_key: cancelled.batch_id,
+            payload: {
+              kind: "payout_cancelled",
+              batch_id: cancelled.batch_id,
+              amount_minor: Number(cancelled.amount_minor),
+              currency: "usd",
+              cancelled_at: new Date(cancelled.cancelled_at).toISOString(),
+              reason: input.reason,
+              programme_name: context?.programme_name ?? null,
+              method:
+                (context?.method as "iban" | "wise" | "revolut" | "paypal" | "us_ach" | null) ??
+                null,
+              masked_destination: context?.masked_destination ?? null
+            }
+          });
+        }
+        return {
+          batch_id: cancelled.batch_id,
+          partner_id: cancelled.partner_id,
+          status: "cancelled" as const,
+          cancelled_at: new Date(cancelled.cancelled_at).toISOString()
+        };
       });
     },
     async listPayouts(raw) {
@@ -580,7 +784,7 @@ export function createReferralLedgerStore(
         .strict()
         .parse(raw);
       const rows = await db.query<PayoutRow>(
-        `SELECT ${payoutColumns} FROM referral_payout_batches b WHERE ($1::uuid IS NULL OR partner_id=$1)
+        `SELECT ${payoutColumns} FROM referral_payout_batches b WHERE b.status<>'cancelled' AND ($1::uuid IS NULL OR partner_id=$1)
         AND ($3::uuid IS NULL OR (claimed_at,id)<(SELECT claimed_at,id FROM referral_payout_batches WHERE id=$3 AND ($1::uuid IS NULL OR partner_id=$1))) ORDER BY claimed_at DESC,id DESC LIMIT $2`,
         [input.partner_id ?? null, input.limit, input.before ?? null]
       );

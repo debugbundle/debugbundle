@@ -59,7 +59,7 @@ export function registerReferralRoutes(app: FastifyInstance, dependencies: ApiDe
   registerPayoutPreferenceRoutes(app, dependencies);
   const audits = new WeakMap<
     FastifyRequest,
-    { user_id: string; organization_id: string; action: string }
+    { user_id: string; organization_id: string; action: string; target_id?: string | null }
   >();
   registerReferralFinanceRoutes(app, dependencies, {
     guard: guarded,
@@ -73,8 +73,10 @@ export function registerReferralRoutes(app: FastifyInstance, dependencies: ApiDe
       actor_user_id: context.user_id,
       actor_type: resolveAuditActorType(request.headers),
       action: context.action,
-      target_type: "referral_program",
-      target_id: context.organization_id,
+      target_type: context.action.startsWith("referral.payout.")
+        ? "referral_payout"
+        : "referral_program",
+      target_id: context.target_id ?? context.organization_id,
       status: reply.statusCode < 400 ? "success" : "failure",
       ip_address: request.ip,
       metadata: {}

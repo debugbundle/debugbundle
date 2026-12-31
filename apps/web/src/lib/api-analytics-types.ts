@@ -1,4 +1,8 @@
-import type { AnalyticsUsageSeries } from "../../../../packages/shared-types/src/analytics.js";
+import type {
+  AnalyticsBreakdownBy,
+  AnalyticsUsageSeries
+} from "../../../../packages/shared-types/src/analytics.js";
+export type { AnalyticsBreakdownBy };
 import type {
   AnalyticsBundleAnalysisKind,
   AnalyticsBundleV1,
@@ -74,12 +78,19 @@ export interface ProjectAnalyticsUsageSummaryResponse {
     returning_visitors: number;
     exits: number;
     conversions: number;
+    bounces?: number;
+    bounce_rate?: number | null;
+    avg_session_duration_ms?: number | null;
+    pages_per_session?: number;
+    converting_sessions?: number;
+    conversion_rate?: number;
   };
   breakdowns: {
     device_types: AnalyticsMetricsSegment[];
     browsers: AnalyticsMetricsSegment[];
     os: AnalyticsMetricsSegment[];
     languages: AnalyticsMetricsSegment[];
+    countries?: AnalyticsMetricsSegment[];
     referrers: AnalyticsMetricsSegment[];
     auth_states: AnalyticsMetricsSegment[];
   };
@@ -106,6 +117,7 @@ export interface ProjectAnalyticsDeviceMetricsResponse {
   browsers: AnalyticsMetricsSegment[];
   os: AnalyticsMetricsSegment[];
   languages: AnalyticsMetricsSegment[];
+  countries?: AnalyticsMetricsSegment[];
 }
 
 export interface ProjectAnalyticsReferrerMetricsResponse {

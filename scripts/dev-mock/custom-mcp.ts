@@ -139,7 +139,7 @@ export function createCustomMcpMocks(
       if (path === "/v1/mcp/config" && read) {
         return reply({
           custom_mcp_enabled: true,
-          custom_mcp_url: "https://mcp.debugbundle.com/custom",
+          custom_mcp_url: "https://mcp.debugbundle.com/mcp",
           openai_mcp_enabled: true,
           openai_mcp_url: "https://mcp.debugbundle.com/mcp"
         });

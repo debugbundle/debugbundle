@@ -52,12 +52,13 @@ export function registerMemberTokenRouteGuard(
 ): void {
   app.addHook("preHandler", async (request, reply) => {
     const route = request.routeOptions.url ?? "";
-    // SDK, private source, and hosted custom MCP endpoints authenticate and enforce their own
+    // SDK, private source, and hosted MCP endpoints authenticate and enforce their own
     // scoped token boundaries directly.
     if (
       route === "/v1/security/events" ||
       route === "/v1/events" ||
       route === "/v1/sdk/config" ||
+      route === "/mcp" ||
       route === "/custom"
     )
       return;

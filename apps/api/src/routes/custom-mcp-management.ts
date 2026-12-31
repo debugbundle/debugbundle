@@ -2,9 +2,9 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import {
-  CUSTOM_MCP_ISSUER,
   CUSTOM_MCP_RESOURCE,
   CUSTOM_MCP_SCOPES,
+  UNIFIED_MCP_ENDPOINT,
   validateCustomOAuthRedirectUri
 } from "../../../../packages/auth/src/index.js";
 import type { CustomMcpOAuthStore } from "../../../../packages/storage/src/index.js";
@@ -49,6 +49,7 @@ const InteractionDecisionBodySchema = z
 export interface CustomMcpManagementConfig {
   customMcpEnabled: boolean;
   openAiMcpEnabled: boolean;
+  canonicalMcpUrl?: string;
   store?: CustomMcpOAuthStore;
   resolveOrganizationName?: (input: {
     userId: string;
@@ -75,11 +76,16 @@ export function registerCustomMcpManagementRoutes(
       return reply.status(401).send({ error: "invalid_session" });
     }
     reply.header("Cache-Control", "no-store");
+    const canonicalUrl =
+      config.canonicalMcpUrl ??
+      (config.openAiMcpEnabled && config.customMcpEnabled
+        ? UNIFIED_MCP_ENDPOINT
+        : CUSTOM_MCP_RESOURCE);
     return reply.send({
       custom_mcp_enabled: config.customMcpEnabled,
-      custom_mcp_url: CUSTOM_MCP_RESOURCE,
+      custom_mcp_url: canonicalUrl,
       openai_mcp_enabled: config.openAiMcpEnabled,
-      openai_mcp_url: "https://mcp.debugbundle.com/mcp"
+      openai_mcp_url: UNIFIED_MCP_ENDPOINT
     });
   });
 
@@ -380,7 +386,7 @@ export function registerCustomMcpManagementRoutes(
       if (denied.state !== null && denied.state.length > 0) {
         redirectUrl.searchParams.set("state", denied.state);
       }
-      redirectUrl.searchParams.set("iss", CUSTOM_MCP_ISSUER);
+      redirectUrl.searchParams.set("iss", denied.issuer);
       reply.header("Cache-Control", "no-store");
       return reply.send({ redirect_url: redirectUrl.toString() });
     }
@@ -464,7 +470,7 @@ export function registerCustomMcpManagementRoutes(
     if (approved.state !== null && approved.state.length > 0) {
       redirectUrl.searchParams.set("state", approved.state);
     }
-    redirectUrl.searchParams.set("iss", CUSTOM_MCP_ISSUER);
+    redirectUrl.searchParams.set("iss", approved.issuer);
     reply.header("Cache-Control", "no-store");
     return reply.send({ redirect_url: redirectUrl.toString() });
   });

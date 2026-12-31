@@ -141,6 +141,23 @@ describe("mcp analytics metrics tools", () => {
       last: undefined,
       limit: undefined
     });
+
+    await tools.get_usage_summary({
+      bearerToken: "dbundle_mem_x",
+      projectId: "proj_1",
+      includeSeries: true,
+      includeCountries: true,
+      includeEngagement: true,
+      breakdownBy: "country"
+    });
+    expect(getUsageSummary).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        includeSeries: true,
+        includeCountries: true,
+        includeEngagement: true,
+        breakdownBy: "country"
+      })
+    );
   });
 
   it("returns detailed analytics metric payloads", async () => {

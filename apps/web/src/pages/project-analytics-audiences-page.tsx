@@ -1,4 +1,5 @@
 import { AnalyticsAudiencesPlaceholder } from "../components/system/loading-placeholders.js";
+import { AnalyticsFilterToggleButton } from "../components/system/analytics-filter-toggle-button.js";
 import { PendingContent } from "../components/system/pending-content.js";
 import { formatAnalyticsDimensionValue } from "../lib/analytics-presentation.js";
 import { ResourceEmptyState } from "../components/system/resource-empty-state.js";
@@ -30,6 +31,7 @@ import {
   type ProjectAnalyticsDeviceMetricsResponse,
   type ProjectAnalyticsReferrerMetricsResponse
 } from "../lib/api.js";
+import type { AnalyticsDimensionKey } from "../lib/analytics-filter-form.js";
 import { getDashboardReadScope, peekCachedView, writeCachedView } from "../lib/api-client.js";
 import { cn } from "../lib/utils.js";
 import type { ProjectAnalyticsContext } from "./project-analytics-layout.js";
@@ -40,9 +42,13 @@ interface AudienceData {
 }
 
 const INTEGER_FORMAT = new Intl.NumberFormat();
+const DECIMAL_FORMAT = new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1
+});
 
 export function ProjectAnalyticsAudiencesPage(): JSX.Element {
-  const { projectId, query } = useOutletContext<ProjectAnalyticsContext>();
+  const { projectId, query, toggleDimensionFilter } = useOutletContext<ProjectAnalyticsContext>();
   const queryKey = JSON.stringify(query);
   const cacheKey = `/v1/analytics/audiences?project=${projectId}&query=${queryKey}`;
   const initialCached = peekCachedView<AudienceData>(cacheKey);
@@ -62,7 +68,7 @@ export function ProjectAnalyticsAudiencesPage(): JSX.Element {
     }
 
     void Promise.allSettled([
-      getProjectAnalyticsDevices(projectId, query),
+      getProjectAnalyticsDevices(projectId, query, { includeCountries: true }),
       getProjectAnalyticsReferrers(projectId, query)
     ])
       .then(([devicesResult, referrersResult]) => {
@@ -102,7 +108,7 @@ export function ProjectAnalyticsAudiencesPage(): JSX.Element {
     <div className="flex flex-col gap-6">
       <AnalyticsSectionHeader
         title="Audience analytics"
-        description="Understand devices, platforms, languages, acquisition sources, and campaigns."
+        description="Understand countries, devices, platforms, languages, acquisition sources, and campaigns. Select any value to filter."
         isLoading={isLoading}
         onRefresh={() => setAttempt((current) => current + 1)}
       />
@@ -153,31 +159,82 @@ export function ProjectAnalyticsAudiencesPage(): JSX.Element {
           ) : (
             <>
               <AudienceSection
+                title="Countries"
+                dimensionKey="country"
+                activeValue={query.country}
+                segments={data.devices.countries ?? []}
+                formatValue={(value) => formatAnalyticsDimensionValue("country", value)}
+                onToggle={toggleDimensionFilter}
+              />
+              <AudienceSection
+                title="Languages"
+                dimensionKey="language"
+                activeValue={query.language}
+                segments={data.devices.languages}
+                onToggle={toggleDimensionFilter}
+              />
+              <AudienceSection
                 title="Device types"
+                dimensionKey="device_type"
+                activeValue={query.device_type}
                 segments={data.devices.device_types}
                 formatValue={(value) => formatAnalyticsDimensionValue("device_type", value)}
+                onToggle={toggleDimensionFilter}
               />
               <AudienceSection
                 title="Browsers"
+                dimensionKey="browser"
+                activeValue={query.browser}
                 segments={data.devices.browsers}
                 formatValue={(value) => formatAnalyticsDimensionValue("browser", value)}
+                onToggle={toggleDimensionFilter}
               />
               <AudienceSection
                 title="Operating systems"
+                dimensionKey="os"
+                activeValue={query.os}
                 segments={data.devices.os}
                 formatValue={(value) => formatAnalyticsDimensionValue("os", value)}
+                onToggle={toggleDimensionFilter}
               />
-              <AudienceSection title="Languages" segments={data.devices.languages} />
             </>
           )}
           {data.referrers === null ? (
             <UnavailableSection message="Referrer and campaign metrics unavailable." />
           ) : (
             <>
-              <AudienceSection title="Referrers" segments={data.referrers.referrers} />
-              <AudienceSection title="UTM sources" segments={data.referrers.utm_sources} />
-              <AudienceSection title="UTM mediums" segments={data.referrers.utm_mediums} />
-              <AudienceSection title="UTM campaigns" segments={data.referrers.utm_campaigns} />
+              <AudienceSection
+                title="Referrers"
+                dimensionKey="referrer"
+                activeValue={query.referrer}
+                segments={data.referrers.referrers}
+                formatValue={(value) => formatAnalyticsDimensionValue("referrer", value)}
+                onToggle={toggleDimensionFilter}
+              />
+              <AudienceSection
+                title="UTM sources"
+                dimensionKey="utm_source"
+                activeValue={query.utm_source}
+                segments={data.referrers.utm_sources}
+                formatValue={(value) => formatAnalyticsDimensionValue("utm_source", value)}
+                onToggle={toggleDimensionFilter}
+              />
+              <AudienceSection
+                title="UTM mediums"
+                dimensionKey="utm_medium"
+                activeValue={query.utm_medium}
+                segments={data.referrers.utm_mediums}
+                formatValue={(value) => formatAnalyticsDimensionValue("utm_medium", value)}
+                onToggle={toggleDimensionFilter}
+              />
+              <AudienceSection
+                title="UTM campaigns"
+                dimensionKey="utm_campaign"
+                activeValue={query.utm_campaign}
+                segments={data.referrers.utm_campaigns}
+                formatValue={(value) => formatAnalyticsDimensionValue("utm_campaign", value)}
+                onToggle={toggleDimensionFilter}
+              />
             </>
           )}
         </div>
@@ -195,6 +252,7 @@ function audienceSegments(data: {
     data.devices.browsers,
     data.devices.os,
     data.devices.languages,
+    data.devices.countries ?? [],
     data.referrers.referrers,
     data.referrers.utm_sources,
     data.referrers.utm_mediums,
@@ -204,12 +262,18 @@ function audienceSegments(data: {
 
 function AudienceSection({
   title,
+  dimensionKey,
+  activeValue,
   segments,
-  formatValue = (value) => value
+  formatValue = (value) => value,
+  onToggle
 }: {
   title: string;
+  dimensionKey: AnalyticsDimensionKey;
+  activeValue: string | undefined;
   segments: AnalyticsMetricsSegment[];
   formatValue?: (value: string) => string;
+  onToggle?: ((key: AnalyticsDimensionKey, value: string) => void) | undefined;
 }): JSX.Element {
   const headingId = `analytics-audience-${title.toLowerCase().replaceAll(" ", "-")}`;
   return (
@@ -230,20 +294,40 @@ function AudienceSection({
               <TableHead>Value</TableHead>
               <TableHead className="text-right">Sessions</TableHead>
               <TableHead className="text-right">Page views</TableHead>
+              <TableHead className="text-right">Pages / sess.</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {segments.map((segment) => (
-              <TableRow key={segment.value}>
-                <TableCell className="max-w-64 truncate">{formatValue(segment.value)}</TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {INTEGER_FORMAT.format(segment.sessions)}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {INTEGER_FORMAT.format(segment.pageviews)}
-                </TableCell>
-              </TableRow>
-            ))}
+            {segments.map((segment) => {
+              const display = formatValue(segment.value);
+              return (
+                <TableRow key={segment.value}>
+                  <TableCell className="max-w-64 truncate">
+                    {onToggle ? (
+                      <AnalyticsFilterToggleButton
+                        active={activeValue === segment.value}
+                        filterLabel={title.toLowerCase()}
+                        displayValue={display}
+                        onToggle={() => onToggle(dimensionKey, segment.value)}
+                      />
+                    ) : (
+                      display
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {INTEGER_FORMAT.format(segment.sessions)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {INTEGER_FORMAT.format(segment.pageviews)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">
+                    {segment.sessions > 0
+                      ? DECIMAL_FORMAT.format(segment.pageviews / segment.sessions)
+                      : "—"}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       )}

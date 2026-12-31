@@ -162,20 +162,44 @@ verification are manual; no transfer or provider onboarding occurs.
 
 Routes, shared client/CLI actions and ordinary MCP tools:
 
-| Route                                              | `debugbundle offers` action | MCP tool                                 |
-| -------------------------------------------------- | --------------------------- | ---------------------------------------- |
-| `GET /v2/referrals/payout-policy`                  | `payout_policy`             | `get_referral_payout_policy`             |
-| `GET /v2/referrals/payout-preferences`             | `payout_preferences`        | `get_creator_payout_preferences`         |
-| `POST /v2/referrals/payout-preferences`            | `save_payout_preferences`   | `save_creator_payout_preferences`        |
-| `GET /v2/referrals/payout-balances?partner_id=…`   | `payout_balances`           | `get_referral_programme_payout_balances` |
-| `POST /v2/referrals/payouts/prepare`               | `prepare_payout`            | `prepare_referral_programme_payout`      |
-| `GET /v2/referrals/payouts/:batch_id/instructions` | `payout_instructions`       | `get_referral_payout_instructions`       |
+| Route                                                 | `debugbundle offers` action          | MCP tool                                 |
+| ----------------------------------------------------- | ------------------------------------ | ---------------------------------------- |
+| `GET /v2/referrals/payout-policy`                     | `payout_policy`                      | `get_referral_payout_policy`             |
+| `GET /v2/referrals/payout-preferences`                | `payout_preferences`                 | `get_creator_payout_preferences`         |
+| `POST /v2/referrals/payout-preferences`               | `save_payout_preferences`            | `save_creator_payout_preferences`        |
+| `GET /v2/referrals/payout-balances?partner_id=…`      | `payout_balances`                    | `get_referral_programme_payout_balances` |
+| `POST /v2/referrals/payouts/prepare`                  | `prepare_payout`                     | `prepare_referral_programme_payout`      |
+| `GET /v2/referrals/payouts/:batch_id/instructions`    | `payout_instructions`                | `get_referral_payout_instructions`       |
+| `GET /v2/referrals/earnings/breakdown`                | `earnings_breakdown`                 | `get_creator_earnings_breakdown`         |
+| `GET /v2/referrals/payouts`                           | `list_payouts`                       | `list_creator_payouts_v2`                |
+| `GET /v2/referrals/operator/partners`                 | `operator_partners`                  | `list_referral_operator_partners`        |
+| `GET /v2/referrals/operator/payouts`                  | `operator_payouts`                   | `list_referral_operator_payouts_v2`      |
+| `POST /v2/referrals/payouts/:batch_id/paid`           | `record_payout`                      | `record_referral_payout_v2`              |
+| `POST /v2/referrals/payouts/:batch_id/cancel`         | `cancel_payout`                      | `cancel_referral_payout`                 |
+| `POST /v2/referrals/payouts/:batch_id/resend-email`   | `resend_payout_email`                | `resend_referral_payout_email`           |
+| `GET /v2/referrals/operator/holds`                    | `operator_holds`                     | `list_referral_operator_holds`           |
+| `POST /v2/referrals/operator/holds/dismiss`           | `dismiss_reconciliation_hold`        | `dismiss_referral_reconciliation_hold`   |
+| `POST /v2/referrals/payouts/:batch_id/evidence`       | `referrals payout-evidence-upload`   | (binary HTTP/CLI)                        |
+| `DELETE /v2/referrals/payouts/:batch_id/evidence/:id` | `referrals payout-evidence-remove`   | (binary HTTP/CLI)                        |
+| `GET /v2/referrals/payouts/:batch_id/evidence/:id`    | `referrals payout-evidence-download` | (binary HTTP/CLI)                        |
+
+Supported payout methods are `iban` (ISO 13616 country lengths + mod-97 + optional ISO 9362 `bic`), `wise` (`@wisetag` or email), `revolut` (`@revtag`), `paypal` (email) and `us_ach` (`country: "US"`, 9-digit ABA checksum `routing_number`, 4–17 digit account number). All sensitive fields (`holder`, `destination`, `bic`, `routing_number`, `paypal`, `iban`, `wisetag`, `revtag`) are encrypted at rest and redacted from telemetry/audit metadata.
+
+### Proof-of-payment evidence, safe cancellation and payout notifications
+
+Ordered forward migration `202612310002_add_referral_payout_evidence_and_lifecycle` adds:
+
+- `referral_payout_evidence`: stores receipt metadata (SHA-256 checksum, magic-byte-verified MIME type in `application/pdf`, `image/png`, `image/jpeg`, `image/webp`, max 5 MiB, max 5 files per batch). Raw bytes live in private SSE-S3 under `payout-evidence/{partner_id}/{batch_id}/{evidence_id}` outside project deletion and operational retention prefixes. Downloads verify actor ownership (creator owner or billing payout operator) and SHA-256 integrity, and return `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, and `Cache-Control: private, no-store`. Trigger `referral_payout_evidence_guard` forbids row deletion, blocks removals once a batch is `paid`/`cancelled`, and blocks uploads on `cancelled` batches (supplemental uploads on `paid` batches remain allowed).
+- `POST /v2/referrals/payouts/:batch_id/paid` requires at least one uploaded receipt by default unless the operator explicitly sets `allow_without_evidence: true`, accepts optional paired `settled_currency` + `settled_amount_minor` and `operator_note`, and atomically enqueues a `payout_paid` email inside the same database transaction.
+- `referral_payout_cancelled_entries` and `POST /v2/referrals/payouts/:batch_id/cancel`: safely cancels a `claimed` or `uncertain` batch (uncertain requires `confirmed_no_external_transfer: true`; `paid` can never be cancelled), archives claimed entry rows immutably, releases them back to `available` with zero double-counting, and optionally enqueues a `payout_cancelled` email. Legacy v1 `GET /v1/referrals/payouts` omits cancelled batches for strict v1 DTO compatibility; v2 endpoints expose all statuses.
+- `referral_payout_email_deliveries`: isolated transactional outbox for `payout_paid` and `payout_cancelled` emails (independent from `referral_creator_email_deliveries` for rolling-deploy safety). Drained first by the worker in bounded batches (up to 20 per 15s tick) with a committed send fence; uncertain provider outcomes never auto-resend; operators may explicitly trigger `resend_payout_email` only when delivery is `failed` or `skipped`.
+- `referral_reconciliation_dismissals` and `operator_holds` / `dismiss_reconciliation_hold`: operators can inspect active reconciliation holds and dismiss only provably orphaned non-referral events (never any event linked to an organization, referral attribution, or receipt snapshot), writing an immutable audit record.
 
 For structured input use `--input <file>`; saves require a private 0600 file.
 Never put bank details in shell arguments, audit metadata or reports. Creator
 reads return `{user_id,programmes}`. Saves send `expected_user_id`, `programme_id`,
 `expected_revision` (null initially) and `details` with `method`, `holder`,
-`country`, `currency` and `destination`. Prepare sends `partner_id`, `programme_id`,
+`country`, `currency`, `destination` and optional `bic` / `routing_number`. Prepare sends `partner_id`, `programme_id`,
 `preference_revision` and stable `claim_id`. Instruction reads are explicit
 sensitive disclosure, not an ordinary balance read.
 

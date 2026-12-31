@@ -169,6 +169,151 @@ export async function pruneExpiredOperationalRecords(
         RETURNING 1 AS deleted
       `,
       params: [input.now, limit]
+    },
+    {
+      // Cascades to alert_email_digest_items; monthly usage is accounted independently.
+      sql: `
+        DELETE FROM alert_email_digests
+        WHERE id IN (
+          SELECT id
+          FROM alert_email_digests
+          WHERE status IN ('delivered', 'failed')
+            AND updated_at < $1::timestamptz - interval '30 days'
+          ORDER BY updated_at ASC, id ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
+    },
+    {
+      sql: `
+        DELETE FROM github_dispatch_deliveries
+        WHERE id IN (
+          SELECT id
+          FROM github_dispatch_deliveries
+          WHERE status IN ('delivered', 'failed', 'skipped')
+            AND updated_at < $1::timestamptz - interval '30 days'
+          ORDER BY updated_at ASC, id ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
+    },
+    {
+      sql: `
+        DELETE FROM sessions
+        WHERE id IN (
+          SELECT id
+          FROM sessions
+          WHERE LEAST(expires_at, COALESCE(revoked_at, expires_at)) < $1::timestamptz - interval '30 days'
+          ORDER BY LEAST(expires_at, COALESCE(revoked_at, expires_at)) ASC, id ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
+    },
+    {
+      sql: `
+        DELETE FROM account_deletion_challenges
+        WHERE id IN (
+          SELECT id
+          FROM account_deletion_challenges
+          WHERE expires_at < $1::timestamptz - interval '1 day'
+          ORDER BY expires_at ASC, id ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
+    },
+    {
+      sql: `
+        DELETE FROM availability_maintenance_operator_delegations
+        WHERE proof_hash IN (
+          SELECT proof_hash
+          FROM availability_maintenance_operator_delegations
+          WHERE expires_at < $1::timestamptz - interval '30 days'
+          ORDER BY expires_at ASC, proof_hash ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
+    },
+    {
+      sql: `
+        DELETE FROM project_invites
+        WHERE id IN (
+          SELECT id
+          FROM project_invites
+          WHERE COALESCE(accepted_at, canceled_at, expires_at) < $1::timestamptz - interval '90 days'
+          ORDER BY COALESCE(accepted_at, canceled_at, expires_at) ASC, id ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
+    },
+    {
+      // Per-delivery monthly allowance ledgers are only queried for active billing
+      // cycles; 90 days retains three full billing windows and replay dedupe safely.
+      sql: `
+        DELETE FROM alert_delivery_usage
+        WHERE ctid IN (
+          SELECT ctid
+          FROM alert_delivery_usage
+          WHERE accounted_at < $1::timestamptz - interval '90 days'
+          ORDER BY accounted_at ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
+    },
+    {
+      sql: `
+        DELETE FROM webhook_delivery_usage
+        WHERE delivery_id IN (
+          SELECT delivery_id
+          FROM webhook_delivery_usage
+          WHERE accounted_at < $1::timestamptz - interval '90 days'
+          ORDER BY accounted_at ASC, delivery_id ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
+    },
+    {
+      sql: `
+        DELETE FROM bundle_request_usage
+        WHERE generation_id IN (
+          SELECT generation_id
+          FROM bundle_request_usage
+          WHERE accounted_at < $1::timestamptz - interval '90 days'
+          ORDER BY accounted_at ASC, generation_id ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
+    },
+    {
+      sql: `
+        DELETE FROM probe_activation_usage
+        WHERE activation_id IN (
+          SELECT activation_id
+          FROM probe_activation_usage
+          WHERE accounted_at < $1::timestamptz - interval '90 days'
+          ORDER BY accounted_at ASC, activation_id ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      params: [input.now, limit]
     }
   ];
 
@@ -178,4 +323,48 @@ export async function pruneExpiredOperationalRecords(
   }
 
   return maxDeleted;
+}
+
+/**
+ * Bounded 30-day retention pruning for availability check results and daily
+ * rollups, executed from the durable cleanup-retention sweep so steady check
+ * traffic cannot starve availability history cleanup.
+ */
+export async function pruneExpiredAvailabilityData(
+  db: Queryable,
+  input: {
+    now: string;
+    limit: number;
+  }
+): Promise<number> {
+  const limit = Math.max(1, Math.min(2000, Math.trunc(input.limit)));
+  const deletedResults = await db.query<{ deleted: number }>(
+    `
+      DELETE FROM availability_check_results
+      WHERE ctid IN (
+        SELECT ctid
+        FROM availability_check_results
+        WHERE completed_at < $1::timestamptz - interval '30 days'
+        ORDER BY completed_at ASC
+        LIMIT $2
+      )
+      RETURNING 1 AS deleted
+    `,
+    [input.now, limit]
+  );
+  const deletedRollups = await db.query<{ deleted: number }>(
+    `
+      DELETE FROM availability_check_daily_rollups
+      WHERE ctid IN (
+        SELECT ctid
+        FROM availability_check_daily_rollups
+        WHERE day < ($1::date - 30)
+        ORDER BY day ASC
+        LIMIT $2
+      )
+      RETURNING 1 AS deleted
+    `,
+    [input.now.slice(0, 10), limit]
+  );
+  return Math.max(deletedResults.rows.length, deletedRollups.rows.length);
 }

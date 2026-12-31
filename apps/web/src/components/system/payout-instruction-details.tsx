@@ -9,6 +9,15 @@ type Instructions = import("zod").z.output<
 >;
 const read = (batchId: string): Promise<Instructions> =>
   offerApi.execute("payout_instructions", { batch_id: batchId });
+
+const METHOD_DISPLAY: Record<string, string> = {
+  iban: "IBAN",
+  wise: "WISE",
+  revolut: "REVOLUT",
+  paypal: "PAYPAL",
+  us_ach: "US ACH"
+};
+
 /** Full destinations are fetched only by explicit operator action; the parent
  * keys this component by batch so switching payments clears revealed details. */
 export function PayoutInstructionDetails({ batchId }: { batchId: string }): JSX.Element {
@@ -24,6 +33,18 @@ export function PayoutInstructionDetails({ batchId }: { batchId: string }): JSX.
         setError(offerErrorMessage(reason));
       }
     });
+  const details = result?.instructions?.details;
+  const destinationLabel =
+    details?.method === "iban"
+      ? "IBAN"
+      : details?.method === "paypal"
+        ? "PayPal email"
+        : details?.method === "us_ach"
+          ? "Account number"
+          : details?.method === "wise" && !details.destination.startsWith("@")
+            ? "Wise email"
+            : "Payment tag";
+
   return (
     <div className="flex flex-col gap-3">
       {!result ? (
@@ -38,23 +59,37 @@ export function PayoutInstructionDetails({ batchId }: { batchId: string }): JSX.
             Show payment instructions
           </PendingButton>
         </div>
-      ) : result.instructions ? (
+      ) : details ? (
         <>
           <p className="text-sm font-medium">
-            Frozen payment preferences · {result.instructions.details.method.toUpperCase()} ·{" "}
-            {result.instructions.details.currency.toUpperCase()} ·{" "}
-            {result.instructions.details.country}
+            Frozen payment preferences ·{" "}
+            {METHOD_DISPLAY[details.method] ?? details.method.toUpperCase()} ·{" "}
+            {details.currency.toUpperCase()} · {details.country}
           </p>
           <ReadOnlyCopyInput
             id={`payout-holder-${batchId}`}
             label="Account holder / recipient name"
-            value={result.instructions.details.holder}
+            value={details.holder}
           />
+          {details.routing_number ? (
+            <ReadOnlyCopyInput
+              id={`payout-routing-${batchId}`}
+              label="Routing number (ABA)"
+              value={details.routing_number}
+            />
+          ) : null}
           <ReadOnlyCopyInput
             id={`payout-destination-${batchId}`}
-            label={result.instructions.details.method === "iban" ? "IBAN" : "Payment tag"}
-            value={result.instructions.details.destination}
+            label={destinationLabel}
+            value={details.destination}
           />
+          {details.bic ? (
+            <ReadOnlyCopyInput
+              id={`payout-bic-${batchId}`}
+              label="BIC / SWIFT"
+              value={details.bic}
+            />
+          ) : null}
           <p className="text-sm text-muted-foreground">
             The balance is in USD. Confirm the recipient, settlement currency, amount and any
             conversion before sending manually. Later preference edits do not change these

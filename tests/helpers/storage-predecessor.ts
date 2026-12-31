@@ -58,7 +58,9 @@ export const POST_PREDECESSOR_MIGRATION_IDS = [
   "202612220001_add_project_website_url_and_icons",
   "202612250001_add_core_indexes_context_events_and_secret_columns",
   "202612300001_add_custom_mcp_oauth",
-  "202612300002_add_ingestion_analytics_retention_indexes"
+  "202612300002_add_ingestion_analytics_retention_indexes",
+  "202612310001_unify_mcp_oauth_resource",
+  "202612310002_add_referral_payout_evidence_and_lifecycle"
 ];
 
 /** Historical migration fixtures must start before the candidate, rather than

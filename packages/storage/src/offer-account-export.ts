@@ -5,6 +5,8 @@ export const OFFER_ACCOUNT_EXPORT_SECTIONS = [
   "creator_codes",
   "creator_payout_preferences",
   "creator_payout_instruction_history",
+  "creator_payout_evidence",
+  "creator_payout_email_history",
   "creator_email_history",
   "customer_offers",
   "offer_claim_history",
@@ -32,6 +34,18 @@ const projections = {
     id: "s.batch_id",
     columns:
       "s.batch_id AS id,s.programme_id,s.preference_revision,s.method,s.country,s.currency,s.masked_destination,s.captured_at"
+  },
+  creator_payout_evidence: {
+    from: "referral_payout_evidence e JOIN referral_payout_batches b ON b.id=e.batch_id JOIN referral_partners p ON p.id=b.partner_id",
+    where: "p.user_id=$1 AND e.removed_at IS NULL AND e.uploaded_at<=$3::timestamptz",
+    id: "e.id",
+    columns: "e.id,e.batch_id,e.filename,e.content_type,e.byte_size,e.sha256,e.uploaded_at"
+  },
+  creator_payout_email_history: {
+    from: "referral_payout_email_deliveries d JOIN referral_partners p ON p.id=d.partner_id",
+    where: "p.user_id=$1 AND (d.user_id IS NULL OR d.user_id=$1) AND d.created_at<=$3::timestamptz",
+    id: "d.id",
+    columns: "d.id,d.batch_id,d.kind,d.status,d.attempt,d.reason,d.created_at,d.sent_at"
   },
   creator_programmes: {
     from: "offer_creator_memberships m JOIN referral_partners p ON p.id=m.partner_id JOIN offer_programme_versions v ON v.id=m.version_id",

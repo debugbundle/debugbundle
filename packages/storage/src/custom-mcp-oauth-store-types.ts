@@ -23,6 +23,7 @@ export interface CustomOAuthInteractionRecord {
   clientOwnerUserId: string | null;
   clientOrganizationId: string | null;
   redirectUri: string;
+  issuer: string;
   resource: string;
   scopes: string[];
   codeChallenge: string;
@@ -95,6 +96,8 @@ export interface CustomMcpOAuthStore {
   createInteraction(input: {
     clientId: string;
     redirectUri: string;
+    issuer?: string;
+    resource?: string;
     scopes: string[];
     codeChallenge: string;
     state: string | null;
@@ -106,10 +109,12 @@ export interface CustomMcpOAuthStore {
     organizationId: string;
     scopes: string[];
     projectIds: string[] | null;
-  }): Promise<{ code: string; redirectUri: string; state: string | null } | undefined>;
+  }): Promise<
+    { code: string; redirectUri: string; issuer: string; state: string | null } | undefined
+  >;
   consumeInteractionAndDeny(
     interactionId: string
-  ): Promise<{ redirectUri: string; state: string | null } | undefined>;
+  ): Promise<{ redirectUri: string; issuer: string; state: string | null } | undefined>;
   exchangeAuthorizationCode(input: {
     code: string;
     clientId: string;

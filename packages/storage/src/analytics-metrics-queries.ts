@@ -11,10 +11,13 @@ export type AnalyticsSummaryTotalsRow = {
   new_visitors: unknown;
   returning_visitors: unknown;
   exits: unknown;
+  bounces?: unknown;
+  total_duration_ms?: unknown;
 };
 
 export type AnalyticsConversionTotalsRow = {
   conversions: unknown;
+  converting_sessions?: unknown;
 };
 
 export type AnalyticsActionMetricRow = {
@@ -34,6 +37,7 @@ export type AnalyticsSegmentKey =
   | "browsers"
   | "os"
   | "languages"
+  | "countries"
   | "referrers"
   | "utm_sources"
   | "utm_mediums"
@@ -87,6 +91,7 @@ const SEGMENT_EXPRESSIONS: Record<AnalyticsSegmentKey, string> = {
   browsers: "COALESCE(NULLIF(browser_family, ''), 'unknown')",
   os: "COALESCE(NULLIF(os_family, ''), 'unknown')",
   languages: "COALESCE(NULLIF(language, ''), 'unknown')",
+  countries: "COALESCE(NULLIF(country_code, ''), 'unknown')",
   referrers: "COALESCE(NULLIF(dimensions->>'referrer_domain', ''), 'direct')",
   utm_sources: "COALESCE(NULLIF(dimensions->>'utm_source', ''), 'none')",
   utm_mediums: "COALESCE(NULLIF(dimensions->>'utm_medium', ''), 'none')",
@@ -104,6 +109,8 @@ export async function readSummaryTotals(
   new_visitors: number;
   returning_visitors: number;
   exits: number;
+  bounces: number;
+  total_duration_ms: number;
 }> {
   const where = buildAnalyticsRollupWhere(input);
   const result = await db.query<AnalyticsSummaryTotalsRow>(
@@ -114,7 +121,9 @@ export async function readSummaryTotals(
         COALESCE(SUM(active_visitors), 0)::bigint AS active_visitors,
         COALESCE(SUM(new_visitors), 0)::bigint AS new_visitors,
         COALESCE(SUM(returning_visitors), 0)::bigint AS returning_visitors,
-        COALESCE(SUM(exits), 0)::bigint AS exits
+        COALESCE(SUM(exits), 0)::bigint AS exits,
+        COALESCE(SUM(bounces), 0)::bigint AS bounces,
+        COALESCE(SUM(total_duration_ms), 0)::bigint AS total_duration_ms
       FROM analytics_session_rollups
       ${where.sql}
     `,
@@ -128,7 +137,33 @@ export async function readSummaryTotals(
     active_visitors: toNonNegativeInteger(row?.active_visitors),
     new_visitors: toNonNegativeInteger(row?.new_visitors),
     returning_visitors: toNonNegativeInteger(row?.returning_visitors),
-    exits: toNonNegativeInteger(row?.exits)
+    exits: toNonNegativeInteger(row?.exits),
+    bounces: toNonNegativeInteger(row?.bounces),
+    total_duration_ms: toNonNegativeInteger(row?.total_duration_ms)
+  };
+}
+
+export async function readConversionSummary(
+  db: Queryable,
+  input: AnalyticsUsageSummaryInput
+): Promise<{ conversions: number; converting_sessions: number }> {
+  const where = buildAnalyticsRollupWhere(input, {
+    extraConditions: ["action_key LIKE 'conversion:%'"]
+  });
+  const result = await db.query<AnalyticsConversionTotalsRow>(
+    `
+      SELECT
+        COALESCE(SUM(event_count), 0)::bigint AS conversions,
+        COALESCE(SUM(unique_sessions), 0)::bigint AS converting_sessions
+      FROM analytics_action_rollups
+      ${where.sql}
+    `,
+    where.params
+  );
+
+  return {
+    conversions: toNonNegativeInteger(result.rows[0]?.conversions),
+    converting_sessions: toNonNegativeInteger(result.rows[0]?.converting_sessions)
   };
 }
 
@@ -136,19 +171,7 @@ export async function readConversionTotal(
   db: Queryable,
   input: AnalyticsUsageSummaryInput
 ): Promise<number> {
-  const where = buildAnalyticsRollupWhere(input, {
-    extraConditions: ["action_key LIKE 'conversion:%'"]
-  });
-  const result = await db.query<AnalyticsConversionTotalsRow>(
-    `
-      SELECT COALESCE(SUM(event_count), 0)::bigint AS conversions
-      FROM analytics_action_rollups
-      ${where.sql}
-    `,
-    where.params
-  );
-
-  return toNonNegativeInteger(result.rows[0]?.conversions);
+  return (await readConversionSummary(db, input)).conversions;
 }
 
 export async function readSegments(
@@ -227,22 +250,26 @@ export async function readJourneyPatternSampleIds(
     filters.push(`samples.environment = $${params.length}`);
   }
 
-  const sampleDimensionFilters: Array<[string, unknown]> = [
-    ["device_type", input.device_type],
-    ["browser_family", input.browser],
-    ["os_family", input.os],
-    ["language", input.language],
-    ["country_code", input.country],
-    ["auth_state", input.auth_state],
-    ["referrer_domain", input.referrer],
-    ["utm_source", input.utm_source],
-    ["utm_medium", input.utm_medium],
-    ["utm_campaign", input.utm_campaign]
+  const sampleDimensionFilters: Array<[string, unknown, string]> = [
+    ["device_type", input.device_type, "unknown"],
+    ["browser_family", input.browser, "unknown"],
+    ["os_family", input.os, "unknown"],
+    ["language", input.language, "unknown"],
+    ["country_code", input.country, "unknown"],
+    ["auth_state", input.auth_state, "unknown"],
+    ["referrer_domain", input.referrer, "direct"],
+    ["utm_source", input.utm_source, "none"],
+    ["utm_medium", input.utm_medium, "none"],
+    ["utm_campaign", input.utm_campaign, "none"]
   ];
-  for (const [key, value] of sampleDimensionFilters) {
+  for (const [key, value, sentinel] of sampleDimensionFilters) {
     if (value !== undefined) {
       params.push(value);
-      filters.push(`samples.dimensions_summary->>'${key}' = $${params.length}`);
+      filters.push(
+        value === sentinel
+          ? `(NULLIF(samples.dimensions_summary->>'${key}', '') IS NULL OR samples.dimensions_summary->>'${key}' = $${params.length})`
+          : `samples.dimensions_summary->>'${key}' = $${params.length}`
+      );
     }
   }
 
@@ -340,20 +367,28 @@ export function buildAnalyticsRollupWhere(
   for (const [column, value] of scalarFilters) {
     if (value !== undefined) {
       params.push(value);
-      conditions.push(`${column} = $${params.length}`);
+      conditions.push(
+        value === "unknown"
+          ? `(NULLIF(${column}, '') IS NULL OR ${column} = $${params.length})`
+          : `${column} = $${params.length}`
+      );
     }
   }
 
-  const dimensionFilters: Array<[string, unknown]> = [
-    ["referrer_domain", input.referrer],
-    ["utm_source", input.utm_source],
-    ["utm_medium", input.utm_medium],
-    ["utm_campaign", input.utm_campaign]
+  const dimensionFilters: Array<[string, unknown, string]> = [
+    ["referrer_domain", input.referrer, "direct"],
+    ["utm_source", input.utm_source, "none"],
+    ["utm_medium", input.utm_medium, "none"],
+    ["utm_campaign", input.utm_campaign, "none"]
   ];
-  for (const [key, value] of dimensionFilters) {
+  for (const [key, value, sentinel] of dimensionFilters) {
     if (value !== undefined) {
       params.push(value);
-      conditions.push(`dimensions->>'${key}' = $${params.length}`);
+      conditions.push(
+        value === sentinel
+          ? `(NULLIF(dimensions->>'${key}', '') IS NULL OR dimensions->>'${key}' = $${params.length})`
+          : `dimensions->>'${key}' = $${params.length}`
+      );
     }
   }
 

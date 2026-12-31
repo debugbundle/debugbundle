@@ -7,6 +7,7 @@ import type {
   AnalyticsSettings,
   AnalyticsSettingsUpdate,
   AnalyticsActionMetricsResponse,
+  AnalyticsBreakdownBy,
   AnalyticsBundleAnalysisKind,
   AnalyticsBundleSeverity,
   AnalyticsDeviceBreakdownResponse,
@@ -93,11 +94,17 @@ export interface ApiAnalyticsDependencies {
         getUsageSummaryForProject(
           input: AnalyticsMetricsQueryInput & {
             include_series?: boolean;
+            include_countries?: boolean;
+            include_engagement?: boolean;
+            breakdown_by?: AnalyticsBreakdownBy;
             origin_project_ids?: string[];
           }
         ): Promise<AnalyticsUsageSummaryResponse>;
         getUsageSeriesForProject?(
-          input: AnalyticsMetricsQueryInput & { origin_project_ids?: string[] }
+          input: AnalyticsMetricsQueryInput & {
+            breakdown_by?: AnalyticsBreakdownBy;
+            origin_project_ids?: string[];
+          }
         ): Promise<AnalyticsUsageSeries>;
         getRouteMetricsForProject(
           input: AnalyticsMetricsQueryInput
@@ -106,7 +113,7 @@ export interface ApiAnalyticsDependencies {
           input: AnalyticsMetricsQueryInput
         ): Promise<AnalyticsJourneyPatternsResponse>;
         getDeviceBreakdownForProject(
-          input: AnalyticsMetricsQueryInput
+          input: AnalyticsMetricsQueryInput & { include_countries?: boolean }
         ): Promise<AnalyticsDeviceBreakdownResponse>;
         getReferrerMetricsForProject(
           input: AnalyticsMetricsQueryInput

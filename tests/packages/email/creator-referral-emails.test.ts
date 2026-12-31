@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { renderCreatorReferralEmail } from "../../../packages/email/src/creator-referral-emails.js";
+import { renderCreatorPayoutEmail } from "../../../packages/email/src/payout-emails.js";
 import { getSystemEmailReviewEntry } from "../../../packages/email/src/system-email-review.js";
 
 const programme = {
@@ -138,4 +139,80 @@ it("bounds grouped summaries, shows omitted programme counts and prevents header
     options
   );
   expect(joined.subject).not.toMatch(/[\r\n]/);
+});
+
+it("renders creator payout_paid and payout_cancelled emails safely with review previews", () => {
+  const paid = renderCreatorPayoutEmail(
+    {
+      kind: "payout_paid",
+      batch_id: "11111111-1111-4111-8111-111111111111",
+      amount_minor: 12500,
+      currency: "usd",
+      external_reference: "WISE-<2026>\r\nInjected",
+      paid_at: "2026-12-31T10:00:00.000Z",
+      programme_name: "Creators <&>",
+      method: "wise",
+      masked_destination: "cr••••@exam",
+      preferred_currency: "eur",
+      settled_currency: "eur",
+      settled_amount_minor: 11480,
+      operator_note: "Sent via <Wise>",
+      has_evidence: true
+    },
+    { appBaseUrl: options.appBaseUrl }
+  );
+  expect(paid.subject).toBe("Your DebugBundle payout of $125.00 USD has been sent");
+  expect(paid.subject).not.toMatch(/[\r\n]/);
+  expect(paid.text).toContain("$125.00 USD");
+  expect(paid.text).toContain("€114.80 EUR");
+  expect(paid.text).toContain("cr••••@exam");
+  expect(paid.text).toContain("receipt");
+  expect(paid.html).toContain("Creators &lt;&amp;&gt;");
+  expect(paid.html).toContain("Sent via &lt;Wise&gt;");
+  expect(paid.html).not.toContain("<Wise>");
+  expect(paid.html).toContain("https://app.debugbundle.test/settings/referrals");
+
+  const cancelled = renderCreatorPayoutEmail(
+    {
+      kind: "payout_cancelled",
+      batch_id: "11111111-1111-4111-8111-111111111111",
+      amount_minor: 8400,
+      currency: "usd",
+      reason: "invalid_destination",
+      cancelled_at: "2026-12-31T10:05:00.000Z",
+      programme_name: "Creators",
+      method: "iban",
+      masked_destination: "••••3000"
+    },
+    { appBaseUrl: options.appBaseUrl }
+  );
+  expect(cancelled.subject).toBe("Action needed: update your DebugBundle payout details");
+  expect(cancelled.text).toContain("$84.00 USD");
+  expect(cancelled.text).toContain("returned to your Available balance");
+  expect(cancelled.text).toContain("could not be completed with the saved payout destination");
+  expect(cancelled.html).toContain("https://app.debugbundle.test/settings/referrals");
+
+  expect(() =>
+    renderCreatorPayoutEmail(
+      {
+        kind: "payout_cancelled",
+        batch_id: "11111111-1111-4111-8111-111111111111",
+        amount_minor: 5000,
+        currency: "usd",
+        reason: "operator_cancelled",
+        cancelled_at: "2026-12-31T10:05:00.000Z",
+        programme_name: null,
+        method: null,
+        masked_destination: null
+      },
+      { appBaseUrl: "javascript:alert(1)" }
+    )
+  ).toThrow();
+
+  for (const id of ["creator-payout-paid", "creator-payout-cancelled"]) {
+    const entry = getSystemEmailReviewEntry(id)!;
+    expect(entry.implementationStatus).toBe("implemented");
+    expect(entry.preview!.html).toContain("Referrals");
+    expect(entry.preview).not.toBe(entry.preview);
+  }
 });

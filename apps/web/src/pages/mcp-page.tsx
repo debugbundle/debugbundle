@@ -31,7 +31,7 @@ import { useSession } from "../lib/session.js";
 
 const FALLBACK_CONFIG: CustomMcpConfigRecord = {
   custom_mcp_enabled: false,
-  custom_mcp_url: "https://mcp.debugbundle.com/custom",
+  custom_mcp_url: "https://mcp.debugbundle.com/mcp",
   openai_mcp_enabled: false,
   openai_mcp_url: "https://mcp.debugbundle.com/mcp"
 };

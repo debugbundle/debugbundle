@@ -1,8 +1,10 @@
 import { AnalyticsMetricsApiError } from "../../cli/src/analytics-metrics-commands.js";
 import {
+  AnalyticsBreakdownBySchema,
   AnalyticsBundleAnalysisKindSchema,
   AnalyticsBundleSeveritySchema,
   AnalyticsOpportunityBundleStatusSchema,
+  type AnalyticsBreakdownBy,
   type AnalyticsBundleAnalysisKind,
   type AnalyticsBundleSeverity,
   type AnalyticsOpportunityBundleStatus
@@ -83,9 +85,13 @@ export function createAnalyticsMetricsMcpTools(api: {
     },
     async get_usage_summary(input) {
       try {
+        const breakdownBy = AnalyticsBreakdownBySchema.safeParse(input["breakdownBy"]);
         return await api.getUsageSummary({
           ...readMetricsInput(input),
-          ...(input["includeSeries"] === true ? { includeSeries: true } : {})
+          ...(input["includeSeries"] === true ? { includeSeries: true } : {}),
+          ...(input["includeCountries"] === true ? { includeCountries: true } : {}),
+          ...(input["includeEngagement"] === true ? { includeEngagement: true } : {}),
+          ...(breakdownBy.success ? { breakdownBy: breakdownBy.data } : {})
         });
       } catch (error) {
         mapMcpError(error);
@@ -130,7 +136,10 @@ export function createAnalyticsMetricsMcpTools(api: {
 
     async get_device_breakdown(input) {
       try {
-        return await api.getDeviceBreakdown(readMetricsInput(input));
+        return await api.getDeviceBreakdown({
+          ...readMetricsInput(input),
+          ...(input["includeCountries"] === true ? { includeCountries: true } : {})
+        });
       } catch (error) {
         mapMcpError(error);
       }
@@ -234,6 +243,9 @@ export function createAnalyticsMetricsMcpTools(api: {
 
 type AnalyticsMetricsToolInput = {
   includeSeries?: boolean;
+  includeCountries?: boolean;
+  includeEngagement?: boolean;
+  breakdownBy?: AnalyticsBreakdownBy;
   bearerToken: string;
   projectId: string;
   from?: string | undefined;

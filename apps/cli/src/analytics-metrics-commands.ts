@@ -2,6 +2,7 @@ import {
   AnalyticsOpportunityBundleStatusSchema,
   AnalyticsBundleSeveritySchema,
   AnalyticsOpportunityStatusSchema,
+  type AnalyticsBreakdownBy,
   type AnalyticsFilterOptionsResponse,
   type AnalyticsActionMetricsResponse,
   type AnalyticsBundleAnalysisKind,
@@ -56,6 +57,9 @@ export interface AnalyticsSummaryCommandInput {
   customDimensions?: Record<string, string> | undefined;
   limit?: number | undefined;
   includeSeries?: boolean | undefined;
+  includeCountries?: boolean | undefined;
+  includeEngagement?: boolean | undefined;
+  breakdownBy?: AnalyticsBreakdownBy | undefined;
   json?: boolean | undefined;
 }
 
@@ -169,8 +173,22 @@ function formatSummary(response: AnalyticsUsageSummaryResponse): string {
     `returning_visitors: ${response.summary.returning_visitors}`,
     `exits: ${response.summary.exits}`,
     `conversions: ${response.summary.conversions}`,
+    ...(response.summary.pages_per_session === undefined
+      ? []
+      : [`pages_per_session: ${response.summary.pages_per_session}`]),
+    ...(response.summary.bounce_rate === undefined
+      ? []
+      : [
+          `bounce_rate: ${response.summary.bounce_rate === null ? "—" : `${(response.summary.bounce_rate * 100).toFixed(1)}%`}`
+        ]),
+    ...(response.summary.conversion_rate === undefined
+      ? []
+      : [`conversion_rate: ${(response.summary.conversion_rate * 100).toFixed(1)}%`]),
     formatTopSegments("top_device_types", response.breakdowns.device_types),
     formatTopSegments("top_browsers", response.breakdowns.browsers),
+    ...(response.breakdowns.countries === undefined
+      ? []
+      : [formatTopSegments("top_countries", response.breakdowns.countries)]),
     formatTopSegments("top_referrers", response.breakdowns.referrers),
     ...(response.series
       ? [
@@ -193,7 +211,10 @@ export async function getAnalyticsSummaryCommand(
   try {
     const response = await api.getUsageSummary({
       ...toAnalyticsMetricQueryInput(input),
-      ...(input.includeSeries ? { includeSeries: true } : {})
+      ...(input.includeSeries ? { includeSeries: true } : {}),
+      ...(input.includeCountries ? { includeCountries: true } : {}),
+      ...(input.includeEngagement ? { includeEngagement: true } : {}),
+      ...(input.breakdownBy ? { breakdownBy: input.breakdownBy } : {})
     });
 
     return {
@@ -247,7 +268,10 @@ function formatDeviceBreakdown(response: AnalyticsDeviceBreakdownResponse): stri
     formatSegmentList("device_types", response.device_types),
     formatSegmentList("browsers", response.browsers),
     formatSegmentList("os", response.os),
-    formatSegmentList("languages", response.languages)
+    formatSegmentList("languages", response.languages),
+    ...(response.countries === undefined
+      ? []
+      : [formatSegmentList("countries", response.countries)])
   ].join("\n");
 }
 
@@ -422,7 +446,11 @@ export async function getAnalyticsDevicesCommand(
 ): Promise<CliCommandResult> {
   return runAnalyticsMetricCommand(
     input,
-    (request) => api.getDeviceBreakdown(request),
+    (request) =>
+      api.getDeviceBreakdown({
+        ...request,
+        ...(input.includeCountries ? { includeCountries: true } : {})
+      }),
     formatDeviceBreakdown
   );
 }
@@ -653,6 +681,9 @@ export async function getAnalyticsSummaryWithAuthCommand(
           customDimensions: input.customDimensions,
           limit: input.limit,
           includeSeries: input.includeSeries,
+          includeCountries: input.includeCountries,
+          includeEngagement: input.includeEngagement,
+          breakdownBy: input.breakdownBy,
           json: input.json
         },
         api
@@ -721,6 +752,10 @@ function withBearerToken(
     utmCampaign: input.utmCampaign,
     customDimensions: input.customDimensions,
     limit: input.limit,
+    includeSeries: input.includeSeries,
+    includeCountries: input.includeCountries,
+    includeEngagement: input.includeEngagement,
+    breakdownBy: input.breakdownBy,
     json: input.json
   };
 }

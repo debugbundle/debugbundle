@@ -1,4 +1,7 @@
-import type { AnalyticsUsageSeries } from "../../../../packages/shared-types/src/analytics.js";
+import type {
+  AnalyticsBreakdownBy,
+  AnalyticsUsageSeries
+} from "../../../../packages/shared-types/src/analytics.js";
 import { analyticsInventoryWindow } from "./analytics-filter-form.js";
 import {
   AnalyticsActionMetricsResponseSchema,
@@ -157,18 +160,34 @@ function buildProjectAnalyticsSearchParams(
 export async function getProjectAnalyticsSummary(
   projectId: string,
   query: AnalyticsMetricsQuery,
-  options: { includeSeries?: boolean; refresh?: boolean } = {}
+  options: {
+    includeSeries?: boolean;
+    includeCountries?: boolean;
+    includeEngagement?: boolean;
+    breakdownBy?: AnalyticsBreakdownBy;
+    refresh?: boolean;
+  } = {}
 ): Promise<ProjectAnalyticsUsageSummaryResponse> {
-  if (!options.includeSeries)
+  const hasExtendedFlags =
+    options.includeSeries === true ||
+    options.includeCountries === true ||
+    options.includeEngagement === true ||
+    options.breakdownBy !== undefined;
+  if (!hasExtendedFlags)
     return getProjectAnalyticsMetric(projectId, "/v1/analytics/summary", query);
+
   const search = buildProjectAnalyticsSearchParams(projectId, query);
-  search.set("include_series", "true");
+  if (options.includeSeries) search.set("include_series", "true");
+  if (options.includeCountries) search.set("include_countries", "true");
+  if (options.includeEngagement) search.set("include_engagement", "true");
+  if (options.breakdownBy) search.set("breakdown_by", options.breakdownBy);
+
   try {
     return await readDashboardJson("/v1/analytics/summary?" + search.toString(), "live", {
       refresh: options.refresh === true
     });
   } catch (error) {
-    // During a mixed-version rollout, older API instances reject the additive query flag.
+    // During a mixed-version rollout, older API instances reject additive query flags.
     if (
       !(error instanceof ApiRequestError) ||
       error.status !== 400 ||
@@ -176,15 +195,37 @@ export async function getProjectAnalyticsSummary(
     ) {
       throw error;
     }
+    if (
+      options.includeSeries &&
+      (options.includeCountries || options.includeEngagement || options.breakdownBy)
+    ) {
+      const seriesOnly = buildProjectAnalyticsSearchParams(projectId, query);
+      seriesOnly.set("include_series", "true");
+      try {
+        return await readDashboardJson("/v1/analytics/summary?" + seriesOnly.toString(), "live", {
+          refresh: options.refresh === true
+        });
+      } catch (seriesError) {
+        if (
+          !(seriesError instanceof ApiRequestError) ||
+          seriesError.status !== 400 ||
+          seriesError.code !== "invalid_query"
+        ) {
+          throw seriesError;
+        }
+      }
+    }
     return getProjectAnalyticsMetric(projectId, "/v1/analytics/summary", query);
   }
 }
 
 export function getProjectAnalyticsSeries(
   projectId: string,
-  query: AnalyticsMetricsQuery
+  query: AnalyticsMetricsQuery,
+  options: { breakdownBy?: AnalyticsBreakdownBy } = {}
 ): Promise<AnalyticsUsageSeries> {
   const search = buildProjectAnalyticsSearchParams(projectId, query);
+  if (options.breakdownBy) search.set("breakdown_by", options.breakdownBy);
   return readDashboardJson("/v1/analytics/series?" + search.toString(), "live");
 }
 
@@ -197,9 +238,26 @@ export async function getProjectAnalyticsRoutes(
 
 export async function getProjectAnalyticsDevices(
   projectId: string,
-  query: AnalyticsMetricsQuery
+  query: AnalyticsMetricsQuery,
+  options: { includeCountries?: boolean } = {}
 ): Promise<ProjectAnalyticsDeviceMetricsResponse> {
-  return getProjectAnalyticsMetric(projectId, "/v1/analytics/devices", query);
+  if (!options.includeCountries) {
+    return getProjectAnalyticsMetric(projectId, "/v1/analytics/devices", query);
+  }
+  const search = buildProjectAnalyticsSearchParams(projectId, query);
+  search.set("include_countries", "true");
+  try {
+    return await readDashboardJson("/v1/analytics/devices?" + search.toString(), "live");
+  } catch (error) {
+    if (
+      !(error instanceof ApiRequestError) ||
+      error.status !== 400 ||
+      error.code !== "invalid_query"
+    ) {
+      throw error;
+    }
+    return getProjectAnalyticsMetric(projectId, "/v1/analytics/devices", query);
+  }
 }
 
 export async function getProjectAnalyticsReferrers(

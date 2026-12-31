@@ -368,6 +368,20 @@ const AnalyticsMetricsSegmentSchema = z
 
 export type AnalyticsMetricsSegment = z.infer<typeof AnalyticsMetricsSegmentSchema>;
 
+export const AnalyticsBreakdownByValues = [
+  "service",
+  "referrer",
+  "country",
+  "language",
+  "device_type",
+  "browser",
+  "os",
+  "auth_state"
+] as const;
+
+export const AnalyticsBreakdownBySchema = z.enum(AnalyticsBreakdownByValues);
+export type AnalyticsBreakdownBy = z.infer<typeof AnalyticsBreakdownBySchema>;
+
 const AnalyticsOriginScopeSchema = z
   .object({
     origin_project_ids: z.array(z.string().guid()).min(1).max(1000),
@@ -389,6 +403,12 @@ const AnalyticsUsageSummarySchema = z
     returning_visitors: z.number().int().nonnegative(),
     exits: z.number().int().nonnegative(),
     conversions: z.number().int().nonnegative(),
+    bounces: z.number().int().nonnegative().optional(),
+    bounce_rate: z.number().min(0).max(1).nullable().optional(),
+    avg_session_duration_ms: z.number().int().nonnegative().nullable().optional(),
+    pages_per_session: z.number().min(0).optional(),
+    converting_sessions: z.number().int().nonnegative().optional(),
+    conversion_rate: z.number().min(0).max(1).optional(),
     origin_scope: AnalyticsOriginScopeSchema.optional()
   })
   .strict()
@@ -405,6 +425,7 @@ const AnalyticsUsageBreakdownsSchema = z
     browsers: z.array(AnalyticsMetricsSegmentSchema).max(100),
     os: z.array(AnalyticsMetricsSegmentSchema).max(100),
     languages: z.array(AnalyticsMetricsSegmentSchema).max(100),
+    countries: z.array(AnalyticsMetricsSegmentSchema).max(100).optional(),
     referrers: z.array(AnalyticsMetricsSegmentSchema).max(100),
     auth_states: z.array(AnalyticsMetricsSegmentSchema).max(100)
   })
@@ -413,6 +434,29 @@ const AnalyticsUsageBreakdownsSchema = z
 export type AnalyticsUsageBreakdowns = z.infer<typeof AnalyticsUsageBreakdownsSchema>;
 
 const analyticsSeriesCount = z.number().int().nonnegative().nullable();
+export const AnalyticsUsageSeriesBreakdownItemSchema = z
+  .object({
+    value: z.string().trim().min(1).max(255),
+    sessions: z.array(analyticsSeriesCount).max(90),
+    pageviews: z.array(analyticsSeriesCount).max(90),
+    active_visitors: z.array(analyticsSeriesCount).max(90),
+    conversions: z.array(analyticsSeriesCount).max(90)
+  })
+  .strict();
+
+export type AnalyticsUsageSeriesBreakdownItem = z.infer<
+  typeof AnalyticsUsageSeriesBreakdownItemSchema
+>;
+
+export const AnalyticsUsageSeriesBreakdownSchema = z
+  .object({
+    by: AnalyticsBreakdownBySchema,
+    series: z.array(AnalyticsUsageSeriesBreakdownItemSchema).max(6)
+  })
+  .strict();
+
+export type AnalyticsUsageSeriesBreakdown = z.infer<typeof AnalyticsUsageSeriesBreakdownSchema>;
+
 export const AnalyticsUsageSeriesSchema = z
   .object({
     bucket_seconds: z.number().int().positive(),
@@ -428,7 +472,8 @@ export const AnalyticsUsageSeriesSchema = z
           })
           .strict()
       )
-      .max(90)
+      .max(90),
+    breakdown: AnalyticsUsageSeriesBreakdownSchema.optional()
   })
   .strict();
 
@@ -583,7 +628,8 @@ export const AnalyticsDeviceBreakdownResponseSchema = z
     device_types: z.array(AnalyticsMetricsSegmentSchema).max(100),
     browsers: z.array(AnalyticsMetricsSegmentSchema).max(100),
     os: z.array(AnalyticsMetricsSegmentSchema).max(100),
-    languages: z.array(AnalyticsMetricsSegmentSchema).max(100)
+    languages: z.array(AnalyticsMetricsSegmentSchema).max(100),
+    countries: z.array(AnalyticsMetricsSegmentSchema).max(100).optional()
   })
   .strict();
 

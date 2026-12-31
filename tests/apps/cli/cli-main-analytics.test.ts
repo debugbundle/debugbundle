@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
+import {
+  getAnalyticsDevicesWithAuthCommand,
+  getAnalyticsSummaryWithAuthCommand
+} from "../../../apps/cli/src/analytics-metrics-commands.js";
 import { runCli } from "../../../apps/cli/src/main.js";
 import { CLI_USAGE_LINES } from "../../../apps/cli/src/usage.js";
 
@@ -623,5 +627,161 @@ describe("cli main analytics routing", () => {
       from: "2026-03-01T00:00:00.000Z",
       to: "2026-03-08T00:00:00.000Z"
     });
+  });
+
+  it("parses boolean --include-series, --include-countries, --include-engagement, and --breakdown-by", async () => {
+    const getAnalyticsSummaryCommand = vi
+      .fn()
+      .mockResolvedValue({ exitCode: 0, output: "summary" });
+    const getAnalyticsDevicesCommand = vi
+      .fn()
+      .mockResolvedValue({ exitCode: 0, output: "devices" });
+
+    await expect(
+      runCli(
+        [
+          "analytics",
+          "summary",
+          "--project",
+          "proj_123",
+          "--include-series",
+          "--include-countries",
+          "--include-engagement",
+          "--breakdown-by",
+          "country",
+          "--json"
+        ],
+        { getAnalyticsSummaryCommand }
+      )
+    ).resolves.toEqual({ exitCode: 0, output: "summary" });
+
+    expect(getAnalyticsSummaryCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: "proj_123",
+        includeSeries: true,
+        includeCountries: true,
+        includeEngagement: true,
+        breakdownBy: "country",
+        json: true
+      })
+    );
+
+    await expect(
+      runCli(
+        ["analytics", "summary", "--project", "proj_123", "--include-series", "true", "--json"],
+        { getAnalyticsSummaryCommand }
+      )
+    ).resolves.toEqual({ exitCode: 0, output: "summary" });
+    expect(getAnalyticsSummaryCommand).toHaveBeenLastCalledWith(
+      expect.objectContaining({ includeSeries: true })
+    );
+
+    await expect(
+      runCli(["analytics", "devices", "--project", "proj_123", "--include-countries"], {
+        getAnalyticsDevicesCommand
+      })
+    ).resolves.toEqual({ exitCode: 0, output: "devices" });
+    expect(getAnalyticsDevicesCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "proj_123", includeCountries: true })
+    );
+
+    await expect(
+      runCli(["analytics", "summary", "--project", "proj_123", "--breakdown-by", "bad-dimension"], {
+        getAnalyticsSummaryCommand
+      })
+    ).resolves.toMatchObject({ exitCode: 4 });
+  });
+
+  it("forwards opt-in summary and device flags through authenticated CLI commands and formats engagement output", async () => {
+    const readAuthState = vi.fn().mockResolvedValue({
+      bearer_token: "dbundle_mem_saved",
+      base_url: "https://selfhost.debugbundle.test"
+    });
+    const createHttpClient = vi.fn().mockReturnValue({ request: vi.fn() });
+    const getUsageSummary = vi.fn().mockResolvedValue({
+      summary: {
+        project_id: "00000000-0000-0000-0000-000000000001",
+        from: "2026-03-01T00:00:00.000Z",
+        to: "2026-03-08T00:00:00.000Z",
+        granularity: "day",
+        service: "Site",
+        environment: "production",
+        sessions: 100,
+        pageviews: 340,
+        active_visitors: 80,
+        new_visitors: 60,
+        returning_visitors: 20,
+        exits: 80,
+        conversions: 12,
+        bounces: 20,
+        bounce_rate: 0.25,
+        avg_session_duration_ms: 84_000,
+        pages_per_session: 3.4,
+        converting_sessions: 10,
+        conversion_rate: 0.1
+      },
+      breakdowns: {
+        device_types: [],
+        browsers: [],
+        os: [],
+        languages: [],
+        countries: [{ value: "GB", sessions: 60, pageviews: 210 }],
+        referrers: [],
+        auth_states: []
+      }
+    });
+    const getDeviceBreakdown = vi.fn().mockResolvedValue({
+      window: {
+        project_id: "00000000-0000-0000-0000-000000000001",
+        from: "2026-03-01T00:00:00.000Z",
+        to: "2026-03-08T00:00:00.000Z",
+        granularity: "day",
+        service: null,
+        environment: null
+      },
+      device_types: [],
+      browsers: [],
+      os: [],
+      languages: [],
+      countries: [{ value: "GB", sessions: 60, pageviews: 210 }]
+    });
+    const createApi = vi.fn().mockReturnValue({ getUsageSummary, getDeviceBreakdown });
+
+    const summary = await getAnalyticsSummaryWithAuthCommand(
+      {
+        projectId: "00000000-0000-0000-0000-000000000001",
+        includeSeries: true,
+        includeCountries: true,
+        includeEngagement: true,
+        breakdownBy: "country"
+      },
+      { readAuthState, createHttpClient, createApi }
+    );
+    expect(summary.exitCode).toBe(0);
+    expect(getUsageSummary).toHaveBeenCalledWith(
+      expect.objectContaining({
+        includeSeries: true,
+        includeCountries: true,
+        includeEngagement: true,
+        breakdownBy: "country"
+      })
+    );
+    expect(summary.output).toContain("pages_per_session: 3.4");
+    expect(summary.output).toContain("bounce_rate: 25.0%");
+    expect(summary.output).toContain("conversion_rate: 10.0%");
+    expect(summary.output).toContain("top_countries: GB (60 sessions, 210 pageviews)");
+
+    const devices = await getAnalyticsDevicesWithAuthCommand(
+      {
+        projectId: "00000000-0000-0000-0000-000000000001",
+        includeCountries: true
+      },
+      { readAuthState, createHttpClient, createApi }
+    );
+    expect(devices.exitCode).toBe(0);
+    expect(getDeviceBreakdown).toHaveBeenCalledWith(
+      expect.objectContaining({ includeCountries: true })
+    );
+    expect(devices.output).toContain("countries: GB (60 sessions, 210 pageviews)");
   });
 });

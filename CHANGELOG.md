@@ -6,6 +6,19 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.44.0] - 2026-12-31
+
+### Added
+
+- Unify hosted Remote MCP onto the canonical `https://mcp.debugbundle.com/mcp` endpoint and `https://api.debugbundle.com/oauth/*` authorization server via client-ID and Bearer token-prefix multiplexing (`apps/api/src/openai-oauth-http.ts`, `apps/api/src/custom-oauth-http.ts`, `apps/api/src/openai-mcp-http.ts`, `apps/api/src/custom-mcp-http.ts`, `packages/mcp-core/src/custom-mcp-server.ts`): advertises `registration_endpoint` (`/oauth/register`), `["private_key_jwt", "none", "client_secret_post", "client_secret_basic"]`, and RFC 9728 `/.well-known/oauth-protected-resource/mcp`; keeps OpenAI's CIMD `private_key_jwt` flow and live ChatGPT/Codex grants untouched; preserves `/custom` and `/custom-oauth/*` as permanent backwards-compatible aliases; adds additive migration `202612310001_unify_mcp_oauth_resource` with fail-closed startup validation and `UNIFIED_MCP_AUTH_ENABLED=false` kill switch.
+- Add referral payout evidence upload/review, safe batch cancellation & ledger release, expanded payout methods (PayPal, US ACH alongside IBAN/Wise/Revolut), payout lifecycle emails, and orphan reconciliation dismissal audit with additive migration `202612310002_add_referral_payout_evidence_and_lifecycle` and fail-closed startup validation (`packages/storage/src/payout-system-schema.ts`, `apps/api/src/routes/payout-evidence.ts`, `apps/web/src/components/system/operator-payout-review-card.tsx`).
+- Expand product analytics filtering, server-side bot/prerender filtering (`Sec-CH-UA`, headless/prefetch/prerender headers, modern crawlers), and analytics overview/metrics parity across HTTP API, `@debugbundle/shared-types` `3.18.0`, `@debugbundle/cli` `1.39.0`, `@debugbundle/mcp` `1.39.0`, `@debugbundle/openclaw-plugin` `1.39.0`, and dashboard UI.
+
+### Changed
+
+- Promote `https://mcp.debugbundle.com/mcp` as the single canonical Remote MCP URL in **Dashboard → AI & MCP** and public documentation.
+- Sync `sdks.json` Rust SDK version to `1.3.7` and override transitive `ws` to `8.23.4` in `pnpm-workspace.yaml`.
+
 ## [1.43.1] - 2026-12-30
 
 ### Changed

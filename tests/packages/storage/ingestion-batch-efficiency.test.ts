@@ -642,6 +642,44 @@ describe("operational, availability, and index readiness retention hardening", (
     expect(accountMetricSql).toContain("interval '45 days'");
     expect(accountMetricSql).toContain("'backfill_retained_rows'");
     expect(accountMetricSql).toContain("'account_created'");
+
+    const alertDigestSql = sqls.find((sql) => sql.includes("DELETE FROM alert_email_digests"));
+    expect(alertDigestSql).toContain("status IN ('delivered', 'failed')");
+    expect(alertDigestSql).toContain("interval '30 days'");
+
+    const githubDispatchSql = sqls.find((sql) =>
+      sql.includes("DELETE FROM github_dispatch_deliveries")
+    );
+    expect(githubDispatchSql).toContain("status IN ('delivered', 'failed', 'skipped')");
+    expect(githubDispatchSql).toContain("interval '30 days'");
+
+    const sessionsSql = sqls.find((sql) => sql.includes("DELETE FROM sessions"));
+    expect(sessionsSql).toContain("LEAST(expires_at, COALESCE(revoked_at, expires_at))");
+    expect(sessionsSql).toContain("interval '30 days'");
+
+    const deletionChallengesSql = sqls.find((sql) =>
+      sql.includes("DELETE FROM account_deletion_challenges")
+    );
+    expect(deletionChallengesSql).toContain("interval '1 day'");
+
+    const maintenanceDelegationsSql = sqls.find((sql) =>
+      sql.includes("DELETE FROM availability_maintenance_operator_delegations")
+    );
+    expect(maintenanceDelegationsSql).toContain("interval '30 days'");
+
+    const projectInvitesSql = sqls.find((sql) => sql.includes("DELETE FROM project_invites"));
+    expect(projectInvitesSql).toContain("COALESCE(accepted_at, canceled_at, expires_at)");
+    expect(projectInvitesSql).toContain("interval '90 days'");
+
+    for (const usageTable of [
+      "alert_delivery_usage",
+      "webhook_delivery_usage",
+      "bundle_request_usage",
+      "probe_activation_usage"
+    ]) {
+      const usageSql = sqls.find((sql) => sql.includes(`DELETE FROM ${usageTable}`));
+      expect(usageSql, usageTable).toContain("accounted_at < $1::timestamptz - interval '90 days'");
+    }
   });
 
   it("bounds availability_check_results purge to 1000 rows ordered by completed_at", async () => {

@@ -32,7 +32,7 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
       if (url.endsWith("/v1/mcp/config")) {
         return jsonResponse(200, {
           custom_mcp_enabled: true,
-          custom_mcp_url: "https://mcp.debugbundle.com/custom",
+          custom_mcp_url: "https://mcp.debugbundle.com/mcp",
           openai_mcp_enabled: true,
           openai_mcp_url: "https://mcp.debugbundle.com/mcp"
         });
@@ -93,7 +93,7 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
     render(<App initialEntries={["/mcp"]} />);
 
     const urlInput = await screen.findByLabelText(/remote mcp server url/i);
-    expect(urlInput).toHaveValue("https://mcp.debugbundle.com/custom");
+    expect(urlInput).toHaveValue("https://mcp.debugbundle.com/mcp");
 
     expect(screen.getByRole("tab", { name: /^gemini$/i })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /^claude$/i })).toBeInTheDocument();
@@ -134,7 +134,7 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
       if (url.endsWith("/v1/mcp/config")) {
         return jsonResponse(200, {
           custom_mcp_enabled: false,
-          custom_mcp_url: "https://mcp.debugbundle.com/custom",
+          custom_mcp_url: "https://mcp.debugbundle.com/mcp",
           openai_mcp_enabled: false,
           openai_mcp_url: "https://mcp.debugbundle.com/mcp"
         });

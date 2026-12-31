@@ -4,8 +4,21 @@ import { PassThrough } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type Provider from "oidc-provider";
 import { z } from "zod";
-import { OPENAI_HOSTED_MCP_SCOPES } from "../../../packages/auth/src/openai-oauth-constants.js";
+import {
+  OPENAI_HOSTED_MCP_SCOPES,
+  OPENAI_MCP_ISSUER
+} from "../../../packages/auth/src/openai-oauth-constants.js";
+import {
+  UNIFIED_MCP_ENDPOINT,
+  mergeUnifiedAuthorizationServerMetadata
+} from "../../../packages/auth/src/index.js";
 import type { OpenAiOAuthStore } from "../../../packages/storage/src/index.js";
+
+import {
+  createCustomOAuthHandlers,
+  shouldDispatchUnifiedCustomOAuth,
+  type CustomOAuthHttpOptions
+} from "./custom-oauth-http.js";
 
 import type { OpenAiConsentAuthorization, OpenAiConsentSession } from "./openai-consent-access.js";
 import type { OpenAiReviewerAuthorization } from "./openai-reviewer-access.js";
@@ -32,6 +45,7 @@ export interface OpenAiOAuthHttpOptions {
   connectionStore?: Pick<OpenAiOAuthStore, "listConnectionsForUser" | "revokeConnectionForUser">;
   maxConcurrentRequests?: number;
   operationalMonitor?: OpenAiOperationalMonitor;
+  unifiedCustomOAuth?: CustomOAuthHttpOptions;
 }
 
 export interface OpenAiOAuthHttpDependencies {
@@ -75,6 +89,87 @@ function requireCanonicalApiHost(
     return false;
   }
   return true;
+}
+
+function captureProviderDiscovery(
+  provider: Provider,
+  request: IncomingMessage
+): Promise<{ statusCode: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const headers = new Map<string, string | number | readonly string[]>();
+    const capture = new PassThrough();
+    let statusCode = 200;
+    let headersSent = false;
+    let settled = false;
+    const finish = (): void => {
+      if (!settled) {
+        settled = true;
+        resolve({ statusCode, body: Buffer.concat(chunks).toString("utf8") });
+      }
+    };
+    capture.on("data", (chunk: Buffer | string) => {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+    capture.once("finish", finish);
+    capture.once("end", finish);
+    capture.once("error", (error) => {
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    });
+    Object.defineProperties(capture, {
+      statusCode: {
+        get: () => statusCode,
+        set: (value: number) => {
+          statusCode = value;
+        }
+      },
+      statusMessage: { value: "", writable: true },
+      headersSent: { get: () => headersSent },
+      setHeader: {
+        value: (name: string, value: string | number | readonly string[]) => {
+          headers.set(name.toLowerCase(), value);
+        }
+      },
+      getHeader: { value: (name: string) => headers.get(name.toLowerCase()) },
+      getHeaders: { value: () => Object.fromEntries(headers.entries()) },
+      getHeaderNames: { value: () => [...headers.keys()] },
+      hasHeader: { value: (name: string) => headers.has(name.toLowerCase()) },
+      removeHeader: { value: (name: string) => headers.delete(name.toLowerCase()) },
+      flushHeaders: {
+        value: () => {
+          headersSent = true;
+        }
+      },
+      writeHead: {
+        value: (
+          code: number,
+          reasonOrHeaders?: string | Record<string, string | number | readonly string[]>,
+          maybeHeaders?: Record<string, string | number | readonly string[]>
+        ) => {
+          statusCode = code;
+          headersSent = true;
+          const headerObj = typeof reasonOrHeaders === "object" ? reasonOrHeaders : maybeHeaders;
+          if (headerObj !== undefined) {
+            for (const [key, value] of Object.entries(headerObj)) {
+              headers.set(key.toLowerCase(), value);
+            }
+          }
+          return capture;
+        }
+      }
+    });
+    try {
+      provider.callback()(request, capture as unknown as ServerResponse);
+    } catch (error) {
+      if (!settled) {
+        settled = true;
+        reject(error instanceof Error ? error : new Error("oauth_provider_request_failed"));
+      }
+    }
+  });
 }
 
 function relayProviderRequest(
@@ -290,6 +385,14 @@ export function registerOpenAiOAuthHttpRoutes(
 ): void {
   const maxConcurrentRequests = options.maxConcurrentRequests ?? 16;
   let activeRequests = 0;
+  const unifiedHandlers =
+    options.unifiedCustomOAuth === undefined
+      ? undefined
+      : createCustomOAuthHandlers(options.unifiedCustomOAuth, {
+          issuer: OPENAI_MCP_ISSUER,
+          defaultResource: UNIFIED_MCP_ENDPOINT,
+          requiredSurface: "openai-oauth"
+        });
   const recordOAuthRequest = (request: FastifyRequest, input: OpenAiOAuthTelemetryInput): void =>
     logOAuthRequest(request, input, options.operationalMonitor);
 
@@ -359,6 +462,24 @@ export function registerOpenAiOAuthHttpRoutes(
         ...(clientKey === undefined ? {} : { clientKey })
       });
       return;
+    }
+    if (unifiedHandlers !== undefined) {
+      const pathname = new URL(request.raw.url ?? "/", "https://api.debugbundle.com").pathname;
+      const form = parseOAuthForm(request);
+      if (shouldDispatchUnifiedCustomOAuth(request, pathname, form)) {
+        if (pathname === "/oauth/authorize") {
+          await unifiedHandlers.handleAuthorize(request, reply);
+          return;
+        }
+        if (pathname === "/oauth/token") {
+          await unifiedHandlers.handleToken(request, reply);
+          return;
+        }
+        if (pathname === "/oauth/revoke") {
+          await unifiedHandlers.handleRevoke(request, reply);
+          return;
+        }
+      }
     }
     try {
       const rate = await claimOpenAiRateLimits({
@@ -431,8 +552,104 @@ export function registerOpenAiOAuthHttpRoutes(
     }
   };
 
-  app.get("/.well-known/oauth-authorization-server", relay);
-  app.get("/.well-known/openid-configuration", relay);
+  const discoveryHandler = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    if (unifiedHandlers === undefined) {
+      await relay(request, reply);
+      return;
+    }
+    const startedAt = performance.now();
+    if (!requireCanonicalApiHost(request, reply, options.expectedHost)) {
+      recordOAuthRequest(request, {
+        outcome: "failure",
+        status: 421,
+        durationMs: performance.now() - startedAt,
+        admission: "canonical_host_rejected"
+      });
+      return;
+    }
+    try {
+      const rate = await claimOpenAiRateLimits({
+        limiter: options.rateLimiter,
+        ip: request.ip,
+        claims: oauthRateLimitClaims(request)
+      });
+      if (!rate.allowed) {
+        recordOAuthRequest(request, {
+          outcome: "failure",
+          status: 429,
+          durationMs: performance.now() - startedAt,
+          admission: "rate_limited"
+        });
+        await reply
+          .header("Retry-After", String(rate.retryAfterSeconds))
+          .status(429)
+          .send({ error: "oauth_rate_limited" });
+        return;
+      }
+    } catch {
+      recordOAuthRequest(request, {
+        outcome: "failure",
+        status: 503,
+        durationMs: performance.now() - startedAt,
+        admission: "coordination_unavailable"
+      });
+      await reply.status(503).send({ error: "oauth_coordination_unavailable" });
+      return;
+    }
+    if (activeRequests >= maxConcurrentRequests) {
+      recordOAuthRequest(request, {
+        outcome: "failure",
+        status: 503,
+        durationMs: performance.now() - startedAt,
+        admission: "capacity_rejected"
+      });
+      await reply.status(503).send({ error: "oauth_capacity_unavailable" });
+      return;
+    }
+    activeRequests += 1;
+    try {
+      const captured = await captureProviderDiscovery(
+        options.provider,
+        buildProviderRequest(request)
+      );
+      if (captured.statusCode !== 200) {
+        await reply.status(captured.statusCode).send(captured.body);
+        recordOAuthRequest(request, {
+          outcome: "failure",
+          status: captured.statusCode,
+          durationMs: performance.now() - startedAt,
+          admission: "allowed"
+        });
+        return;
+      }
+      const parsed = JSON.parse(captured.body) as Record<string, unknown>;
+      await reply
+        .header("Cache-Control", "public, max-age=300")
+        .send(mergeUnifiedAuthorizationServerMetadata(parsed));
+      recordOAuthRequest(request, {
+        outcome: "success",
+        status: 200,
+        durationMs: performance.now() - startedAt,
+        admission: "allowed"
+      });
+    } catch {
+      await reply.status(500).send({ error: "oauth_provider_error" });
+      recordOAuthRequest(request, {
+        outcome: "failure",
+        status: 500,
+        durationMs: performance.now() - startedAt,
+        admission: "allowed"
+      });
+    } finally {
+      activeRequests -= 1;
+    }
+  };
+
+  app.get("/.well-known/oauth-authorization-server", discoveryHandler);
+  app.get("/.well-known/openid-configuration", discoveryHandler);
+  if (unifiedHandlers !== undefined) {
+    app.post("/oauth/register", unifiedHandlers.handleRegister);
+  }
 
   app.route({
     method: ["GET", "PUT", "PATCH", "DELETE"],

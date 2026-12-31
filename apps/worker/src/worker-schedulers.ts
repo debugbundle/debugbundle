@@ -26,7 +26,7 @@ import { runWorkerStep } from "./worker-steps.js";
 import type { DurableWorkerQueue } from "./durable-queue.js";
 
 const WEEKLY_REPORT_SCHEDULER_INTERVAL_MS = 60_000;
-const CREATOR_EMAIL_SCHEDULER_INTERVAL_MS = 60_000;
+const CREATOR_EMAIL_SCHEDULER_INTERVAL_MS = 15_000;
 const RETENTION_CHECK_INTERVAL_MS = 5 * 60_000;
 const ANALYTICS_OPPORTUNITY_CHECK_INTERVAL_MS = 5 * 60_000;
 const TRIAL_LIFECYCLE_SCHEDULER_INTERVAL_MS = 10 * 60_000;
@@ -48,7 +48,9 @@ export interface DeliverySchedulerDependencies {
   billingStore: BillingStore & Partial<TrialLifecycleBillingStore>;
   operationalEmailDeliveryStore:
     | Pick<PostgresOperationalEmailDeliveryStore, "queueOrganizationOperationalEmailDelivery">
-    | Partial<Pick<PostgresOperationalEmailDeliveryStore, "queueOrganizationOperationalEmailDelivery">>;
+    | Partial<
+        Pick<PostgresOperationalEmailDeliveryStore, "queueOrganizationOperationalEmailDelivery">
+      >;
   processCreatorEmails: (() => Promise<unknown>) | null;
   runOnce: boolean;
 }

@@ -1,10 +1,15 @@
 import { TableActionsHead, TableRowActions } from "../components/system/table-row-actions.js";
-import { MetadataSeparator } from "../components/system/metadata-separator.js";
-import { PayoutInstructionDetails } from "../components/system/payout-instruction-details.js";
+import { OperatorPayoutReviewCard } from "../components/system/operator-payout-review-card.js";
 import { offerApi, offerErrorMessage } from "../lib/offer-api.js";
 import { OfferApiError } from "../../../../packages/referral-client/src/offer-api.js";
 import type { z } from "zod";
 import type { PayoutProgrammeBalanceSchema } from "../../../../packages/referrals/src/payout-preferences.js";
+import type {
+  EnrichedPayout,
+  OperatorHoldsSummary,
+  OperatorPartnerReadiness,
+  OperatorReconciliationEventHold
+} from "../../../../packages/referrals/src/payout-evidence-contracts.js";
 import {
   Select,
   SelectTrigger,
@@ -14,11 +19,8 @@ import {
   SelectGroup
 } from "../components/ui/select.js";
 import { useEffect, useRef, useState } from "react";
-import { WalletIcon } from "lucide-react";
-import type {
-  ReferralPartnerEarnings,
-  ReferralPayout
-} from "../../../../packages/referrals/src/referral-ledger-contracts.js";
+import { AlertTriangleIcon, WalletIcon } from "lucide-react";
+import type { ReferralPartnerEarnings } from "../../../../packages/referrals/src/referral-ledger-contracts.js";
 import { referralApi, referralErrorMessage, formatReferralAmount } from "../lib/referral-api.js";
 import { useSession } from "../lib/session.js";
 import { usePendingAction } from "../lib/use-pending-action.js";
@@ -27,6 +29,7 @@ import { LoadErrorCallout } from "../components/system/load-error-callout.js";
 import { CalloutCard } from "../components/system/callout-card.js";
 import { PendingButton } from "../components/system/pending-button.js";
 import { ReferralHistory } from "../components/system/referral-history.js";
+import { Badge } from "../components/ui/badge.js";
 import { Button } from "../components/ui/button.js";
 import {
   Card,
@@ -66,19 +69,35 @@ import {
   AlertDialogCancel
 } from "../components/ui/alert-dialog.js";
 
+function fallbackReadiness(row: ReferralPartnerEarnings): OperatorPartnerReadiness {
+  return {
+    partner_id: row.partner_id,
+    code: row.code,
+    balance: row.balance,
+    account_linked: true,
+    contact_email: null,
+    configured_programmes_count: 0,
+    missing_preferences_programmes_count: 0,
+    ready_for_routine_payout: row.balance.available_minor >= 5000 && row.balance.claimed_minor <= 0,
+    has_active_batch: row.balance.claimed_minor > 0
+  };
+}
+
 export function ReferralPayoutsPage(): JSX.Element {
   const { session } = useSession(),
     identity = session?.user_id;
   const [allowed, setAllowed] = useState<boolean | null>(null),
-    [partners, setPartners] = useState<ReferralPartnerEarnings[] | null>(null),
+    [partners, setPartners] = useState<OperatorPartnerReadiness[] | null>(null),
+    [holds, setHolds] = useState<OperatorHoldsSummary | null>(null),
+    [readyOnly, setReadyOnly] = useState(false),
     [cursors, setCursors] = useState<string[]>([]),
     [revision, setRevision] = useState(0),
     [loadError, setLoadError] = useState(false),
     [error, setError] = useState<string | null>(null),
-    [claim, setClaim] = useState<{ partner: ReferralPartnerEarnings; id: string } | null>(null),
-    [selected, setSelected] = useState<ReferralPayout | null>(null),
-    [reference, setReference] = useState(""),
-    [confirmed, setConfirmed] = useState(false),
+    [claim, setClaim] = useState<{ partner: OperatorPartnerReadiness; id: string } | null>(null),
+    [selected, setSelected] = useState<EnrichedPayout | null>(null),
+    [dismissTarget, setDismissTarget] = useState<OperatorReconciliationEventHold | null>(null),
+    [dismissReason, setDismissReason] = useState(""),
     [notice, setNotice] = useState<string | null>(null);
   const generation = useRef(0),
     claims = useRef(new Map<string, string>()),
@@ -89,6 +108,7 @@ export function ReferralPayoutsPage(): JSX.Element {
     >(null),
     [programme, setProgramme] = useState(""),
     [scopeAttempted, setScopeAttempted] = useState(false);
+
   useEffect(() => {
     if (!claim) return;
     let cancelled = false;
@@ -114,12 +134,16 @@ export function ReferralPayoutsPage(): JSX.Element {
       cancelled = true;
     };
   }, [claim?.partner.partner_id]);
+
   const selectedProgramme = programmes?.find((p) => (p.programme_id ?? "legacy") === programme);
+
   useEffect(() => {
     setSelected(null);
     setClaim(null);
+    setDismissTarget(null);
     claims.current.clear();
   }, [identity]);
+
   useEffect(() => {
     const current = ++generation.current;
     setLoadError(false);
@@ -132,13 +156,30 @@ export function ReferralPayoutsPage(): JSX.Element {
         if (!access.operator_access) {
           setSelected(null);
           setClaim(null);
+          setHolds(null);
           return;
         }
-        const rows = await referralApi.operatorBalances({
-          limit: 25,
-          ...(before === undefined ? {} : { before })
-        });
-        if (current === generation.current) setPartners(rows);
+        const page = { limit: 25, ...(before === undefined ? {} : { before }) };
+        let rows: OperatorPartnerReadiness[];
+        try {
+          rows = (
+            await offerApi.execute("operator_partners", {
+              ...page,
+              ...(readyOnly ? { ready_only: true } : {})
+            })
+          ).partners;
+        } catch {
+          const legacy = await referralApi.operatorBalances(page);
+          const mapped = legacy.map(fallbackReadiness);
+          rows = readyOnly ? mapped.filter((p) => p.ready_for_routine_payout) : mapped;
+        }
+        const holdsResult = await offerApi
+          .execute("operator_holds", { limit: 25 })
+          .catch(() => null);
+        if (current === generation.current) {
+          setPartners(rows);
+          setHolds(holdsResult);
+        }
       })
       .catch(() => {
         if (current === generation.current) setLoadError(true);
@@ -146,15 +187,15 @@ export function ReferralPayoutsPage(): JSX.Element {
     return () => {
       generation.current++;
     };
-  }, [identity, before, revision]);
-  const review = (payout: ReferralPayout): void => {
+  }, [identity, before, readyOnly, revision]);
+
+  const review = (payout: EnrichedPayout): void => {
     setSelected(payout);
-    setReference("");
-    setConfirmed(false);
     setError(null);
     setNotice(null);
   };
-  const openClaim = (partner: ReferralPartnerEarnings): void => {
+
+  const openClaim = (partner: OperatorPartnerReadiness): void => {
     let id = claims.current.get(partner.partner_id);
     if (!id) {
       id = crypto.randomUUID();
@@ -164,6 +205,7 @@ export function ReferralPayoutsPage(): JSX.Element {
     setError(null);
     setNotice(null);
   };
+
   const confirmClaim = (): void => {
     if (
       !claim ||
@@ -191,7 +233,32 @@ export function ReferralPayoutsPage(): JSX.Element {
         if (current !== generation.current) return;
         claims.current.delete(requested.partner.partner_id);
         setClaim(null);
-        review(result);
+        const enriched: EnrichedPayout = {
+          batch_id: result.batch_id,
+          partner_id: result.partner_id,
+          partner_code: requested.partner.code,
+          currency: result.currency,
+          amount_minor: result.amount_minor,
+          status: result.status,
+          external_reference: result.external_reference,
+          claimed_at: result.claimed_at,
+          paid_at: result.paid_at,
+          cancelled_at: null,
+          cancellation_reason: null,
+          programme_id: scope.programme_id,
+          programme_name: scope.name,
+          method: scope.preference?.method ?? null,
+          country: scope.preference?.country ?? null,
+          preferred_currency: scope.preference?.currency ?? null,
+          masked_destination: scope.preference?.masked_destination ?? null,
+          settled_currency: null,
+          settled_amount_minor: null,
+          operator_note: null,
+          evidence: [],
+          email_deliveries: [],
+          account_linked: requested.partner.account_linked
+        };
+        review(enriched);
         setRevision((value) => value + 1);
       } catch (reason) {
         if (current === generation.current)
@@ -203,41 +270,27 @@ export function ReferralPayoutsPage(): JSX.Element {
       }
     });
   };
-  const record = (): void => {
-    if (!selected || !confirmed) return;
-    const requested = selected;
+
+  const confirmDismissHold = (): void => {
+    if (!dismissTarget || dismissReason.trim().length < 3) return;
+    const target = dismissTarget;
     void run(async () => {
-      const current = ++generation.current;
       setError(null);
       try {
-        await referralApi.record(requested.batch_id, reference, true);
-        if (current !== generation.current) return;
-        setSelected(null);
-        setNotice("External payment recorded.");
+        await offerApi.execute("dismiss_reconciliation_hold", {
+          event_id: target.event_id,
+          reason: dismissReason.trim()
+        });
+        setDismissTarget(null);
+        setDismissReason("");
+        setNotice(`Dismissed orphaned reconciliation event ${target.event_id}.`);
         setRevision((value) => value + 1);
       } catch (reason) {
-        if (current === generation.current) setError(referralErrorMessage(reason));
+        setError(offerErrorMessage(reason));
       }
     });
   };
-  const uncertain = (): void => {
-    if (!selected) return;
-    const requested = selected;
-    void run(async () => {
-      const current = ++generation.current;
-      setError(null);
-      try {
-        const result = await referralApi.uncertain(requested.batch_id);
-        if (current !== generation.current) return;
-        setSelected(result);
-        setConfirmed(false);
-        setNotice("Payment remains claimed for reconciliation.");
-        setRevision((value) => value + 1);
-      } catch (reason) {
-        if (current === generation.current) setError(referralErrorMessage(reason));
-      }
-    });
-  };
+
   if (loadError)
     return (
       <LoadErrorCallout
@@ -256,21 +309,108 @@ export function ReferralPayoutsPage(): JSX.Element {
         tone="neutral"
       />
     );
+
+  const hasHolds =
+    holds !== null &&
+    (holds.pending_reconciliation_events.length > 0 || holds.held_invoices_count > 0);
+
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader description="Claim eligible balances, pay through your agreed external method, then record the verified reference. An uncertain payment stays claimed until reconciled." />
+      <PageHeader description="Prepare eligible balances, send through the creator's saved payout details, attach transfer proof and record the verified reference." />
       {notice ? (
         <p role="status" className="text-sm text-muted-foreground">
           {notice}
         </p>
       ) : null}
+
+      {hasHolds && holds ? (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <AlertTriangleIcon className="size-4 text-amber-600" />
+              <CardTitle>Reconciliation &amp; payout holds</CardTitle>
+            </div>
+            <CardDescription>
+              {holds.global_payout_hold_active
+                ? "An unbound Stripe event is currently holding all positive partner balances from becoming available."
+                : `${holds.pending_reconciliation_events.length} pending reconciliation event(s) and ${holds.held_invoices_count} held invoice(s).`}
+            </CardDescription>
+          </CardHeader>
+          {holds.pending_reconciliation_events.length > 0 ? (
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Event</TableHead>
+                    <TableHead>Scope</TableHead>
+                    <TableHead>Attempts</TableHead>
+                    <TableHead>Created</TableHead>
+                    <TableActionsHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {holds.pending_reconciliation_events.map((event) => (
+                    <TableRow key={event.event_id}>
+                      <TableCell className="text-xs">
+                        <span className="font-mono block">{event.event_id}</span>
+                        <span className="text-muted-foreground">{event.event_type}</span>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={event.blocks_all_partners ? "destructive" : "outline"}>
+                          {event.blocks_all_partners ? "Global hold (unbound)" : "Single workspace"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="tabular-nums">{event.dispatch_generation}</TableCell>
+                      <TableCell>{new Date(event.created_at).toLocaleString()}</TableCell>
+                      <TableRowActions
+                        label={`Actions for event ${event.event_id}`}
+                        actions={
+                          event.dismissible
+                            ? [
+                                {
+                                  label: "Dismiss orphan event",
+                                  icon: AlertTriangleIcon,
+                                  onSelect: () => {
+                                    setDismissTarget(event);
+                                    setDismissReason("");
+                                    setError(null);
+                                  }
+                                }
+                              ]
+                            : []
+                        }
+                      />
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          ) : null}
+        </Card>
+      ) : null}
+
       <Card>
         <CardHeader>
-          <CardTitle>Partner balances</CardTitle>
-          <CardDescription>
-            USD balances after refunds and holds. Review the frozen batch before arranging an
-            external payment.
-          </CardDescription>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle>Partner balances</CardTitle>
+              <CardDescription>
+                USD balances after refunds and holds. Routine monthly payout review starts at $50
+                USD available with saved payout preferences.
+              </CardDescription>
+            </div>
+            <Field orientation="horizontal" className="w-auto">
+              <Checkbox
+                id="operator-ready-only"
+                checked={readyOnly}
+                onCheckedChange={(value) => {
+                  setReadyOnly(value === true);
+                  setCursors([]);
+                }}
+              />
+              <FieldLabel htmlFor="operator-ready-only">Ready to pay only (≥ $50)</FieldLabel>
+            </Field>
+          </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {partners === null ? (
@@ -282,12 +422,18 @@ export function ReferralPayoutsPage(): JSX.Element {
                   <WalletIcon />
                 </EmptyMedia>
                 <EmptyTitle>
-                  {cursors.length ? "No more partner balances" : "No earned commissions yet"}
+                  {cursors.length
+                    ? "No more partner balances"
+                    : readyOnly
+                      ? "No partners ready for routine payout"
+                      : "No earned commissions yet"}
                 </EmptyTitle>
                 <EmptyDescription>
                   {cursors.length
                     ? "Return to the previous page to review earlier balances."
-                    : "Partner balances appear when eligible paid plans earn commission."}
+                    : readyOnly
+                      ? "Turn off the filter to inspect smaller balances or partners missing payout preferences."
+                      : "Partner balances appear when eligible paid plans earn commission."}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -295,7 +441,8 @@ export function ReferralPayoutsPage(): JSX.Element {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Partner code</TableHead>
+                  <TableHead>Partner</TableHead>
+                  <TableHead>Setup</TableHead>
                   <TableHead>Available</TableHead>
                   <TableHead>Pending</TableHead>
                   <TableHead>Claimed</TableHead>
@@ -306,11 +453,41 @@ export function ReferralPayoutsPage(): JSX.Element {
               <TableBody>
                 {partners.map((partner) => (
                   <TableRow key={partner.partner_id}>
-                    <TableCell className="font-mono">{partner.code}</TableCell>
-                    <TableCell>{formatReferralAmount(partner.balance.available_minor)}</TableCell>
-                    <TableCell>{formatReferralAmount(partner.balance.pending_minor)}</TableCell>
-                    <TableCell>{formatReferralAmount(partner.balance.claimed_minor)}</TableCell>
-                    <TableCell>{formatReferralAmount(partner.balance.paid_minor)}</TableCell>
+                    <TableCell>
+                      <span className="font-mono block">{partner.code}</span>
+                      {partner.contact_email ? (
+                        <span className="text-xs text-muted-foreground block">
+                          {partner.contact_email}
+                        </span>
+                      ) : !partner.account_linked ? (
+                        <Badge variant="outline" className="mt-1">
+                          Account unlinked
+                        </Badge>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>
+                      {partner.ready_for_routine_payout ? (
+                        <Badge variant="secondary">Ready (≥ $50)</Badge>
+                      ) : partner.has_active_batch ? (
+                        <Badge variant="outline">Active batch</Badge>
+                      ) : partner.missing_preferences_programmes_count > 0 ? (
+                        <Badge variant="outline">Needs payout setup</Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Carrying forward</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {formatReferralAmount(partner.balance.available_minor)}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {formatReferralAmount(partner.balance.pending_minor)}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {formatReferralAmount(partner.balance.claimed_minor)}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {formatReferralAmount(partner.balance.paid_minor)}
+                    </TableCell>
                     <TableRowActions
                       label={`Actions for ${partner.code}`}
                       actions={[
@@ -355,76 +532,22 @@ export function ReferralPayoutsPage(): JSX.Element {
           ) : null}
         </CardContent>
       </Card>
+
       {selected ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Review manual payment</CardTitle>
-            <CardDescription>
-              {formatReferralAmount(selected.amount_minor)} USD
-              <MetadataSeparator />
-              {selected.batch_id}
-              <MetadataSeparator />
-              {selected.status}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PayoutInstructionDetails key={selected.batch_id} batchId={selected.batch_id} />
-            <form
-              className="space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                record();
-              }}
-            >
-              <p className="text-sm text-muted-foreground">
-                Verify the beneficiary and external payment for this exact batch. Recording a
-                reference finalises this payment record.
-              </p>
-              <Field>
-                <FieldLabel htmlFor="referral-payment-reference">
-                  External payment reference
-                </FieldLabel>
-                <Input
-                  id="referral-payment-reference"
-                  value={reference}
-                  maxLength={200}
-                  disabled={pending}
-                  onChange={(event) => setReference(event.target.value)}
-                />
-              </Field>
-              <Field orientation="horizontal">
-                <Checkbox
-                  id="referral-payment-confirmed"
-                  checked={confirmed}
-                  disabled={pending}
-                  onCheckedChange={(value) => setConfirmed(value === true)}
-                />
-                <FieldLabel htmlFor="referral-payment-confirmed">
-                  I have verified that this exact external payment completed.
-                </FieldLabel>
-              </Field>
-              {error && claim === null ? <FieldError role="alert">{error}</FieldError> : null}
-              <div className="flex flex-wrap gap-2">
-                <PendingButton
-                  type="submit"
-                  pending={pending}
-                  pendingLabel="Recording"
-                  disabled={!confirmed || !reference.trim()}
-                >
-                  Record external payment
-                </PendingButton>
-                <Button variant="outline" disabled={pending} onClick={uncertain}>
-                  Mark payment uncertain
-                </Button>
-                <Button variant="ghost" disabled={pending} onClick={() => setSelected(null)}>
-                  Close
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+        <OperatorPayoutReviewCard
+          key={selected.batch_id}
+          payout={selected}
+          onClose={() => setSelected(null)}
+          onNotice={setNotice}
+          onUpdated={(next) => {
+            setSelected(next);
+            setRevision((value) => value + 1);
+          }}
+        />
       ) : null}
+
       <ReferralHistory kind="payouts" operator refreshVersion={revision} onReview={review} />
+
       <AlertDialog
         open={claim !== null}
         onOpenChange={(open) => {
@@ -476,8 +599,9 @@ export function ReferralPayoutsPage(): JSX.Element {
             </p>
           ) : selectedProgramme?.programme_id ? (
             <Notice tone="warning">
-              Ask the creator to save payout preferences for this programme before preparing
-              payment.
+              Ask the creator
+              {claim?.partner.contact_email ? ` (${claim.partner.contact_email})` : ""} to save
+              payout preferences for this programme before preparing payment.
             </Notice>
           ) : null}
           {selectedProgramme &&
@@ -506,6 +630,52 @@ export function ReferralPayoutsPage(): JSX.Element {
                 }}
               >
                 Claim balance
+              </PendingButton>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={dismissTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !pending) setDismissTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Dismiss orphaned reconciliation event?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Event {dismissTarget?.event_id} ({dismissTarget?.event_type}) has no linked
+              organization or referral history. Dismissing it records an immutable operator audit
+              row and lifts the global payout hold.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Field>
+            <FieldLabel htmlFor="dismiss-hold-reason">Audit reason</FieldLabel>
+            <Input
+              id="dismiss-hold-reason"
+              value={dismissReason}
+              maxLength={300}
+              disabled={pending}
+              placeholder="e.g. Manual non-referral Stripe subscription unrelated to DebugBundle"
+              onChange={(event) => setDismissReason(event.target.value)}
+            />
+          </Field>
+          {error ? <FieldError role="alert">{error}</FieldError> : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction asChild>
+              <PendingButton
+                pending={pending}
+                pendingLabel="Dismissing"
+                disabled={dismissReason.trim().length < 3}
+                onClick={(event) => {
+                  event.preventDefault();
+                  confirmDismissHold();
+                }}
+              >
+                Dismiss hold
               </PendingButton>
             </AlertDialogAction>
           </AlertDialogFooter>

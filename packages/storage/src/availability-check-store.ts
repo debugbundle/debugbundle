@@ -553,7 +553,13 @@ export function createPostgresAvailabilityCheckStore(db: Queryable): Availabilit
         `
           WITH deleted AS (
             DELETE FROM availability_check_daily_rollups
-            WHERE day < ($1::date - 30)
+            WHERE ctid IN (
+              SELECT ctid
+              FROM availability_check_daily_rollups
+              WHERE day < ($1::date - 30)
+              ORDER BY day ASC
+              LIMIT 1000
+            )
             RETURNING check_id
           )
           SELECT COUNT(*)::text AS count

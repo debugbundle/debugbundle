@@ -7,7 +7,10 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { CUSTOM_MCP_RESOURCE, customMcpBearerChallenge } from "../../auth/src/custom-mcp-oauth.js";
+import {
+  customMcpBearerChallenge,
+  isAllowedCustomMcpResource
+} from "../../auth/src/custom-mcp-oauth.js";
 import {
   OPENAI_TOOL_CATALOG,
   getOpenAiToolSchemas,
@@ -101,7 +104,8 @@ function requireCustomPrincipal(
   const resource = authInfo?.resource?.toString().replace(/\/+$/, "");
   const authKind = authInfo?.extra?.["authKind"];
   if (
-    resource !== CUSTOM_MCP_RESOURCE ||
+    resource === undefined ||
+    !isAllowedCustomMcpResource(resource) ||
     !Array.isArray(authInfo?.scopes) ||
     typeof authInfo.extra?.["userId"] !== "string" ||
     typeof authInfo.extra["organizationId"] !== "string" ||
@@ -144,12 +148,12 @@ function agentReadTools(): Tool[] {
   }));
 }
 
-function customAuthChallengeForError(error: unknown): string | undefined {
+function customAuthChallengeForError(error: unknown, metadataUrl?: string): string | undefined {
   if (error instanceof OpenAiMcpAuthenticationError) {
-    return customMcpBearerChallenge("invalid_token");
+    return customMcpBearerChallenge("invalid_token", undefined, metadataUrl);
   }
   if (error instanceof OpenAiMcpInsufficientScopeError) {
-    return customMcpBearerChallenge("insufficient_scope", error.requiredScope);
+    return customMcpBearerChallenge("insufficient_scope", error.requiredScope, metadataUrl);
   }
   return undefined;
 }
@@ -188,6 +192,7 @@ export function createCustomHostedMcpServer(input: {
   mode: "oauth_or_member" | "agent_read";
   operations: OpenAiHostedOperations;
   agentOperations?: CustomHostedAgentOperations;
+  challengeMetadataUrl?: string;
   operationTimeoutMs?: number;
   onToolError?: () => void;
 }): Server {
@@ -254,7 +259,10 @@ export function createCustomHostedMcpServer(input: {
           };
         } catch (error) {
           input.onToolError?.();
-          return toolError("custom_mcp_tool_error", customAuthChallengeForError(error));
+          return toolError(
+            "custom_mcp_tool_error",
+            customAuthChallengeForError(error, input.challengeMetadataUrl)
+          );
         }
       }
     );

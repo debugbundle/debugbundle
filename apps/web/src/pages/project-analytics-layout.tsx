@@ -26,6 +26,7 @@ import {
   ANALYTICS_DIMENSION_FIELDS,
   defaultAnalyticsFilters,
   analyticsQueryFromDraft,
+  type AnalyticsDimensionKey,
   type AnalyticsFilterDraft as AnalyticsFilters
 } from "../lib/analytics-filter-form.js";
 import { Input } from "../components/ui/input.js";
@@ -53,6 +54,8 @@ export interface ProjectAnalyticsContext {
   projectId: string;
   environmentDefault: string;
   query: AnalyticsMetricsQuery;
+  toggleDimensionFilter?: (key: AnalyticsDimensionKey, value: string) => void;
+  toggleServiceFilter?: (service: string) => void;
 }
 
 const analyticsSections = [
@@ -173,6 +176,32 @@ export function ProjectAnalyticsLayout(): JSX.Element {
   function removeScopeFilter(key: "service" | "environment"): void {
     setDraftFilters((current) => ({ ...current, [key]: "" }));
     setFilters((current) => ({ ...current, [key]: "" }));
+  }
+
+  function toggleDimensionFilter(key: AnalyticsDimensionKey, value: string): void {
+    const trimmed = value.trim();
+    if (trimmed.length === 0) return;
+    setFilters((current) => {
+      const nextValue = current.dimensions[key] === trimmed ? "" : trimmed;
+      return { ...current, dimensions: { ...current.dimensions, [key]: nextValue } };
+    });
+    setDraftFilters((current) => {
+      const nextValue = current.dimensions[key] === trimmed ? "" : trimmed;
+      return { ...current, dimensions: { ...current.dimensions, [key]: nextValue } };
+    });
+  }
+
+  function toggleServiceFilter(service: string): void {
+    const trimmed = service.trim();
+    if (trimmed.length === 0) return;
+    setFilters((current) => ({
+      ...current,
+      service: current.service === trimmed ? "" : trimmed
+    }));
+    setDraftFilters((current) => ({
+      ...current,
+      service: current.service === trimmed ? "" : trimmed
+    }));
   }
 
   function changeSection(value: string): void {
@@ -504,7 +533,9 @@ export function ProjectAnalyticsLayout(): JSX.Element {
             canManageFlows: ["owner", "admin"].includes(getProjectEffectiveRole(project)),
             projectId,
             environmentDefault: project.environment_default,
-            query
+            query,
+            toggleDimensionFilter,
+            toggleServiceFilter
           } satisfies ProjectAnalyticsContext
         }
       />

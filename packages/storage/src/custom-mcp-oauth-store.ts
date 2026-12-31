@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  CUSTOM_MCP_ISSUER,
   CUSTOM_MCP_RESOURCE,
   CUSTOM_MCP_SCOPES,
   CUSTOM_OAUTH_ACCESS_TOKEN_PREFIX,
@@ -79,6 +80,7 @@ interface InteractionRow extends Record<string, unknown> {
   client_owner_user_id: string | null;
   client_organization_id: string | null;
   redirect_uri: string;
+  issuer: string;
   resource: string;
   scopes: string[];
   code_challenge: string;
@@ -258,15 +260,16 @@ export function createPostgresCustomMcpOAuthStore(db: Queryable): CustomMcpOAuth
       await db.query(
         `
           INSERT INTO custom_oauth_interactions (
-            id_hash, client_id, redirect_uri, resource, scopes, code_challenge, state, expires_at
+            id_hash, client_id, redirect_uri, issuer, resource, scopes, code_challenge, state, expires_at
           )
-          VALUES ($1, $2, $3, $4, $5::text[], $6, $7, $8::timestamptz)
+          VALUES ($1, $2, $3, $4, $5, $6::text[], $7, $8, $9::timestamptz)
         `,
         [
           hashCustomOAuthSecret(interactionId),
           input.clientId,
           input.redirectUri,
-          CUSTOM_MCP_RESOURCE,
+          input.issuer ?? CUSTOM_MCP_ISSUER,
+          input.resource ?? CUSTOM_MCP_RESOURCE,
           scopes,
           input.codeChallenge,
           input.state,
@@ -286,6 +289,7 @@ export function createPostgresCustomMcpOAuthStore(db: Queryable): CustomMcpOAuth
             c.owner_user_id::text AS client_owner_user_id,
             c.organization_id::text AS client_organization_id,
             i.redirect_uri,
+            i.issuer,
             i.resource,
             i.scopes,
             i.code_challenge,
@@ -312,6 +316,7 @@ export function createPostgresCustomMcpOAuthStore(db: Queryable): CustomMcpOAuth
         clientOwnerUserId: row.client_owner_user_id,
         clientOrganizationId: row.client_organization_id,
         redirectUri: row.redirect_uri,
+        issuer: row.issuer,
         resource: row.resource,
         scopes: Array.isArray(row.scopes) ? row.scopes : [],
         codeChallenge: row.code_challenge,
@@ -329,6 +334,7 @@ export function createPostgresCustomMcpOAuthStore(db: Queryable): CustomMcpOAuth
         const consumed = await tx.query<{
           client_id: string;
           redirect_uri: string;
+          issuer: string;
           resource: string;
           code_challenge: string;
           state: string | null;
@@ -346,7 +352,7 @@ export function createPostgresCustomMcpOAuthStore(db: Queryable): CustomMcpOAuth
                 c.client_type = 'dcr'
                 OR (c.owner_user_id = $2::uuid AND c.organization_id = $3::uuid)
               )
-            RETURNING i.client_id, i.redirect_uri, i.resource, i.code_challenge, i.state
+            RETURNING i.client_id, i.redirect_uri, i.issuer, i.resource, i.code_challenge, i.state
           `,
           [hashCustomOAuthSecret(input.interactionId), input.userId, input.organizationId]
         );
@@ -404,23 +410,30 @@ export function createPostgresCustomMcpOAuthStore(db: Queryable): CustomMcpOAuth
         return {
           code,
           redirectUri: interaction.redirect_uri,
+          issuer: interaction.issuer,
           state: interaction.state
         };
       });
     },
 
     async consumeInteractionAndDeny(interactionId) {
-      const result = await db.query<{ redirect_uri: string; state: string | null }>(
+      const result = await db.query<{
+        redirect_uri: string;
+        issuer: string;
+        state: string | null;
+      }>(
         `
           UPDATE custom_oauth_interactions
           SET consumed_at = now()
           WHERE id_hash = $1 AND consumed_at IS NULL AND expires_at > now()
-          RETURNING redirect_uri, state
+          RETURNING redirect_uri, issuer, state
         `,
         [hashCustomOAuthSecret(interactionId)]
       );
       const row = result.rows[0];
-      return row === undefined ? undefined : { redirectUri: row.redirect_uri, state: row.state };
+      return row === undefined
+        ? undefined
+        : { redirectUri: row.redirect_uri, issuer: row.issuer, state: row.state };
     },
 
     async exchangeAuthorizationCode(input) {

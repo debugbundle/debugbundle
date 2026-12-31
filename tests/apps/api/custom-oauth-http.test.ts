@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import Fastify, { type FastifyInstance } from "fastify";
+import { exportJWK, generateKeyPair } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -13,8 +14,11 @@ import {
   CUSTOM_OAUTH_CODE_PREFIX,
   CUSTOM_OAUTH_INTERACTION_PREFIX,
   CUSTOM_OAUTH_REFRESH_TOKEN_PREFIX,
+  OPENAI_MCP_ISSUER,
   SESSION_COOKIE_NAME,
+  UNIFIED_MCP_ENDPOINT,
   buildCsrfToken,
+  createOpenAiOidcProvider,
   generateCustomOAuthToken,
   hashCustomOAuthSecret,
   verifyPkceS256
@@ -25,6 +29,7 @@ import type {
   CustomOAuthInteractionRecord
 } from "../../../packages/storage/src/index.js";
 import { registerCustomOAuthHttpRoutes } from "../../../apps/api/src/custom-oauth-http.js";
+import { registerOpenAiOAuthHttpRoutes } from "../../../apps/api/src/openai-oauth-http.js";
 import { registerCustomMcpManagementRoutes } from "../../../apps/api/src/routes/custom-mcp-management.js";
 import type { ApiDependencies } from "../../../apps/api/src/api-types.js";
 
@@ -150,7 +155,8 @@ function createInMemoryCustomOAuthStore(): CustomMcpOAuthStore {
         clientOwnerUserId: client.ownerUserId,
         clientOrganizationId: client.organizationId,
         redirectUri: input.redirectUri,
-        resource: CUSTOM_MCP_RESOURCE,
+        issuer: input.issuer ?? CUSTOM_MCP_ISSUER,
+        resource: input.resource ?? CUSTOM_MCP_RESOURCE,
         scopes: input.scopes,
         codeChallenge: input.codeChallenge,
         state: input.state,
@@ -195,13 +201,13 @@ function createInMemoryCustomOAuthStore(): CustomMcpOAuthStore {
         codeChallenge: row.codeChallenge,
         consumed: false
       });
-      return { code, redirectUri: row.redirectUri, state: row.state };
+      return { code, redirectUri: row.redirectUri, issuer: row.issuer, state: row.state };
     },
     async consumeInteractionAndDeny(interactionId) {
       const row = interactions.get(interactionId);
       if (!row || row.consumed) return undefined;
       row.consumed = true;
-      return { redirectUri: row.redirectUri, state: row.state };
+      return { redirectUri: row.redirectUri, issuer: row.issuer, state: row.state };
     },
     async exchangeAuthorizationCode(input) {
       const row = codes.get(input.code);
@@ -690,5 +696,242 @@ describe("Custom OAuth 2.1 HTTP routes and management API", () => {
       client_secret_expires_at: 0
     });
     expect(confidentialDcr.json().client_secret).toMatch(/^dbundle_ocs_/);
+  });
+
+  it("multiplexes unified /oauth/* discovery, DCR, authorize, token, and revoke alongside real oidc-provider while preserving OpenAI CIMD", async () => {
+    const pair = await generateKeyPair("RS256", { extractable: true });
+    const privateJwk = await exportJWK(pair.privateKey);
+    const provider = createOpenAiOidcProvider({
+      adapter: class {
+        async upsert() {}
+        async find() {
+          return undefined;
+        }
+        async findByUserCode() {
+          return undefined;
+        }
+        async findByUid() {
+          return undefined;
+        }
+        async consume() {}
+        async destroy() {}
+        async revokeByGrantId() {}
+      },
+      cimdCache: {
+        getOpenAiCimdResponse: vi.fn(async () => undefined),
+        setOpenAiCimdResponse: vi.fn(async () => undefined)
+      },
+      jwks: { keys: [{ ...privateJwk, kid: "unified-test-key", alg: "RS256", use: "sig" }] },
+      cookieKeys: [
+        "unified-cookie-key-primary-at-least-32-chars",
+        "unified-cookie-key-previous-at-least-32-chars"
+      ],
+      findVerifiedAccount: vi.fn(),
+      claimClientAssertionJti: vi.fn(async () => true),
+      resolveGrantClaims: vi.fn()
+    });
+
+    const app = Fastify();
+    apps.push(app);
+    const store = createInMemoryCustomOAuthStore();
+    const dependencies = {
+      webAuth: {
+        resolveSessionByToken: vi.fn(async (token: string) =>
+          token === SESSION_TOKEN
+            ? {
+                user_id: USER_ID,
+                organization_id: ORG_ID,
+                email: "owner@example.com",
+                email_verified_at: new Date().toISOString(),
+                role: "owner" as const
+              }
+            : null
+        )
+      },
+      projectManagement: {
+        listProjectsForUser: vi.fn(async () => [
+          {
+            project_id: PROJECT_A,
+            organization_id: ORG_ID,
+            name: "Checkout API",
+            color_tag: "blue",
+            shared_access_suspended: false
+          }
+        ]),
+        resolveProjectAccessForUser: vi.fn(async () => ({
+          project_id: PROJECT_A,
+          organization_id: ORG_ID,
+          shared_access_suspended: false
+        }))
+      }
+    } as unknown as ApiDependencies;
+
+    const unifiedCustomOAuth = {
+      expectedHost: "api.debugbundle.com",
+      store,
+      consentUiBaseUrl: "https://app.debugbundle.com"
+    };
+    registerOpenAiOAuthHttpRoutes(app, {
+      expectedHost: "api.debugbundle.com",
+      provider,
+      unifiedCustomOAuth
+    });
+    registerCustomMcpManagementRoutes(app, dependencies, {
+      customMcpEnabled: true,
+      openAiMcpEnabled: true,
+      store,
+      resolveOrganizationName: async () => "Acme Org"
+    });
+
+    const openAiSurfaceHeaders = {
+      host: "api.debugbundle.com",
+      "x-forwarded-host": "api.debugbundle.com",
+      "x-forwarded-proto": "https",
+      "x-debugbundle-surface": "openai-oauth"
+    };
+    const sessionHeaders = {
+      cookie: `${SESSION_COOKIE_NAME}=${SESSION_TOKEN}`,
+      "x-csrf-token": buildCsrfToken(SESSION_TOKEN)
+    };
+
+    // Unified discovery merges OIDC provider metadata with DCR + auth methods
+    for (const path of [
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/openid-configuration"
+    ]) {
+      const discovery = await app.inject({
+        method: "GET",
+        url: path,
+        headers: openAiSurfaceHeaders
+      });
+      expect(discovery.statusCode).toBe(200);
+      expect(discovery.json()).toMatchObject({
+        issuer: OPENAI_MCP_ISSUER,
+        authorization_endpoint: `${OPENAI_MCP_ISSUER}/oauth/authorize`,
+        token_endpoint: `${OPENAI_MCP_ISSUER}/oauth/token`,
+        registration_endpoint: `${OPENAI_MCP_ISSUER}/oauth/register`,
+        revocation_endpoint: `${OPENAI_MCP_ISSUER}/oauth/revoke`,
+        client_id_metadata_document_supported: true,
+        token_endpoint_auth_methods_supported: [
+          "private_key_jwt",
+          "none",
+          "client_secret_post",
+          "client_secret_basic"
+        ],
+        scopes_supported: ["openid", "email", ...CUSTOM_MCP_SCOPES],
+        resource_indicators_supported: true
+      });
+    }
+
+    // /v1/mcp/config returns unified canonical URL
+    const cfg = await app.inject({
+      method: "GET",
+      url: "/v1/mcp/config",
+      headers: sessionHeaders
+    });
+    expect(cfg.statusCode).toBe(200);
+    expect(cfg.json().custom_mcp_url).toBe(UNIFIED_MCP_ENDPOINT);
+
+    // DCR -> /oauth/authorize -> consent (iss = https://api.debugbundle.com) -> /oauth/token -> /oauth/revoke
+    const reg = await app.inject({
+      method: "POST",
+      url: "/oauth/register",
+      headers: openAiSurfaceHeaders,
+      payload: {
+        client_name: "Claude Web",
+        redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
+        token_endpoint_auth_method: "client_secret_basic"
+      }
+    });
+    expect(reg.statusCode).toBe(201);
+    const { client_id: clientId, client_secret: clientSecret } = reg.json<{
+      client_id: string;
+      client_secret: string;
+    }>();
+
+    const verifier = "u".repeat(64);
+    const challenge = createHash("sha256").update(verifier, "ascii").digest("base64url");
+    const authorize = await app.inject({
+      method: "GET",
+      url: `/oauth/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent("https://claude.ai/api/mcp/auth_callback")}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256&resource=${encodeURIComponent(UNIFIED_MCP_ENDPOINT)}&state=unified`,
+      headers: openAiSurfaceHeaders
+    });
+    expect(authorize.statusCode).toBe(303);
+    const interactionId = new URL(authorize.headers.location as string).searchParams.get(
+      "interaction"
+    )!;
+
+    const approve = await app.inject({
+      method: "POST",
+      url: `/v1/mcp/oauth/interaction/${interactionId}`,
+      headers: sessionHeaders,
+      payload: {
+        decision: "allow",
+        scopes: ["debugbundle:projects:read"],
+        project_ids: [PROJECT_A]
+      }
+    });
+    expect(approve.statusCode).toBe(200);
+    const callbackUrl = new URL(approve.json().redirect_url as string);
+    expect(callbackUrl.searchParams.get("iss")).toBe(OPENAI_MCP_ISSUER);
+    expect(callbackUrl.searchParams.get("state")).toBe("unified");
+    const code = callbackUrl.searchParams.get("code")!;
+
+    const basicHeader = `Basic ${Buffer.from(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`).toString("base64")}`;
+    const tokenRes = await app.inject({
+      method: "POST",
+      url: "/oauth/token",
+      headers: {
+        ...openAiSurfaceHeaders,
+        authorization: basicHeader,
+        "content-type": "application/x-www-form-urlencoded"
+      },
+      payload: new URLSearchParams({
+        grant_type: "authorization_code",
+        redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+        code,
+        code_verifier: verifier,
+        resource: UNIFIED_MCP_ENDPOINT
+      }).toString()
+    });
+    expect(tokenRes.statusCode).toBe(200);
+    const issued = tokenRes.json<{ access_token: string; refresh_token: string }>();
+    expect(issued.access_token).toMatch(/^dbundle_oauth_/);
+    expect(await store.verifyAccessToken(issued.access_token)).toBeDefined();
+
+    // OpenAI CIMD token request with client_assertion still routes to oidc-provider (not custom handler)
+    const openAiRelay = await app.inject({
+      method: "POST",
+      url: "/oauth/token",
+      headers: {
+        ...openAiSurfaceHeaders,
+        "content-type": "application/x-www-form-urlencoded"
+      },
+      payload: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: "https://chatgpt.com/oauth/client.json",
+        client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+        client_assertion: "invalid.jwt.assertion",
+        code: "not-a-custom-code",
+        redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+        code_verifier: verifier
+      }).toString()
+    });
+    expect(openAiRelay.statusCode).toBeGreaterThanOrEqual(400);
+    expect(openAiRelay.json().error_description).not.toBe("Client authentication failed.");
+
+    // Revoking custom token at unified /oauth/revoke revokes the custom grant
+    const revoke = await app.inject({
+      method: "POST",
+      url: "/oauth/revoke",
+      headers: {
+        ...openAiSurfaceHeaders,
+        authorization: basicHeader,
+        "content-type": "application/x-www-form-urlencoded"
+      },
+      payload: new URLSearchParams({ token: issued.access_token }).toString()
+    });
+    expect(revoke.statusCode).toBe(200);
+    expect(await store.verifyAccessToken(issued.access_token)).toBeUndefined();
   });
 });

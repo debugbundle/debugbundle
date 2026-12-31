@@ -34,7 +34,9 @@ describe("retention cleanup service", () => {
     "pruneExpiredReportLifecycleFacts",
     "pruneExpiredReportSourceText",
     "pruneExpiredReportAvailability",
-    "pruneOfferTransientState"
+    "pruneOfferTransientState",
+    "pruneExpiredAvailabilityData",
+    "pruneExpiredOperationalRecords"
   ] as const)(
     "prunes %s in bounded batches even without object deletion support",
     async (method) => {
@@ -61,7 +63,9 @@ describe("retention cleanup service", () => {
     "pruneExpiredReportLifecycleFacts",
     "pruneExpiredReportSourceText",
     "pruneExpiredReportAvailability",
-    "pruneOfferTransientState"
+    "pruneOfferTransientState",
+    "pruneExpiredAvailabilityData",
+    "pruneExpiredOperationalRecords"
   ] as const)(
     "requests another cleanup pass when the bounded %s backlog remains",
     async (method) => {
@@ -125,6 +129,27 @@ describe("retention cleanup service", () => {
     expect(query).toHaveBeenCalledWith(
       expect.stringContaining("DELETE FROM capture_rule_threshold_events"),
       [now, 5]
+    );
+  });
+
+  it("prunes expired availability results and daily rollups through the Postgres retention store", async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ deleted: 1 }, { deleted: 1 }] })
+      .mockResolvedValueOnce({ rows: [{ deleted: 1 }] });
+    const store = createPostgresRetentionStore({ query });
+    const now = "2026-12-30T12:00:00.000Z";
+
+    await expect(store.pruneExpiredAvailabilityData!({ now, limit: 25 })).resolves.toBe(2);
+    expect(query).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("DELETE FROM availability_check_results"),
+      [now, 25]
+    );
+    expect(query).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("DELETE FROM availability_check_daily_rollups"),
+      ["2026-12-30", 25]
     );
   });
 

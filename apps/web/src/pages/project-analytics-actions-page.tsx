@@ -23,22 +23,30 @@ import {
   TableHeader,
   TableRow
 } from "../components/ui/table.js";
-import { getProjectAnalyticsActions } from "../lib/api-analytics.js";
+import { getProjectAnalyticsActions, getProjectAnalyticsSummary } from "../lib/api-analytics.js";
 import { getDashboardReadScope, peekCachedView, writeCachedView } from "../lib/api-client.js";
 import { cn } from "../lib/utils.js";
 import type { AnalyticsActionMetricsResponse } from "../../../../packages/shared-types/src/index.js";
 import type { ProjectAnalyticsContext } from "./project-analytics-layout.js";
 
 const INTEGER_FORMAT = new Intl.NumberFormat();
+const PERCENT_FORMAT = new Intl.NumberFormat(undefined, {
+  style: "percent",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1
+});
+
+interface ActionPageData {
+  actions: AnalyticsActionMetricsResponse;
+  totalSessions: number | null;
+}
 
 export function ProjectAnalyticsActionsPage(): JSX.Element {
   const { projectId, query } = useOutletContext<ProjectAnalyticsContext>();
   const queryKey = JSON.stringify(query);
-  const cacheKey = `/v1/analytics/actions?project=${projectId}&query=${queryKey}`;
-  const initialCached = peekCachedView<AnalyticsActionMetricsResponse>(cacheKey);
-  const [response, setResponse] = useState<AnalyticsActionMetricsResponse | null>(
-    () => initialCached ?? null
-  );
+  const cacheKey = `/v1/analytics/actions-view?project=${projectId}&query=${queryKey}`;
+  const initialCached = peekCachedView<ActionPageData>(cacheKey);
+  const [data, setData] = useState<ActionPageData | null>(() => initialCached ?? null);
   const [isLoading, setIsLoading] = useState(initialCached === undefined);
   const [hasError, setHasError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -46,29 +54,35 @@ export function ProjectAnalyticsActionsPage(): JSX.Element {
   useEffect(() => {
     let active = true;
     const scope = getDashboardReadScope();
-    const cached =
-      attempt === 0 ? peekCachedView<AnalyticsActionMetricsResponse>(cacheKey) : undefined;
+    const cached = attempt === 0 ? peekCachedView<ActionPageData>(cacheKey) : undefined;
     if (cached !== undefined) {
-      setResponse(cached);
+      setData(cached);
       setIsLoading(false);
     } else {
       setIsLoading(true);
     }
     setHasError(false);
 
-    void getProjectAnalyticsActions(projectId, query)
-      .then((result) => {
+    void Promise.allSettled([
+      getProjectAnalyticsActions(projectId, query),
+      getProjectAnalyticsSummary(projectId, query)
+    ])
+      .then(([actionsResult, summaryResult]) => {
         if (!active) return;
-        if (getDashboardReadScope() === scope) {
-          writeCachedView(cacheKey, result);
-        }
-        setResponse(result);
-      })
-      .catch(() => {
-        if (active) {
-          setResponse(null);
+        if (actionsResult.status === "rejected") {
+          setData(null);
           setHasError(true);
+          return;
         }
+        const nextData: ActionPageData = {
+          actions: actionsResult.value,
+          totalSessions:
+            summaryResult.status === "fulfilled" ? summaryResult.value.summary.sessions : null
+        };
+        if (getDashboardReadScope() === scope) {
+          writeCachedView(cacheKey, nextData);
+        }
+        setData(nextData);
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -79,18 +93,21 @@ export function ProjectAnalyticsActionsPage(): JSX.Element {
     };
   }, [attempt, cacheKey, projectId, queryKey]);
 
+  const response = data?.actions ?? null;
+  const totalSessions = data?.totalSessions ?? null;
+
   return (
     <div className="flex flex-col gap-6">
       <AnalyticsSectionHeader
         title="Action metrics"
-        description="Compare action, conversion and marker events with unique session reach."
+        description="Compare action, conversion and marker events with unique session reach and conversion rate."
         isLoading={isLoading}
         onRefresh={() => setAttempt((current) => current + 1)}
       />
 
       {isLoading && response === null ? (
         <PendingContent className="min-h-[320px]" label="Loading action metrics">
-          <TablePlaceholder variant="compact" rows={6} columns={4} />
+          <TablePlaceholder variant="compact" rows={6} columns={5} />
         </PendingContent>
       ) : null}
 
@@ -140,8 +157,9 @@ export function ProjectAnalyticsActionsPage(): JSX.Element {
               <TableRow>
                 <TableHead>Action</TableHead>
                 <TableHead>Kind</TableHead>
-                <TableHead>Events</TableHead>
-                <TableHead>Unique sessions</TableHead>
+                <TableHead className="text-right">Events</TableHead>
+                <TableHead className="text-right">Unique sessions</TableHead>
+                <TableHead className="text-right">Session rate</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -149,8 +167,17 @@ export function ProjectAnalyticsActionsPage(): JSX.Element {
                 <TableRow key={`${action.kind}:${action.action_key}`}>
                   <TableCell>{action.action_key}</TableCell>
                   <TableCell>{formatAnalyticsLabel(action.kind)}</TableCell>
-                  <TableCell>{INTEGER_FORMAT.format(action.event_count)}</TableCell>
-                  <TableCell>{INTEGER_FORMAT.format(action.unique_sessions)}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {INTEGER_FORMAT.format(action.event_count)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {INTEGER_FORMAT.format(action.unique_sessions)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {totalSessions !== null && totalSessions > 0
+                      ? PERCENT_FORMAT.format(Math.min(1, action.unique_sessions / totalSessions))
+                      : "—"}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

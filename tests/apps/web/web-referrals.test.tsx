@@ -688,9 +688,24 @@ it.each(["legacy", "programme"])(
         return jsonResponse(200, {
           payout: {
             ...payout,
+            partner_code: profile.code,
             status: "paid",
             external_reference: "manual-bank-001",
-            paid_at: "2026-12-10T00:01:00.000Z"
+            paid_at: "2026-12-10T00:01:00.000Z",
+            cancelled_at: null,
+            cancellation_reason: null,
+            programme_id: scope === "legacy" ? null : batchId,
+            programme_name: "Legacy Business referral",
+            method: scope === "legacy" ? null : "wise",
+            country: scope === "legacy" ? null : "CA",
+            preferred_currency: scope === "legacy" ? null : "cad",
+            masked_destination: scope === "legacy" ? null : "••••ient",
+            settled_currency: null,
+            settled_amount_minor: null,
+            operator_note: null,
+            evidence: [],
+            email_deliveries: [],
+            account_linked: true
           }
         });
       });
@@ -761,12 +776,23 @@ it.each(["legacy", "programme"])(
     expect(record).toBeDisabled();
     await user.type(field, "manual-bank-001");
     await user.click(screen.getByRole("checkbox", { name: /verified.*exact external payment/i }));
+    // Still disabled without either a receipt upload or explicit break-glass override
+    expect(record).toBeDisabled();
+    await user.click(
+      screen.getByRole("checkbox", { name: /Proceed without uploading a receipt/i })
+    );
+    expect(record).toBeEnabled();
     await user.click(record);
     await screen.findByRole("alert");
     expect(field).toHaveValue("manual-bank-001");
-    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: /verified.*exact external payment/i })
+    ).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: /Proceed without uploading a receipt/i })
+    ).toBeChecked();
     await user.click(record);
-    await screen.findByText("External payment recorded.");
+    await screen.findByText("External payment recorded and creator notification queued.");
     expect(recordRequest).toHaveBeenCalledTimes(2);
     expect(recordRequest.mock.calls[0]![1]?.body).toBe(recordRequest.mock.calls[1]![1]?.body);
   }

@@ -7,6 +7,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   AGENT_TOKEN_PREFIX,
   CUSTOM_MCP_RESOURCE,
+  CUSTOM_MCP_RESOURCE_METADATA_URL,
   CUSTOM_MCP_SCOPES,
   CUSTOM_OAUTH_ACCESS_TOKEN_PREFIX,
   MEMBER_TOKEN_PREFIX,
@@ -70,16 +71,37 @@ const ARTIFACT_TOOL_NAMES = new Set<string>([
   "agent_get_bundle"
 ]);
 
+export interface CustomMcpSurfaceProfile {
+  requiredSurface: "custom-mcp" | "openai-mcp";
+  challengeMetadataUrl: string;
+  resourceUrl: string;
+}
+
+const DEFAULT_CUSTOM_MCP_SURFACE_PROFILE: CustomMcpSurfaceProfile = {
+  requiredSurface: "custom-mcp",
+  challengeMetadataUrl: CUSTOM_MCP_RESOURCE_METADATA_URL,
+  resourceUrl: CUSTOM_MCP_RESOURCE
+};
+
+export function isCustomMcpBearerToken(token: string): boolean {
+  return (
+    token.startsWith(CUSTOM_OAUTH_ACCESS_TOKEN_PREFIX) ||
+    token.startsWith(MEMBER_TOKEN_PREFIX) ||
+    token.startsWith(AGENT_TOKEN_PREFIX)
+  );
+}
+
 function requireCanonicalCustomMcpHost(
   request: FastifyRequest,
   reply: FastifyReply,
-  expectedHost: string
+  expectedHost: string,
+  requiredSurface: "custom-mcp" | "openai-mcp" = "custom-mcp"
 ): boolean {
   if (
     request.headers.host !== expectedHost ||
     request.headers["x-forwarded-host"] !== expectedHost ||
     request.headers["x-forwarded-proto"] !== "https" ||
-    request.headers["x-debugbundle-surface"] !== "custom-mcp" ||
+    request.headers["x-debugbundle-surface"] !== requiredSurface ||
     request.headers.forwarded !== undefined
   ) {
     void reply.status(421).send({ error: "canonical_host_required" });
@@ -93,14 +115,19 @@ function readBearerToken(header: string | undefined): string | undefined {
   return match?.[1];
 }
 
-function sendCustomBearerChallenge(reply: FastifyReply): FastifyReply {
-  const challenge = customMcpBearerChallenge();
+function sendCustomBearerChallenge(
+  reply: FastifyReply,
+  metadataUrl: string = CUSTOM_MCP_RESOURCE_METADATA_URL
+): FastifyReply {
+  const challenge = customMcpBearerChallenge(undefined, undefined, metadataUrl);
   return reply
     .header("WWW-Authenticate", challenge)
     .status(401)
     .send({
       error: "invalid_access_token",
-      _meta: { "mcp/www_authenticate": [customMcpBearerChallenge("invalid_token")] }
+      _meta: {
+        "mcp/www_authenticate": [customMcpBearerChallenge("invalid_token", undefined, metadataUrl)]
+      }
     });
 }
 
@@ -230,7 +257,8 @@ interface ResolvedCustomMcpAuth {
 async function resolveCustomMcpBearer(
   token: string,
   options: CustomMcpHttpOptions,
-  dependencies: ApiDependencies
+  dependencies: ApiDependencies,
+  resourceUrl: string
 ): Promise<ResolvedCustomMcpAuth | null> {
   if (token.startsWith(CUSTOM_OAUTH_ACCESS_TOKEN_PREFIX)) {
     const verified = await options.oauthStore.verifyAccessToken(token);
@@ -247,7 +275,7 @@ async function resolveCustomMcpBearer(
         clientId: verified.clientId,
         scopes: verified.scopes,
         expiresAt: verified.expiresAt,
-        resource: new URL(CUSTOM_MCP_RESOURCE),
+        resource: new URL(resourceUrl),
         extra: {
           userId: verified.userId,
           organizationId: verified.organizationId,
@@ -299,7 +327,7 @@ async function resolveCustomMcpBearer(
         token,
         clientId: "member_bearer_token",
         scopes,
-        resource: new URL(CUSTOM_MCP_RESOURCE),
+        resource: new URL(resourceUrl),
         extra: {
           userId: member.member_id,
           organizationId,
@@ -342,7 +370,7 @@ async function resolveCustomMcpBearer(
         token,
         clientId: "agent_evidence_token",
         scopes: [],
-        resource: new URL(CUSTOM_MCP_RESOURCE),
+        resource: new URL(resourceUrl),
         extra: {
           userId: auth.context.user_id,
           organizationId: auth.context.organization_id,
@@ -357,11 +385,12 @@ async function resolveCustomMcpBearer(
   return null;
 }
 
-export function registerCustomMcpHttpRoutes(
+export function createCustomMcpPostHandler(
   app: FastifyInstance,
   dependencies: ApiDependencies,
-  options: CustomMcpHttpOptions
-): void {
+  options: CustomMcpHttpOptions,
+  profile: CustomMcpSurfaceProfile = DEFAULT_CUSTOM_MCP_SURFACE_PROFILE
+): (request: FastifyRequest, reply: FastifyReply) => Promise<unknown> {
   const maxConcurrentRequests = options.maxConcurrentRequests ?? 2;
   const maxConcurrentRequestsPerGrant = options.maxConcurrentRequestsPerGrant ?? 2;
   const operationTimeoutMs = options.operationTimeoutMs ?? 24_000;
@@ -375,61 +404,13 @@ export function registerCustomMcpHttpRoutes(
     done();
   });
 
-  if (!app.hasContentTypeParser("application/octet-stream")) {
-    app.addContentTypeParser(
-      "application/octet-stream",
-      { parseAs: "buffer", bodyLimit: 1 },
-      (request, body, done) => {
-        if (request.method !== "POST" || request.url !== "/custom" || body.length !== 0) {
-          const error = new Error("Unsupported Media Type") as Error & {
-            code: string;
-            statusCode: number;
-          };
-          error.code = "FST_ERR_CTP_INVALID_MEDIA_TYPE";
-          error.statusCode = 415;
-          done(error);
-          return;
-        }
-        done(null, undefined);
-      }
-    );
-  }
-
-  app.get("/.well-known/oauth-protected-resource/custom", async (request, reply) => {
-    if (!requireCanonicalCustomMcpHost(request, reply, options.expectedHost)) {
-      return;
-    }
-    return reply
-      .header("Cache-Control", "public, max-age=300")
-      .send(buildCustomMcpProtectedResourceMetadata());
-  });
-
-  app.get("/custom", async (request, reply) => {
-    if (!requireCanonicalCustomMcpHost(request, reply, options.expectedHost)) {
-      return;
-    }
-    return reply.header("Allow", "POST").status(405).send({ error: "method_not_allowed" });
-  });
-
-  app.delete("/custom", async (request, reply) => {
-    if (!requireCanonicalCustomMcpHost(request, reply, options.expectedHost)) {
-      return;
-    }
-    return reply.header("Allow", "POST").status(405).send({ error: "method_not_allowed" });
-  });
-
-  app.options("/custom", async (request, reply) => {
-    if (!requireCanonicalCustomMcpHost(request, reply, options.expectedHost)) {
-      return;
-    }
-    return reply.header("Allow", "POST, OPTIONS").status(204).send();
-  });
-
-  app.post("/custom", async (request, reply) => {
+  return async (request, reply) => {
     const startedAt = performance.now();
     const method = readMcpMethod(request.body);
     const toolName = readToolName(request.body);
-    if (!requireCanonicalCustomMcpHost(request, reply, options.expectedHost)) {
+    if (
+      !requireCanonicalCustomMcpHost(request, reply, options.expectedHost, profile.requiredSurface)
+    ) {
       return;
     }
 
@@ -457,12 +438,17 @@ export function registerCustomMcpHttpRoutes(
       } catch {
         return reply.status(503).send({ error: "custom_mcp_coordination_unavailable" });
       }
-      return sendCustomBearerChallenge(reply);
+      return sendCustomBearerChallenge(reply, profile.challengeMetadataUrl);
     }
 
-    const resolved = await resolveCustomMcpBearer(token, options, dependencies);
+    const resolved = await resolveCustomMcpBearer(
+      token,
+      options,
+      dependencies,
+      profile.resourceUrl
+    );
     if (resolved === null) {
-      return sendCustomBearerChallenge(reply);
+      return sendCustomBearerChallenge(reply, profile.challengeMetadataUrl);
     }
 
     const isArtifactTool = toolName !== undefined && ARTIFACT_TOOL_NAMES.has(toolName);
@@ -571,6 +557,7 @@ export function registerCustomMcpHttpRoutes(
       server = createCustomHostedMcpServer({
         mode: resolved.mode,
         operations: options.operations,
+        challengeMetadataUrl: profile.challengeMetadataUrl,
         ...(resolved.mode === "agent_read"
           ? {
               agentOperations: createAgentReadOperations({
@@ -626,5 +613,70 @@ export function registerCustomMcpHttpRoutes(
       );
       releaseAdmission();
     }
+  };
+}
+
+export function registerCustomMcpHttpRoutes(
+  app: FastifyInstance,
+  dependencies: ApiDependencies,
+  options: CustomMcpHttpOptions
+): void {
+  const handleCustomPost = createCustomMcpPostHandler(
+    app,
+    dependencies,
+    options,
+    DEFAULT_CUSTOM_MCP_SURFACE_PROFILE
+  );
+
+  if (!app.hasContentTypeParser("application/octet-stream")) {
+    app.addContentTypeParser(
+      "application/octet-stream",
+      { parseAs: "buffer", bodyLimit: 1 },
+      (request, body, done) => {
+        if (request.method !== "POST" || request.url !== "/custom" || body.length !== 0) {
+          const error = new Error("Unsupported Media Type") as Error & {
+            code: string;
+            statusCode: number;
+          };
+          error.code = "FST_ERR_CTP_INVALID_MEDIA_TYPE";
+          error.statusCode = 415;
+          done(error);
+          return;
+        }
+        done(null, undefined);
+      }
+    );
+  }
+
+  app.get("/.well-known/oauth-protected-resource/custom", async (request, reply) => {
+    if (!requireCanonicalCustomMcpHost(request, reply, options.expectedHost)) {
+      return;
+    }
+    return reply
+      .header("Cache-Control", "public, max-age=300")
+      .send(buildCustomMcpProtectedResourceMetadata());
   });
+
+  app.get("/custom", async (request, reply) => {
+    if (!requireCanonicalCustomMcpHost(request, reply, options.expectedHost)) {
+      return;
+    }
+    return reply.header("Allow", "POST").status(405).send({ error: "method_not_allowed" });
+  });
+
+  app.delete("/custom", async (request, reply) => {
+    if (!requireCanonicalCustomMcpHost(request, reply, options.expectedHost)) {
+      return;
+    }
+    return reply.header("Allow", "POST").status(405).send({ error: "method_not_allowed" });
+  });
+
+  app.options("/custom", async (request, reply) => {
+    if (!requireCanonicalCustomMcpHost(request, reply, options.expectedHost)) {
+      return;
+    }
+    return reply.header("Allow", "POST, OPTIONS").status(204).send();
+  });
+
+  app.post("/custom", handleCustomPost);
 }

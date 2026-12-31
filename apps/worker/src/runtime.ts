@@ -448,7 +448,11 @@ export async function runWorkerFromEnv(
     queryable,
     envInput["STRIPE_SECRET_KEY"]
   );
-  const processReferralReceipts = createReferralProcessingLane({ db: queryable, env: envInput });
+  const processReferralReceipts = createReferralProcessingLane({
+    db: queryable,
+    env: envInput,
+    logger
+  });
   const processCreatorEmails = createCreatorEmailProcessor({
     db: queryable,
     env: envInput,
@@ -564,13 +568,9 @@ export async function runWorkerFromEnv(
   const processAvailabilityBatch = async (): Promise<{ processed: boolean; reason?: string }> => {
     const now = Date.now();
     // 30-day availability retention allows up to 24h lag (INV-9); throttle
-    // purge queries to every 5 minutes instead of every idle minute.
-    const purgeRetainedDataOnNoDue = now - lastAvailabilityRetentionPurgeAt >= 5 * 60_000;
-    if (purgeRetainedDataOnNoDue) {
-      lastAvailabilityRetentionPurgeAt = now;
-    }
-
-    return await processAvailabilityCheckBatch({
+    // purge queries to every 5 minutes and run even when checks are due.
+    const purgeRetainedData = now - lastAvailabilityRetentionPurgeAt >= 5 * 60_000;
+    const result = await processAvailabilityCheckBatch({
       availabilityCheckStore,
       verifyNetworkResult,
       incidentStore,
@@ -582,8 +582,13 @@ export async function runWorkerFromEnv(
       logger,
       batchSize: env.AVAILABILITY_CHECK_CLAIM_BATCH_SIZE,
       concurrency: env.AVAILABILITY_CHECK_CONCURRENCY,
-      purgeRetainedDataOnNoDue
+      purgeRetainedDataOnNoDue: purgeRetainedData,
+      purgeRetainedData
     });
+    if (purgeRetainedData) {
+      lastAvailabilityRetentionPurgeAt = now;
+    }
+    return result;
   };
 
   async function processDeliveryPass(): Promise<{ processed: boolean }> {

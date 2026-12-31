@@ -266,6 +266,7 @@ export function classifyCaptureRuleClientFromUserAgent(userAgent: string | null 
         "google-inspectiontool",
         "googleother",
         "google-extended",
+        "google-cloudvertexbot",
         "mediapartners-google",
         "apis-google",
         "storebot-google",
@@ -297,16 +298,25 @@ export function classifyCaptureRuleClientFromUserAgent(userAgent: string | null 
     { family: "OpenAIBot", markers: ["gptbot", "oai-searchbot", "chatgpt-user"] },
     { family: "AnthropicBot", markers: ["claudebot", "claude-web", "anthropic-ai"] },
     { family: "PerplexityBot", markers: ["perplexitybot", "perplexity-user"] },
+    { family: "MistralBot", markers: ["mistralai-user"] },
     { family: "CommonCrawlBot", markers: ["ccbot"] },
     { family: "CohereBot", markers: ["cohere-ai", "cohere-training-data-crawler"] },
     { family: "DeepSeekBot", markers: ["deepseek"] },
-    { family: "ByteDanceBot", markers: ["bytespider"] },
+    { family: "ByteDanceBot", markers: ["bytespider", "toutiaospider"] },
+    { family: "AlibabaBot", markers: ["yisouspider", "alibot", "qwen"] },
+    { family: "QihooBot", markers: ["360spider"] },
+    { family: "ShenmaBot", markers: ["shenmaspider"] },
+    { family: "SosoBot", markers: ["sosospider"] },
     { family: "AmazonBot", markers: ["amazonbot"] },
     { family: "AhrefsBot", markers: ["ahrefsbot"] },
     { family: "SemrushBot", markers: ["semrushbot"] },
     { family: "MJ12Bot", markers: ["mj12bot"] },
     { family: "PetalBot", markers: ["petalbot"] },
     { family: "SogouBot", markers: ["sogou"] },
+    {
+      family: "AICrawlerBot",
+      markers: ["diffbot", "firecrawl", "timpibot", "velenpublicwebcrawler", "omgili", "webz.io"]
+    },
     { family: "MessagingPreviewBot", markers: ["whatsapp/", "telegrambot", "discordbot"] },
     {
       family: "HeadlessBrowser",
@@ -358,6 +368,26 @@ export function classifyCaptureRuleClientFromUserAgent(userAgent: string | null 
   }
 
   return { client_kind: "human" };
+}
+
+/**
+ * Determine whether an analytics HTTP request comes from a crawler, headless browser,
+ * or speculative prefetch/prerender without flagging server-side relay HTTP clients.
+ */
+export function isAutomatedAnalyticsHeaders(input: {
+  userAgent?: string | null | undefined;
+  secChUa?: string | null | undefined;
+  purpose?: string | null | undefined;
+  secPurpose?: string | null | undefined;
+}): boolean {
+  const purposeCombined = `${input.purpose ?? ""} ${input.secPurpose ?? ""}`;
+  if (/prefetch|prerender/i.test(purposeCombined)) {
+    return true;
+  }
+  if (typeof input.secChUa === "string" && /headlesschrome/i.test(input.secChUa)) {
+    return true;
+  }
+  return classifyCaptureRuleClientFromUserAgent(input.userAgent).client_kind === "bot";
 }
 
 function readEventUserAgent(event: CaptureRuleEvaluableEvent): string | undefined {

@@ -120,7 +120,17 @@ function installOverviewFetch(
             new_visitors: input.empty ? 0 : 610,
             returning_visitors: input.empty ? 0 : 330,
             exits: input.empty ? 0 : 720,
-            conversions: input.empty ? 0 : (input.conversions ?? 146)
+            conversions: input.empty ? 0 : (input.conversions ?? 146),
+            ...(input.empty
+              ? {}
+              : {
+                  bounces: 180,
+                  bounce_rate: 0.25,
+                  avg_session_duration_ms: 84_000,
+                  pages_per_session: 3.8,
+                  converting_sessions: input.conversions ?? 146,
+                  conversion_rate: (input.conversions ?? 146) / 1280
+                })
           },
           ...(input.empty ? {} : { series: usageSeries }),
           breakdowns: {
@@ -128,7 +138,8 @@ function installOverviewFetch(
             browsers: [],
             os: [],
             languages: [],
-            referrers: [],
+            countries: input.empty ? [] : [{ value: "GB", sessions: 640, pageviews: 2430 }],
+            referrers: input.empty ? [] : [{ value: "github.com", sessions: 320, pageviews: 1120 }],
             auth_states: []
           }
         });
@@ -288,7 +299,11 @@ describe("web app - project analytics overview", () => {
     render(<App initialEntries={["/projects/proj_123/analytics"]} />);
 
     const sessions = await screen.findByText("1,280");
-    expect(sessions.parentElement?.parentElement).toHaveClass("grid-cols-2", "lg:grid-cols-4");
+    expect(sessions.parentElement?.parentElement).toHaveClass(
+      "grid-cols-2",
+      "sm:grid-cols-3",
+      "lg:grid-cols-5"
+    );
     const analyticsTabs = screen.getByRole("tablist", { name: "Analytics sections" });
     expect(analyticsTabs.closest('[data-slot="tabs-scroll-area"]')).toHaveClass(
       "overflow-x-auto",
@@ -297,15 +312,48 @@ describe("web app - project analytics overview", () => {
     expect(screen.getByText("4,860")).toBeInTheDocument();
     expect(screen.getByText("940")).toBeInTheDocument();
     expect(screen.getByText("146")).toBeInTheDocument();
+    expect(screen.getByText("3.8 pages / session")).toBeInTheDocument();
+    const kpiGrid = sessions.parentElement?.parentElement as HTMLElement;
+    expect(within(kpiGrid).getByText("25.0%")).toBeInTheDocument();
+    expect(within(kpiGrid).getByText("Avg 1m 24s")).toBeInTheDocument();
+    expect(within(kpiGrid).getByText("11.4% of sessions")).toBeInTheDocument();
     expect(screen.getByText("/checkout")).toBeInTheDocument();
     expect(screen.getByText("Mobile")).toBeInTheDocument();
-    for (const name of ["Traffic over time", "Top routes", "Devices"]) {
+    expect(screen.getByText("github.com")).toBeInTheDocument();
+    expect(screen.getByText("United Kingdom (GB)")).toBeInTheDocument();
+    for (const name of [
+      "Traffic over time",
+      "Top routes",
+      "Top referrers",
+      "Top countries",
+      "Devices"
+    ]) {
       expect(screen.getByRole("region", { name })).toHaveClass("bg-background/60");
     }
     const devices = screen.getByRole("region", { name: "Devices" });
     expect(within(devices).getByRole("columnheader", { name: "% of total" })).toBeInTheDocument();
     expect(within(devices).getByText("56.3%")).toBeInTheDocument();
     expect(screen.getByText(/checkout completion drops after shipping/i)).toBeInTheDocument();
+  });
+
+  it("supports click-to-filter on overview breakdown rows and chart Split by selection", async () => {
+    const user = userEvent.setup();
+    const state = installOverviewFetch();
+    render(<App initialEntries={["/projects/proj_123/analytics"]} />);
+
+    await screen.findByText("1,280");
+    await user.click(screen.getByRole("button", { name: "Filter by source github.com" }));
+    await waitFor(() =>
+      expect(state.requestedUrls().some((url) => url.includes("referrer=github.com"))).toBe(true)
+    );
+    expect(
+      screen.getByRole("button", { name: "Remove Referrer: github.com filter" })
+    ).toBeInTheDocument();
+
+    await chooseSelectOption(user, "Split chart by", "Split by country");
+    await waitFor(() =>
+      expect(state.requestedUrls().some((url) => url.includes("breakdown_by=country"))).toBe(true)
+    );
   });
 
   it("uses one summary series for every metric and exposes exact chart values", async () => {

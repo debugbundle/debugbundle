@@ -11,6 +11,7 @@ import {
   OfferDelegationIssueSchema,
   OfferDelegationSchema
 } from "../../../packages/referrals/src/offer-operator-contracts.js";
+import { PayoutEvidenceSummarySchema } from "../../../packages/referrals/src/payout-evidence-contracts.js";
 import { apiError } from "./openapi-components.js";
 import {
   ReferralVisitCaptureSchema,
@@ -32,6 +33,24 @@ const summaries: Record<OfferOperation, string> = {
   prepare_payout: "Prepare one programme payout and freeze the selected payment instructions",
   payout_instructions:
     "Reveal sensitive frozen payment instructions as a billing payout operator; audited and never cached",
+  earnings_breakdown:
+    "Read your personal referral earnings breakdown by programme, earliest pending clearance date and hold indicators",
+  list_payouts:
+    "List your own enriched payout history including programme, masked destination, paid date, settlement note and proof-of-payment receipts",
+  operator_partners:
+    "List partner payout readiness, verified creator contact emails and balances as a billing payout operator",
+  operator_payouts:
+    "List enriched operator payout batches with status filtering, uploaded receipts and creator email delivery statuses",
+  record_payout:
+    "Record a verified external payment with optional settlement details, enforcing uploaded proof of payment unless explicitly overridden, and atomically queueing the creator notification email",
+  cancel_payout:
+    "Cancel an unpaid prepared or uncertain payout batch, archiving and releasing ledger entries back to Available and optionally emailing the creator",
+  resend_payout_email:
+    "Retry a failed or skipped creator payout email notification as a billing payout operator; never auto-resends uncertain deliveries",
+  operator_holds:
+    "Inspect pending Stripe reconciliation events and held invoices blocking partner payout availability",
+  dismiss_reconciliation_hold:
+    "Audited operator dismissal for a provably orphaned non-referral Stripe reconciliation event blocking payouts",
   capabilities: "Read whether new programme claims are enabled",
   programmes: "List currently available programme terms",
   context:
@@ -272,6 +291,69 @@ export function offerOperations(): OperationSpec[] {
       "200": {
         description: "Revoked proof cannot authorise further actions.",
         schema: component("OfferOperationOk", z.object({ ok: z.literal(true) }).strict())
+      }
+    }
+  });
+  operations.push({
+    method: "post",
+    path: "/v2/referrals/payouts/{batch_id}/evidence",
+    operationId: "uploadReferralPayoutEvidence",
+    summary:
+      "Upload proof-of-payment receipt bytes (PDF, PNG, JPEG or WebP up to 5 MiB) for a payout batch as a billing operator",
+    tags: ["Referrals"],
+    security: anyMemberAuth,
+    params: z.object({ batch_id: z.uuid() }),
+    query: z.object({ filename: z.string().max(200).optional() }).strict(),
+    responses: {
+      ...failures,
+      "413": { description: "Receipt file exceeds 5 MiB.", schema: apiError },
+      "200": {
+        description: "Validated receipt persisted to S3 with SHA-256 checksum.",
+        schema: component(
+          "PayoutEvidenceUploadResponse",
+          z.object({ evidence: PayoutEvidenceSummarySchema }).strict()
+        )
+      }
+    }
+  });
+  operations.push({
+    method: "delete",
+    path: "/v2/referrals/payouts/{batch_id}/evidence/{evidence_id}",
+    operationId: "removeReferralPayoutEvidence",
+    summary: "Remove an uploaded receipt from an unpaid payout batch as a billing operator",
+    tags: ["Referrals"],
+    security: anyMemberAuth,
+    params: z.object({ batch_id: z.uuid(), evidence_id: z.uuid() }),
+    responses: {
+      ...failures,
+      "200": {
+        description: "Receipt removed from unpaid batch.",
+        schema: component("OfferOperationOk", z.object({ ok: z.literal(true) }).strict())
+      }
+    }
+  });
+  operations.push({
+    method: "get",
+    path: "/v2/referrals/payouts/{batch_id}/evidence/{evidence_id}",
+    operationId: "downloadReferralPayoutEvidence",
+    summary:
+      "Download a verified proof-of-payment receipt as the batch's creator or a billing payout operator",
+    tags: ["Referrals"],
+    security: anyMemberAuth,
+    params: z.object({ batch_id: z.uuid(), evidence_id: z.uuid() }),
+    responses: {
+      ...failures,
+      "200": {
+        description:
+          "Verified binary receipt stream with nosniff, sandbox CSP, attachment filename and private no-store headers.",
+        mediaType: "application/octet-stream",
+        schema: component("PayoutEvidenceFile", z.string()),
+        headers: {
+          "Content-Disposition": {
+            description: "Attachment with sanitized receipt filename.",
+            schema: z.string()
+          }
+        }
       }
     }
   });

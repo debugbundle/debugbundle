@@ -1,12 +1,70 @@
 import {
   AnalyticsEventEnvelopeSchema,
-  classifyCaptureRuleClientFromUserAgent,
   getTierCapabilities,
+  isAutomatedAnalyticsHeaders,
   type AnalyticsEventEnvelope,
   type AnalyticsSettings
 } from "../../../../packages/shared-types/src/index.js";
 import { protectAnalyticsEvent } from "../../../../packages/event-normalizer/src/index.js";
 import type { ApiDependencies } from "../api-types.js";
+
+const INVALID_COUNTRY_SENTINELS = new Set(["XX", "T1", "A1", "A2", "O1", "ZZ"]);
+const EDGE_COUNTRY_HEADERS = [
+  "cloudfront-viewer-country",
+  "cf-ipcountry",
+  "x-vercel-ip-country",
+  "fly-client-country"
+] as const;
+
+function normalizeCountryCode(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const normalized = value.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(normalized) || INVALID_COUNTRY_SENTINELS.has(normalized)) {
+    return null;
+  }
+  return normalized;
+}
+
+/**
+ * Extract an ISO 3166-1 alpha-2 country code from trusted edge CDN headers.
+ * Must only be called when the immediate proxy peer is explicitly trusted.
+ */
+export function extractTrustedEdgeCountryCode(
+  headers: Record<string, string | string[] | undefined>
+): string | null {
+  for (const headerName of EDGE_COUNTRY_HEADERS) {
+    const raw = headers[headerName];
+    const candidate = Array.isArray(raw) ? raw[0] : raw;
+    const country = normalizeCountryCode(candidate);
+    if (country !== null) {
+      return country;
+    }
+  }
+  return null;
+}
+
+function applyAnalyticsCountryCode(
+  event: AnalyticsEventEnvelope,
+  edgeCountryCode: string | null | undefined
+): AnalyticsEventEnvelope {
+  const authoritative = normalizeCountryCode(edgeCountryCode);
+  const resolved = authoritative ?? normalizeCountryCode(event.payload.dimensions.country_code);
+  if (resolved === event.payload.dimensions.country_code) {
+    return event;
+  }
+  return {
+    ...event,
+    payload: {
+      ...event.payload,
+      dimensions: {
+        ...event.payload.dimensions,
+        country_code: resolved
+      }
+    }
+  };
+}
 
 export type ValidAnalyticsEvent = { index: number; event: AnalyticsEventEnvelope };
 
@@ -55,6 +113,10 @@ export async function selectAcceptedAnalyticsEvents(input: {
   projectId: string;
   analyticsAvailable: boolean;
   userAgent?: string | undefined;
+  secChUa?: string | undefined;
+  purpose?: string | undefined;
+  secPurpose?: string | undefined;
+  edgeCountryCode?: string | null | undefined;
 }): Promise<{
   acceptedEvents: ValidAnalyticsEvent[];
   errors: Array<{ index: number; reason: string }>;
@@ -63,9 +125,17 @@ export async function selectAcceptedAnalyticsEvents(input: {
     return { acceptedEvents: [], errors: [] };
   }
 
-  // Known web crawlers and headless browsers should not consume analytics quota or distort
-  // visitor/session rollups. Server-relay HTTP clients (Node/Go/Python/etc.) classify as non-bot.
-  if (classifyCaptureRuleClientFromUserAgent(input.userAgent).client_kind === "bot") {
+  // Known web crawlers, headless browsers (including Sec-CH-UA HeadlessChrome), and
+  // speculative prefetch/prerender requests should not distort visitor/session rollups.
+  // Server-relay HTTP clients (Node/Go/Python/etc.) classify as non-bot.
+  if (
+    isAutomatedAnalyticsHeaders({
+      userAgent: input.userAgent,
+      secChUa: input.secChUa,
+      purpose: input.purpose,
+      secPurpose: input.secPurpose
+    })
+  ) {
     return {
       acceptedEvents: [],
       errors: input.events.map(({ index }) => ({ index, reason: "analytics_bot_filtered" }))
@@ -113,7 +183,10 @@ export async function selectAcceptedAnalyticsEvents(input: {
     }
 
     const protectedEvent = protectAnalyticsEvent(
-      enforceAnalyticsPrivacy(entry.event, analyticsSettings)
+      applyAnalyticsCountryCode(
+        enforceAnalyticsPrivacy(entry.event, analyticsSettings),
+        input.edgeCountryCode
+      )
     );
     if (protectedEvent === null) {
       errors.push({ index: entry.index, reason: "analytics_privacy_unavailable" });

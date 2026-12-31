@@ -449,3 +449,24 @@ it("reports retained base cash without commission-window or double-rounding arte
     )
   ).toBe(0);
 });
+
+it("rejects zero-duration service periods on Solo and Team base lines as well as Business", () => {
+  for (const plan of ["solo", "team", "business"] as const) {
+    expect(() =>
+      calculateReferralCommission(
+        {
+          ...invoice(5900),
+          lines: [
+            {
+              ...line(5900),
+              plan,
+              service_starts_at: "2026-11-15T00:00:00.000Z",
+              service_ends_at: "2026-11-15T00:00:00.000Z"
+            }
+          ]
+        },
+        { commission_basis_points: 5000, eligible_plans: [plan], commission_months: 12 }
+      )
+    ).toThrow();
+  }
+});

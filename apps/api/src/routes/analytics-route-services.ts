@@ -5,10 +5,12 @@ import { z } from "zod";
 
 import {
   ANALYTICS_BUNDLE_GENERATION_ID_HEADER,
+  AnalyticsBreakdownBySchema,
   AnalyticsBundleAnalysisKindSchema,
   AnalyticsBundleGenerationStatusSchema,
   AnalyticsBundleSeveritySchema,
   AnalyticsBundleV1Schema,
+  type AnalyticsBreakdownBy,
   type AnalyticsOpportunityRecord,
   AnalyticsOpportunityBundleStatusSchema,
   AnalyticsOpportunityStatusSchema,
@@ -91,10 +93,17 @@ export async function listProjectAnalyticsOpportunities(
     await reply.status(404).send({ error: "analytics_opportunities_not_available" });
     return null;
   }
+  const resolvedService = await resolveCanonicalAnalyticsServiceName(
+    dependencies,
+    projectId,
+    access.member_id,
+    filters.service
+  );
   return dependencies.analyticsOpportunities.listAnalyticsOpportunitiesForProject({
     organization_id: access.organization_id,
     project_id: projectId,
-    ...filters
+    ...filters,
+    ...(resolvedService === undefined ? {} : { service: resolvedService })
   });
 }
 
@@ -155,10 +164,17 @@ export async function listProjectAnalyticsBundles(
     await reply.status(404).send({ error: "analytics_bundles_not_available" });
     return null;
   }
+  const resolvedService = await resolveCanonicalAnalyticsServiceName(
+    dependencies,
+    projectId,
+    access.member_id,
+    filters.service
+  );
   return dependencies.analyticsBundles.listAnalyticsBundleGenerationsForProject({
     organization_id: access.organization_id,
     project_id: projectId,
-    ...filters
+    ...filters,
+    ...(resolvedService === undefined ? {} : { service: resolvedService })
   });
 }
 
@@ -326,25 +342,101 @@ export async function sendAnalyticsBundleGenerationResponse(
     : reply.status(500).send({ error: "analytics_bundle_artifact_invalid" });
 }
 
+export async function resolveCanonicalAnalyticsServiceName(
+  dependencies: ApiDependencies,
+  projectId: string,
+  userId: string | undefined,
+  service: string | undefined
+): Promise<string | undefined> {
+  if (
+    service === undefined ||
+    userId === undefined ||
+    dependencies.serviceDefinitions === undefined
+  ) {
+    return service;
+  }
+  try {
+    const page = await dependencies.serviceDefinitions.list({
+      project_id: projectId,
+      user_id: userId,
+      limit: 200
+    });
+    const exactDisplay = page.services.find((entry) => entry.name === service);
+    if (exactDisplay !== undefined) {
+      return exactDisplay.name;
+    }
+    const byInputName = page.services.find((entry) => entry.input_name === service);
+    return byInputName?.name ?? service;
+  } catch {
+    return service;
+  }
+}
+
 export async function requireAnalyticsMetricsQuery(
   request: FastifyRequest,
   reply: FastifyReply,
   dependencies: ApiDependencies,
-  options: { acceptSeries?: boolean } = {}
+  options: {
+    acceptSeries?: boolean;
+    acceptCountries?: boolean;
+    acceptEngagement?: boolean;
+    acceptBreakdown?: boolean;
+  } = {}
 ): Promise<
-  (AuthorizedAnalyticsQuery & { include_series?: boolean; origin_project_ids?: string[] }) | null
+  | (AuthorizedAnalyticsQuery & {
+      include_series?: boolean;
+      include_countries?: boolean;
+      include_engagement?: boolean;
+      breakdown_by?: AnalyticsBreakdownBy;
+      origin_project_ids?: string[];
+    })
+  | null
 > {
   let query = request.query;
   let includeSeries = false;
-  if (options.acceptSeries && query && typeof query === "object" && "include_series" in query) {
-    const { include_series, ...rest } = query;
-    const seriesFlag = z.enum(["true", "false"]).safeParse(include_series);
-    if (!seriesFlag.success) {
-      await reply.status(400).send({ error: "invalid_query" });
-      return null;
+  let includeCountries = false;
+  let includeEngagement = false;
+  let breakdownBy: AnalyticsBreakdownBy | undefined;
+
+  if (query && typeof query === "object") {
+    const mutable = { ...(query as Record<string, unknown>) };
+    if (options.acceptSeries && "include_series" in mutable) {
+      const seriesFlag = z.enum(["true", "false"]).safeParse(mutable["include_series"]);
+      if (!seriesFlag.success) {
+        await reply.status(400).send({ error: "invalid_query" });
+        return null;
+      }
+      includeSeries = seriesFlag.data === "true";
+      delete mutable["include_series"];
     }
-    includeSeries = seriesFlag.data === "true";
-    query = rest;
+    if (options.acceptCountries && "include_countries" in mutable) {
+      const countriesFlag = z.enum(["true", "false"]).safeParse(mutable["include_countries"]);
+      if (!countriesFlag.success) {
+        await reply.status(400).send({ error: "invalid_query" });
+        return null;
+      }
+      includeCountries = countriesFlag.data === "true";
+      delete mutable["include_countries"];
+    }
+    if (options.acceptEngagement && "include_engagement" in mutable) {
+      const engagementFlag = z.enum(["true", "false"]).safeParse(mutable["include_engagement"]);
+      if (!engagementFlag.success) {
+        await reply.status(400).send({ error: "invalid_query" });
+        return null;
+      }
+      includeEngagement = engagementFlag.data === "true";
+      delete mutable["include_engagement"];
+    }
+    if (options.acceptBreakdown && "breakdown_by" in mutable) {
+      const parsedBreakdown = AnalyticsBreakdownBySchema.safeParse(mutable["breakdown_by"]);
+      if (!parsedBreakdown.success) {
+        await reply.status(400).send({ error: "invalid_query" });
+        return null;
+      }
+      breakdownBy = parsedBreakdown.data;
+      delete mutable["breakdown_by"];
+    }
+    query = mutable;
   }
   const parsedQuery = parseAnalyticsSummaryQuery(query);
   if (!parsedQuery.success) {
@@ -369,9 +461,19 @@ export async function requireAnalyticsMetricsQuery(
     await reply.status(404).send({ error: "analytics_metrics_not_available" });
     return null;
   }
+  const resolvedService = await resolveCanonicalAnalyticsServiceName(
+    dependencies,
+    parsedQuery.data.project_id,
+    auth.member.member_id,
+    parsedQuery.data.service
+  );
   return {
     ...parsedQuery.data,
+    ...(resolvedService === undefined ? {} : { service: resolvedService }),
     ...(includeSeries ? { include_series: true } : {}),
+    ...(includeCountries ? { include_countries: true } : {}),
+    ...(includeEngagement ? { include_engagement: true } : {}),
+    ...(breakdownBy !== undefined ? { breakdown_by: breakdownBy } : {}),
     ...(auth.access.origin_project_ids
       ? { origin_project_ids: auth.access.origin_project_ids }
       : {}),
@@ -486,7 +588,7 @@ export async function requireAnalyticsProjectReadAccess(
   reply: FastifyReply,
   dependencies: ApiDependencies,
   projectId: string
-): Promise<{ organization_id: string } | null> {
+): Promise<{ organization_id: string; member_id?: string } | null> {
   const auth = await requireRateLimitedProjectAccess(request, reply, dependencies, {
     bucket: "retrieval-read",
     projectId
@@ -496,7 +598,7 @@ export async function requireAnalyticsProjectReadAccess(
     await reply.status(403).send({ error: "upgrade_required" });
     return null;
   }
-  return { organization_id: auth.access.organization_id };
+  return { organization_id: auth.access.organization_id, member_id: auth.member.member_id };
 }
 
 async function requireAnalyticsOrganizationReadAccess(

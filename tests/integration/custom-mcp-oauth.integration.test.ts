@@ -193,6 +193,37 @@ runIntegration("Custom MCP OAuth store Postgres integration", () => {
     ).toBe(true);
     await expect(store.verifyAccessToken(manualExchanged!.accessToken)).resolves.toBeUndefined();
 
+    // Unified canonical resource (/mcp) + issuer (https://api.debugbundle.com) works end-to-end
+    const unifiedInteraction = await store.createInteraction({
+      clientId: dcr.clientId,
+      redirectUri: "https://gemini.google.com/mcp/callback",
+      issuer: "https://api.debugbundle.com",
+      resource: "https://mcp.debugbundle.com/mcp",
+      scopes: ["debugbundle:projects:read"],
+      codeChallenge: challenge,
+      state: "unified-it"
+    });
+    const foundUnified = await store.findInteraction(unifiedInteraction.interactionId);
+    expect(foundUnified?.issuer).toBe("https://api.debugbundle.com");
+    expect(foundUnified?.resource).toBe("https://mcp.debugbundle.com/mcp");
+    const approvedUnified = await store.consumeInteractionAndApprove({
+      interactionId: unifiedInteraction.interactionId,
+      userId: ownerUserId,
+      organizationId,
+      scopes: ["debugbundle:projects:read"],
+      projectIds: [projectId]
+    });
+    expect(approvedUnified?.issuer).toBe("https://api.debugbundle.com");
+    const exchangedUnified = await store.exchangeAuthorizationCode({
+      code: approvedUnified!.code,
+      clientId: dcr.clientId,
+      redirectUri: "https://gemini.google.com/mcp/callback",
+      codeVerifier: verifier
+    });
+    expect(exchangedUnified?.accessToken).toMatch(/^dbundle_oauth_/);
+    const verifiedUnified = await store.verifyAccessToken(exchangedUnified!.accessToken);
+    expect(verifiedUnified?.projectIds).toEqual([projectId]);
+
     // Cleanup runs cleanly without error
     const cleaned = await store.cleanupExpiredRecords({ limit: 50 });
     expect(cleaned).toMatchObject({

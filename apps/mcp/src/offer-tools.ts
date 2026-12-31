@@ -13,6 +13,15 @@ const mappings = [
   ["get_referral_programme_payout_balances", "payout_balances"],
   ["prepare_referral_programme_payout", "prepare_payout"],
   ["get_referral_payout_instructions", "payout_instructions"],
+  ["get_creator_earnings_breakdown", "earnings_breakdown"],
+  ["list_creator_payout_history", "list_payouts"],
+  ["list_referral_operator_partner_readiness", "operator_partners"],
+  ["list_referral_operator_payout_details", "operator_payouts"],
+  ["record_referral_payout_v2", "record_payout"],
+  ["cancel_referral_payout", "cancel_payout"],
+  ["resend_referral_payout_email", "resend_payout_email"],
+  ["list_referral_operator_holds", "operator_holds"],
+  ["dismiss_referral_reconciliation_hold", "dismiss_reconciliation_hold"],
   ["get_offer_capabilities", "capabilities"],
   ["list_offer_programmes", "programmes"],
   ["preview_offer", "context"],
@@ -56,6 +65,24 @@ const descriptions: Record<OfferOperation, string> = {
     "Reserve available earnings for exactly one programme and freeze its payment instructions after explicit operator request. Retain and reuse claim_id on retry. Does not initiate a bank transfer.",
   payout_instructions:
     "Explicitly reveal sensitive frozen instructions for one prepared payout as a billing-authorised operator. Audited; never copy details into logs, reports, public output or unrelated tool calls.",
+  earnings_breakdown:
+    "Read your personal referral earnings breakdown by programme, earliest pending clearance date and hold indicators.",
+  list_payouts:
+    "List your own enriched referral payout history including masked destination, paid date, settlement notes and attached receipt metadata.",
+  operator_partners:
+    "List partner payout readiness, verified creator contact emails, preference setup status and routine-payout eligibility as a billing operator.",
+  operator_payouts:
+    "List enriched operator payout batches with status filter, uploaded receipt metadata and creator notification delivery status.",
+  record_payout:
+    "Record an externally completed payment with optional settled currency/amount/note as a billing operator. Requires uploaded transfer evidence unless allow_without_evidence is explicitly true; atomically queues the creator's payout confirmation email. Does not initiate a transfer.",
+  cancel_payout:
+    "Cancel an unpaid claimed or uncertain payout batch as a billing operator, releasing ledger entries back to Available and optionally emailing the creator to update payout details. Cancelling an uncertain batch requires confirmed_no_external_transfer=true.",
+  resend_payout_email:
+    "Queue a retry for a failed or skipped creator payout email notification as a billing operator. Never resends uncertain deliveries automatically.",
+  operator_holds:
+    "Inspect pending Stripe reconciliation events and held invoices affecting creator payout availability as a billing operator.",
+  dismiss_reconciliation_hold:
+    "Dismiss a provably orphaned non-referral Stripe reconciliation event blocking payouts as a billing operator with an audited reason.",
   capabilities: "Read supported versioned offer capabilities.",
   programmes:
     "List public active or scheduled referral and introductory programmes with their exact terms.",

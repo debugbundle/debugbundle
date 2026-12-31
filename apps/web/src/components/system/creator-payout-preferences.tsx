@@ -3,6 +3,7 @@ import type { z } from "zod";
 import {
   CreatorPayoutProgrammeSchema,
   PayoutDetailsSchema,
+  isIbanCountry,
   type PayoutPreferenceSummary
 } from "../../../../../packages/referrals/src/payout-preferences.js";
 import { offerApi, offerErrorMessage } from "../../lib/offer-api.js";
@@ -36,7 +37,14 @@ const currencies = {
   cad: "Canadian dollars",
   aud: "Australian dollars"
 };
-const methods = { iban: "Bank transfer (IBAN)", wise: "Wise", revolut: "Revolut" };
+const methods: Record<PayoutPreferenceSummary["method"], string> = {
+  iban: "Bank transfer (IBAN)",
+  wise: "Wise",
+  revolut: "Revolut",
+  paypal: "PayPal",
+  us_ach: "US bank transfer (ACH)"
+};
+
 export function CreatorPayoutPreferences({
   identity,
   onSetupCompleteChange
@@ -153,6 +161,7 @@ export function CreatorPayoutPreferences({
     </Card>
   );
 }
+
 function PayoutPreferenceForm({
   programme,
   identity,
@@ -166,16 +175,29 @@ function PayoutPreferenceForm({
 }): JSX.Element {
   const saved = programme.preference;
   const [editing, setEditing] = useState(!saved),
-    [method, setMethod] = useState(saved?.method ?? "iban"),
+    [method, setMethod] = useState<PayoutPreferenceSummary["method"]>(saved?.method ?? "iban"),
     [currency, setCurrency] = useState(saved?.currency ?? policy.default_currency),
     [country, setCountry] = useState(saved?.country ?? ""),
     [holder, setHolder] = useState(""),
     [destination, setDestination] = useState(""),
+    [bic, setBic] = useState(""),
+    [routingNumber, setRoutingNumber] = useState(""),
     [error, setError] = useState<string | null>(null),
     [invalidField, setInvalidField] = useState<string | null>(null);
   const { pending, run } = usePendingAction(),
     id = useId();
   const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
+
+  const trimmedIban = method === "iban" ? destination.replace(/\s/g, "").toUpperCase() : "";
+  const showNonIbanHint = method === "iban" && country.length === 2 && !isIbanCountry(country);
+  const showIbanPrefixMismatch =
+    method === "iban" &&
+    country.length === 2 &&
+    isIbanCountry(country) &&
+    trimmedIban.length >= 2 &&
+    /^[A-Z]{2}$/.test(trimmedIban.slice(0, 2)) &&
+    trimmedIban.slice(0, 2) !== country;
+
   const save = (): void =>
     void run(async () => {
       setError(null);
@@ -185,7 +207,9 @@ function PayoutPreferenceForm({
         currency,
         country,
         holder,
-        destination
+        destination,
+        ...(method === "iban" && bic.trim().length > 0 ? { bic: bic.trim() } : {}),
+        ...(method === "us_ach" ? { routing_number: routingNumber.trim() } : {})
       });
       if (!details.success) {
         const issue = details.error.issues[0],
@@ -193,12 +217,24 @@ function PayoutPreferenceForm({
         setInvalidField(field);
         setError(
           field === "destination"
-            ? "Enter a valid IBAN or payment tag without a URL."
-            : field === "holder"
-              ? "Enter the account holder or recipient name."
-              : field === "country"
-                ? "Choose a supported country."
-                : "Check your payment preferences."
+            ? method === "iban"
+              ? "Enter a valid IBAN."
+              : method === "paypal"
+                ? "Enter a valid PayPal email address."
+                : method === "us_ach"
+                  ? "Enter a valid US bank account number (4 to 17 digits)."
+                  : "Enter a valid IBAN or payment tag without a URL."
+            : field === "routing_number"
+              ? "Enter a valid 9-digit US ABA routing number."
+              : field === "bic"
+                ? "Enter a valid 8- or 11-character BIC/SWIFT code."
+                : field === "holder"
+                  ? "Enter the account holder or recipient name."
+                  : field === "country"
+                    ? method === "us_ach"
+                      ? "US bank (ACH) transfers require United States as the country."
+                      : "Choose a supported country."
+                    : "Check your payment preferences."
         );
         return;
       }
@@ -211,17 +247,21 @@ function PayoutPreferenceForm({
         });
         setHolder("");
         setDestination("");
+        setBic("");
+        setRoutingNumber("");
         onSaved();
       } catch (reason) {
         setError(offerErrorMessage(reason));
       }
     });
+
   const field = (
     key: string,
     label: string,
     value: string,
     onChange: (v: string) => void,
-    max: number
+    max: number,
+    helper?: string
   ): JSX.Element => (
     <Field>
       <FieldLabel htmlFor={`${id}-${key}`}>{label}</FieldLabel>
@@ -236,8 +276,30 @@ function PayoutPreferenceForm({
         spellCheck={false}
         disabled={pending}
       />
+      {helper ? <FieldDescription>{helper}</FieldDescription> : null}
     </Field>
   );
+
+  const destinationLabel =
+    method === "iban"
+      ? "IBAN"
+      : method === "wise"
+        ? "Wisetag"
+        : method === "revolut"
+          ? "Revtag"
+          : method === "paypal"
+            ? "PayPal email"
+            : "Account number";
+
+  const destinationHelper =
+    method === "wise"
+      ? "Enter your @wisetag or your Wise account email address."
+      : method === "paypal"
+        ? "Enter the email address linked to your PayPal account."
+        : method === "us_ach"
+          ? "Enter your US checking or savings account number (4 to 17 digits)."
+          : undefined;
+
   return (
     <div className="flex flex-col gap-4">
       {saved ? (
@@ -271,8 +333,13 @@ function PayoutPreferenceForm({
                   value={method}
                   disabled={pending}
                   onValueChange={(value) => {
-                    setMethod(value as PayoutPreferenceSummary["method"]);
+                    const next = value as PayoutPreferenceSummary["method"];
+                    setMethod(next);
+                    if (next === "us_ach") setCountry("US");
                     setDestination("");
+                    setBic("");
+                    setRoutingNumber("");
+                    if (next === "us_ach" && !country) setCountry("US");
                   }}
                 >
                   <SelectTrigger id={`${id}-method`}>
@@ -335,13 +402,51 @@ function PayoutPreferenceForm({
               </Field>
               {field("holder", "Account holder / recipient name", holder, setHolder, 140)}
             </div>
+            {showNonIbanHint ? (
+              <Notice>
+                {countryNames.of(country) ?? country} does not use IBAN bank accounts. Choose{" "}
+                {country === "US" && policy.methods.includes("us_ach")
+                  ? "US bank transfer (ACH), PayPal, Wise or Revolut"
+                  : policy.methods.includes("paypal")
+                    ? "PayPal, Wise or Revolut"
+                    : "Wise or Revolut"}{" "}
+                instead.
+              </Notice>
+            ) : null}
+            {method === "us_ach"
+              ? field(
+                  "routing_number",
+                  "Routing number (9-digit ABA)",
+                  routingNumber,
+                  setRoutingNumber,
+                  15,
+                  "9-digit US bank routing transit number."
+                )
+              : null}
             {field(
               "destination",
-              method === "iban" ? "IBAN" : method === "wise" ? "Wisetag" : "Revtag",
+              destinationLabel,
               destination,
               setDestination,
-              64
+              method === "paypal" || method === "wise" ? 120 : 64,
+              destinationHelper
             )}
+            {method === "iban"
+              ? field(
+                  "bic",
+                  "BIC / SWIFT (optional)",
+                  bic,
+                  setBic,
+                  11,
+                  "Optional for SEPA transfers; helpful for international IBAN wires."
+                )
+              : null}
+            {showIbanPrefixMismatch ? (
+              <Notice>
+                Your IBAN starts with {trimmedIban.slice(0, 2)}, which differs from your selected
+                country ({country}). Double-check before saving.
+              </Notice>
+            ) : null}
             <FieldDescription>
               Saved destinations are encrypted and shown masked. Updating these details applies to
               future payouts; already prepared payments retain their recorded instructions.
@@ -364,6 +469,8 @@ function PayoutPreferenceForm({
                     setEditing(false);
                     setHolder("");
                     setDestination("");
+                    setBic("");
+                    setRoutingNumber("");
                     setError(null);
                   }}
                 >

@@ -256,7 +256,7 @@ export type SchemaSpec =
 
 export type ResponseSpec = {
   description: string;
-  mediaType?: "application/json" | "text/html" | "application/pdf";
+  mediaType?: "application/json" | "text/html" | "application/pdf" | "application/octet-stream";
   schema?: SchemaSpec;
   headers?: Record<string, { description: string; schema: unknown }>;
 };

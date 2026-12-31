@@ -1,9 +1,17 @@
+import { readFile, stat, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
 import {
   createReferralApi,
   ReferralApiError,
   type ReferralHttpClient
 } from "../../../packages/referral-client/src/index.js";
+import {
+  detectPayoutEvidenceContentType,
+  MAX_PAYOUT_EVIDENCE_BYTES,
+  PayoutEvidenceSummarySchema
+} from "../../../packages/referrals/src/payout-evidence-contracts.js";
 import { ReferralCodeSchema } from "../../../packages/referrals/src/referral-contracts.js";
+import { nodeFetch } from "../../../packages/node-http/src/index.js";
 import { createCliHttpClient } from "./auth-context.js";
 import { readCliAuthState, type CliAuthState } from "./auth-state.js";
 import {
@@ -32,7 +40,10 @@ const actions = [
   "operator-payouts",
   "claim-payout",
   "payout-uncertain",
-  "payout-record"
+  "payout-record",
+  "payout-evidence-upload",
+  "payout-evidence-remove",
+  "payout-evidence-download"
 ] as const;
 export interface ReferralCommandInput {
   action: (typeof actions)[number];
@@ -47,6 +58,9 @@ export interface ReferralCommandInput {
   partnerId?: string;
   claimId?: string;
   batchId?: string;
+  evidenceId?: string;
+  filePath?: string;
+  outputPath?: string;
   externalReference?: string;
   confirmedExternalPayment?: boolean;
 }
@@ -55,6 +69,7 @@ export async function referralsWithAuthCommand(
   dependencies: {
     readAuthState?: (input: { authFilePath?: string }) => Promise<CliAuthState>;
     createHttpClient?: (input: { baseUrl: string }) => ReferralHttpClient;
+    fetchImpl?: typeof fetch;
   } = {}
 ): Promise<CliCommandResult> {
   try {
@@ -118,6 +133,107 @@ export async function referralsWithAuthCommand(
           })
         };
         break;
+      case "payout-evidence-upload": {
+        if (!input.batchId || !input.filePath)
+          throw new CliInputError("--batch and --file are required.");
+        const info = await stat(input.filePath);
+        if (!info.isFile() || info.size < 1 || info.size > MAX_PAYOUT_EVIDENCE_BYTES) {
+          throw new CliInputError("Receipt file must be a regular file up to 5 MiB.");
+        }
+        const bytes = await readFile(input.filePath);
+        const contentType = detectPayoutEvidenceContentType(bytes);
+        if (!contentType) {
+          throw new CliInputError(
+            "Unsupported receipt format. Allowed types: PDF, PNG, JPEG or WebP."
+          );
+        }
+        const fetchImpl = dependencies.fetchImpl ?? nodeFetch;
+        const base = auth.base_url.replace(/\/$/, "");
+        const filename = basename(input.filePath);
+        const response = await fetchImpl(
+          `${base}/v2/referrals/payouts/${encodeURIComponent(input.batchId)}/evidence?filename=${encodeURIComponent(filename)}`,
+          {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${auth.bearer_token}`,
+              "content-type": contentType,
+              accept: "application/json"
+            },
+            body: new Uint8Array(bytes)
+          }
+        );
+        const parsedBody = (await response.json().catch(() => null)) as Record<
+          string,
+          unknown
+        > | null;
+        if (!response.ok) {
+          const code =
+            typeof parsedBody?.["error"] === "string" ? parsedBody["error"] : "upload_failed";
+          throw new ReferralApiError(response.status, code);
+        }
+        result = z.object({ evidence: PayoutEvidenceSummarySchema }).strict().parse(parsedBody);
+        break;
+      }
+      case "payout-evidence-remove": {
+        if (!input.batchId || !input.evidenceId)
+          throw new CliInputError("--batch and --evidence are required.");
+        const fetchImpl = dependencies.fetchImpl ?? nodeFetch;
+        const base = auth.base_url.replace(/\/$/, "");
+        const response = await fetchImpl(
+          `${base}/v2/referrals/payouts/${encodeURIComponent(input.batchId)}/evidence/${encodeURIComponent(input.evidenceId)}`,
+          {
+            method: "DELETE",
+            headers: {
+              authorization: `Bearer ${auth.bearer_token}`,
+              accept: "application/json"
+            }
+          }
+        );
+        const parsedBody = (await response.json().catch(() => null)) as Record<
+          string,
+          unknown
+        > | null;
+        if (!response.ok) {
+          const code =
+            typeof parsedBody?.["error"] === "string" ? parsedBody["error"] : "remove_failed";
+          throw new ReferralApiError(response.status, code);
+        }
+        result = z
+          .object({ ok: z.literal(true) })
+          .strict()
+          .parse(parsedBody);
+        break;
+      }
+      case "payout-evidence-download": {
+        if (!input.batchId || !input.evidenceId || !input.outputPath)
+          throw new CliInputError("--batch, --evidence and --output are required.");
+        const fetchImpl = dependencies.fetchImpl ?? nodeFetch;
+        const base = auth.base_url.replace(/\/$/, "");
+        const response = await fetchImpl(
+          `${base}/v2/referrals/payouts/${encodeURIComponent(input.batchId)}/evidence/${encodeURIComponent(input.evidenceId)}`,
+          {
+            method: "GET",
+            headers: { authorization: `Bearer ${auth.bearer_token}` }
+          }
+        );
+        if (!response.ok) {
+          const parsedBody = (await response.json().catch(() => null)) as Record<
+            string,
+            unknown
+          > | null;
+          const code =
+            typeof parsedBody?.["error"] === "string" ? parsedBody["error"] : "download_failed";
+          throw new ReferralApiError(response.status, code);
+        }
+        const bytes = Buffer.from(await response.arrayBuffer());
+        await writeFile(input.outputPath, bytes, { mode: 0o600 });
+        result = {
+          saved_to: input.outputPath,
+          byte_size: bytes.length,
+          content_type: response.headers.get("content-type") ?? "application/octet-stream"
+        };
+        break;
+      }
       case "status":
         result = await api.partner(scope);
         break;
@@ -201,7 +317,13 @@ export async function handleReferralCommand(
                 ? ["batch"]
                 : action === "payout-record"
                   ? ["batch", "reference", "confirm-external-payment"]
-                  : [])
+                  : action === "payout-evidence-upload"
+                    ? ["batch", "file"]
+                    : action === "payout-evidence-remove"
+                      ? ["batch", "evidence"]
+                      : action === "payout-evidence-download"
+                        ? ["batch", "evidence", "output"]
+                        : [])
   ]);
   const input: ReferralCommandInput = {
     action: action as ReferralCommandInput["action"],
@@ -248,8 +370,26 @@ export async function handleReferralCommand(
     if (partnerId !== undefined) input.partnerId = partnerId;
   }
   if (action === "claim-payout") input.claimId = readId("claim", true)!;
-  if (action === "payout-uncertain" || action === "payout-record")
+  if (
+    action === "payout-uncertain" ||
+    action === "payout-record" ||
+    action === "payout-evidence-upload" ||
+    action === "payout-evidence-remove" ||
+    action === "payout-evidence-download"
+  )
     input.batchId = readId("batch", true)!;
+  if (action === "payout-evidence-remove" || action === "payout-evidence-download")
+    input.evidenceId = readId("evidence", true)!;
+  if (action === "payout-evidence-upload") {
+    const file = readStringOption(parsed, "file");
+    if (!file) throw new CliInputError("Missing --file.");
+    input.filePath = file;
+  }
+  if (action === "payout-evidence-download") {
+    const output = readStringOption(parsed, "output");
+    if (!output) throw new CliInputError("Missing --output.");
+    input.outputPath = output;
+  }
   if (action === "payout-record") {
     const reference = ReferralPayoutRecordSchema.shape.external_reference.safeParse(
       readStringOption(parsed, "reference")

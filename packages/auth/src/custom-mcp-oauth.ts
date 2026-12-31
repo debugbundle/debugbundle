@@ -1,12 +1,21 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { BlockList, isIP } from "node:net";
 
-import { OPENAI_HOSTED_MCP_SCOPES } from "./openai-oauth-constants.js";
+import { OPENAI_HOSTED_MCP_SCOPES, OPENAI_MCP_ISSUER } from "./openai-oauth-constants.js";
 
+export const UNIFIED_MCP_ENDPOINT = "https://mcp.debugbundle.com/mcp";
+export const UNIFIED_MCP_RESOURCE_METADATA_URL =
+  "https://mcp.debugbundle.com/.well-known/oauth-protected-resource";
 export const CUSTOM_MCP_RESOURCE = "https://mcp.debugbundle.com/custom";
 export const CUSTOM_MCP_RESOURCE_METADATA_URL =
   "https://mcp.debugbundle.com/.well-known/oauth-protected-resource/custom";
 export const CUSTOM_MCP_ISSUER = "https://api.debugbundle.com/custom-oauth";
+export const ALLOWED_HOSTED_MCP_RESOURCES = [
+  "https://mcp.debugbundle.com",
+  UNIFIED_MCP_ENDPOINT,
+  CUSTOM_MCP_RESOURCE
+] as const;
+const ALLOWED_HOSTED_MCP_RESOURCE_SET = new Set<string>(ALLOWED_HOSTED_MCP_RESOURCES);
 
 export const CUSTOM_OAUTH_CLIENT_ID_PREFIX = "dbundle_oc_";
 export const CUSTOM_OAUTH_CLIENT_SECRET_PREFIX = "dbundle_ocs_";
@@ -171,12 +180,32 @@ export function parseRequestedCustomScopes(rawScope: string | undefined): Custom
   return CUSTOM_MCP_SCOPES.filter((scope) => selected.has(scope));
 }
 
-export function isAllowedCustomMcpResource(resource: string | undefined): boolean {
+export function isCustomOAuthClientId(clientId: string | null | undefined): boolean {
+  return typeof clientId === "string" && clientId.startsWith(CUSTOM_OAUTH_CLIENT_ID_PREFIX);
+}
+
+export function isCustomOAuthToken(token: string | null | undefined): boolean {
+  return (
+    typeof token === "string" &&
+    (token.startsWith(CUSTOM_OAUTH_ACCESS_TOKEN_PREFIX) ||
+      token.startsWith(CUSTOM_OAUTH_REFRESH_TOKEN_PREFIX) ||
+      token.startsWith(CUSTOM_OAUTH_CODE_PREFIX))
+  );
+}
+
+export function normalizeCustomMcpResource(
+  resource: string | undefined,
+  defaultResource: string = CUSTOM_MCP_RESOURCE
+): string | null {
   if (resource === undefined || resource.trim().length === 0) {
-    return true;
+    return defaultResource;
   }
   const normalized = resource.trim().replace(/\/+$/, "");
-  return normalized === CUSTOM_MCP_RESOURCE;
+  return ALLOWED_HOSTED_MCP_RESOURCE_SET.has(normalized) ? normalized : null;
+}
+
+export function isAllowedCustomMcpResource(resource: string | undefined): boolean {
+  return normalizeCustomMcpResource(resource) !== null;
 }
 
 export function buildCustomMcpProtectedResourceMetadata(): Record<string, unknown> {
@@ -211,11 +240,43 @@ export function buildCustomOAuthAuthorizationServerMetadata(): Record<string, un
   };
 }
 
+/**
+ * Augments the primary OpenAI OIDC discovery document so the canonical issuer
+ * (`https://api.debugbundle.com`) advertises both CIMD `private_key_jwt` (for the
+ * official ChatGPT/Codex plugin) and RFC 7591 DCR + static confidential OAuth 2.1
+ * client auth methods (for Gemini, Claude, Cursor, VS Code, and custom connectors).
+ */
+export function mergeUnifiedAuthorizationServerMetadata(
+  baseDiscovery: Record<string, unknown>
+): Record<string, unknown> {
+  const existingScopes = Array.isArray(baseDiscovery["scopes_supported"])
+    ? baseDiscovery["scopes_supported"].filter(
+        (entry): entry is string => typeof entry === "string"
+      )
+    : ["openid", "email"];
+  const mergedScopes = [...new Set([...existingScopes, ...CUSTOM_MCP_SCOPES])];
+  const mergedAuthMethods = [
+    "private_key_jwt",
+    "none",
+    "client_secret_post",
+    "client_secret_basic"
+  ];
+  return {
+    ...baseDiscovery,
+    registration_endpoint: `${OPENAI_MCP_ISSUER}/oauth/register`,
+    token_endpoint_auth_methods_supported: mergedAuthMethods,
+    revocation_endpoint_auth_methods_supported: mergedAuthMethods,
+    scopes_supported: mergedScopes,
+    resource_indicators_supported: true
+  };
+}
+
 export function customMcpBearerChallenge(
   error?: "invalid_token" | "insufficient_scope",
-  scope?: string
+  scope?: string,
+  metadataUrl: string = CUSTOM_MCP_RESOURCE_METADATA_URL
 ): string {
-  const parts = [`Bearer resource_metadata="${CUSTOM_MCP_RESOURCE_METADATA_URL}"`];
+  const parts = [`Bearer resource_metadata="${metadataUrl}"`];
   if (error !== undefined) {
     parts.push(`error="${error}"`);
   }

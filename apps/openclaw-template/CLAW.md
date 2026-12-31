@@ -21,10 +21,10 @@ workspace:
       path: avatars/debugbundle.svg
 skills:
   - ref: debugbundle
-    version: 1.38.1
+    version: 1.39.0
 plugins:
   - ref: "@debugbundle/openclaw-plugin"
-    version: 1.38.1
+    version: 1.39.0
 ---
 
 # DebugBundle Incident Responder

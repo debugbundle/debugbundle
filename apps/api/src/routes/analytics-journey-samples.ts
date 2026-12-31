@@ -13,6 +13,7 @@ import {
   sanitizeAnalyticsJourneyMetadata
 } from "../../../../packages/storage/src/artifact-privacy.js";
 import { isObjectNotFoundError, requireRateLimitedProjectAccess } from "../api-helpers.js";
+import { resolveCanonicalAnalyticsServiceName } from "./analytics-route-services.js";
 
 const AnalyticsJourneySampleParamsSchema = z
   .object({
@@ -75,11 +76,17 @@ export function registerAnalyticsJourneySampleRoutes(
       return reply.status(404).send({ error: "analytics_journey_samples_not_available" });
     }
 
+    const resolvedService = await resolveCanonicalAnalyticsServiceName(
+      dependencies,
+      parsedQuery.data.project_id,
+      access.member_id,
+      parsedQuery.data.service
+    );
     const samples =
       await dependencies.analyticsJourneySamples.listAnalyticsJourneySamplesForProject({
         organization_id: access.organization_id,
         project_id: parsedQuery.data.project_id,
-        service: parsedQuery.data.service,
+        service: resolvedService,
         environment: parsedQuery.data.environment,
         tag: parsedQuery.data.tag,
         ...(parsedQuery.data.include_total_count === "true" && parsedCursor === null
@@ -179,7 +186,7 @@ async function requireAnalyticsProjectReadAccess(
   reply: FastifyReply,
   dependencies: ApiDependencies,
   projectId: string
-): Promise<{ organization_id: string } | null> {
+): Promise<{ organization_id: string; member_id?: string } | null> {
   const auth = await requireRateLimitedProjectAccess(request, reply, dependencies, {
     bucket: "retrieval-read",
     projectId
@@ -194,7 +201,8 @@ async function requireAnalyticsProjectReadAccess(
   }
 
   return {
-    organization_id: auth.access.organization_id
+    organization_id: auth.access.organization_id,
+    member_id: auth.member.member_id
   };
 }
 

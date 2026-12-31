@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  AnalyticsBreakdownBySchema,
   AnalyticsBundleAnalysisKindSchema,
   AnalyticsBundleSeveritySchema,
   AnalyticsOpportunityBundleStatusSchema
@@ -43,6 +44,9 @@ export const ANALYTICS_METRICS_MCP_TOOL_CATALOG = [
       to: z.string().optional(),
       last: z.string().optional(),
       includeSeries: z.boolean().optional(),
+      includeCountries: z.boolean().optional(),
+      includeEngagement: z.boolean().optional(),
+      breakdownBy: AnalyticsBreakdownBySchema.optional(),
       granularity: z.enum(["hour", "day"]).optional(),
       service: z.string().optional(),
       environment: z.string().optional(),
@@ -100,8 +104,11 @@ export const ANALYTICS_METRICS_MCP_TOOL_CATALOG = [
   {
     name: "get_device_breakdown",
     group: "analytics_metrics",
-    description: "Get aggregate AnalyticsBundle device, browser, OS, and language breakdowns.",
-    inputSchema: analyticsMetricsInputSchema()
+    description:
+      "Get aggregate AnalyticsBundle device, browser, OS, language, and optional country breakdowns.",
+    inputSchema: analyticsMetricsInputSchema().extend({
+      includeCountries: z.boolean().optional()
+    })
   },
   {
     name: "get_referrer_metrics",

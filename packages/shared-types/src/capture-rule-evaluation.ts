@@ -17,6 +17,7 @@ import type {
 export {
   CaptureRuleEvaluationContextSchema,
   classifyCaptureRuleClientFromUserAgent,
+  isAutomatedAnalyticsHeaders,
   buildCaptureRuleEvaluationContext,
   type CaptureRuleEvaluationUrl,
   type CaptureRuleEvaluationContext,
