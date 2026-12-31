@@ -59,6 +59,15 @@
       "debugbundle_get_referral_programme_payout_balances",
       "debugbundle_prepare_referral_programme_payout",
       "debugbundle_get_referral_payout_instructions",
+      "debugbundle_get_creator_earnings_breakdown",
+      "debugbundle_list_creator_payout_history",
+      "debugbundle_list_referral_operator_partner_readiness",
+      "debugbundle_list_referral_operator_payout_details",
+      "debugbundle_record_referral_payout_v2",
+      "debugbundle_cancel_referral_payout",
+      "debugbundle_resend_referral_payout_email",
+      "debugbundle_list_referral_operator_holds",
+      "debugbundle_dismiss_referral_reconciliation_hold",
       "debugbundle_get_offer_capabilities",
       "debugbundle_list_offer_programmes",
       "debugbundle_preview_offer",
@@ -386,6 +395,33 @@
       "optional": true
     },
     "debugbundle_get_referral_payout_instructions": {
+      "optional": true
+    },
+    "debugbundle_get_creator_earnings_breakdown": {
+      "optional": true
+    },
+    "debugbundle_list_creator_payout_history": {
+      "optional": true
+    },
+    "debugbundle_list_referral_operator_partner_readiness": {
+      "optional": true
+    },
+    "debugbundle_list_referral_operator_payout_details": {
+      "optional": true
+    },
+    "debugbundle_record_referral_payout_v2": {
+      "optional": true
+    },
+    "debugbundle_cancel_referral_payout": {
+      "optional": true
+    },
+    "debugbundle_resend_referral_payout_email": {
+      "optional": true
+    },
+    "debugbundle_list_referral_operator_holds": {
+      "optional": true
+    },
+    "debugbundle_dismiss_referral_reconciliation_hold": {
       "optional": true
     },
     "debugbundle_get_offer_capabilities": {
