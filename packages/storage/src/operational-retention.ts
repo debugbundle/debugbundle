@@ -1,4 +1,5 @@
 import { createIncidentContextEventStore } from "./core-efficiency-and-context-schema.js";
+import { runInTransaction } from "./transaction.js";
 import type { Queryable } from "./types.js";
 
 const DEFAULT_AUDIT_LOG_RETENTION_DAYS = 90;
@@ -244,20 +245,6 @@ export async function pruneExpiredOperationalRecords(
       params: [input.now, limit]
     },
     {
-      sql: `
-        DELETE FROM project_invites
-        WHERE id IN (
-          SELECT id
-          FROM project_invites
-          WHERE COALESCE(accepted_at, canceled_at, expires_at) < $1::timestamptz - interval '90 days'
-          ORDER BY COALESCE(accepted_at, canceled_at, expires_at) ASC, id ASC
-          LIMIT $2
-        )
-        RETURNING 1 AS deleted
-      `,
-      params: [input.now, limit]
-    },
-    {
       // Per-delivery monthly allowance ledgers are only queried for active billing
       // cycles; 90 days retains three full billing windows and replay dedupe safely.
       sql: `
@@ -322,7 +309,81 @@ export async function pruneExpiredOperationalRecords(
     maxDeleted = Math.max(maxDeleted, result.rows.length);
   }
 
+  const invitesDeleted = await pruneExpiredProjectInvites(db, input.now, limit);
+  maxDeleted = Math.max(maxDeleted, invitesDeleted);
+
   return maxDeleted;
+}
+
+/**
+ * Prunes >90-day-old historical project invites across active and consolidated
+ * legacy projects while skipping active merges and keeping the consolidation
+ * guard intact for ordinary application writes and deletes.
+ */
+async function pruneExpiredProjectInvites(
+  db: Queryable,
+  now: string,
+  limit: number
+): Promise<number> {
+  return runInTransaction(db, async (tx) => {
+    const consolidatedRows = await tx.query<{ project_id: string }>(
+      `
+        SELECT DISTINCT project_id
+        FROM (
+          SELECT pi.project_id
+          FROM project_invites pi
+          JOIN project_legacy_bindings plb
+            ON plb.legacy_project_id = pi.project_id
+          WHERE COALESCE(accepted_at, canceled_at, expires_at) < $1::timestamptz - interval '90 days'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM project_merge_participants pmp
+              WHERE pmp.project_id = pi.project_id
+                 OR pmp.project_id = plb.canonical_project_id
+            )
+          ORDER BY COALESCE(accepted_at, canceled_at, expires_at) ASC, pi.id ASC
+          LIMIT $2
+        ) expired_consolidated
+      `,
+      [now, limit]
+    );
+    const consolidatedOrigins = consolidatedRows.rows.map((row) => row.project_id);
+    if (consolidatedOrigins.length > 0) {
+      await tx.query(
+        "SELECT set_config('debugbundle.project_deletion_origins', $1::uuid[]::text, true)",
+        [consolidatedOrigins]
+      );
+    }
+
+    const deleted = await tx.query<{ deleted: number }>(
+      `
+        DELETE FROM project_invites
+        WHERE id IN (
+          SELECT pi.id
+          FROM project_invites pi
+          LEFT JOIN project_legacy_bindings plb
+            ON plb.legacy_project_id = pi.project_id
+          WHERE COALESCE(accepted_at, canceled_at, expires_at) < $1::timestamptz - interval '90 days'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM project_merge_participants pmp
+              WHERE pmp.project_id = pi.project_id
+                 OR pmp.project_id = plb.canonical_project_id
+            )
+            AND (plb.legacy_project_id IS NULL OR pi.project_id = ANY($3::uuid[]))
+          ORDER BY COALESCE(accepted_at, canceled_at, expires_at) ASC, pi.id ASC
+          LIMIT $2
+        )
+        RETURNING 1 AS deleted
+      `,
+      [now, limit, consolidatedOrigins]
+    );
+
+    if (consolidatedOrigins.length > 0) {
+      await tx.query("SELECT set_config('debugbundle.project_deletion_origins', '', true)", []);
+    }
+    return deleted.rows.length;
+  });
 }
 
 /**

@@ -275,6 +275,26 @@ describe("public project flow routes", () => {
     });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({ error: "analytics_flow_out_of_order" });
+
+    store.withdraw.mockRejectedValueOnce(new AnalyticsFlowError("not_found"));
+    const missingWithdraw = await app.inject({
+      method: "POST",
+      url: `/v1/analytics/flows/${project}/missing/withdraw`,
+      headers: sdk,
+      payload: { context: "a".repeat(43) }
+    });
+    expect(missingWithdraw.statusCode).toBe(404);
+    expect(missingWithdraw.json()).toEqual({ error: "analytics_flow_not_found" });
+
+    store.withdraw.mockRejectedValueOnce(new AnalyticsFlowError("origin_not_allowed"));
+    const forbiddenWithdraw = await app.inject({
+      method: "POST",
+      url: `/v1/analytics/flows/${project}/reading/withdraw`,
+      headers: sdk,
+      payload: { context: "a".repeat(43) }
+    });
+    expect(forbiddenWithdraw.statusCode).toBe(403);
+    expect(forbiddenWithdraw.json()).toEqual({ error: "analytics_flow_origin_not_allowed" });
   });
   it("enforces analytics allowances and uses stable retry claims without blocking withdrawal", async () => {
     const claim = vi.spyOn(quota, "claimAnalyticsIngestionQuota").mockResolvedValue({

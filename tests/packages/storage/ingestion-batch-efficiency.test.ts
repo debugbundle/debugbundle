@@ -670,6 +670,7 @@ describe("operational, availability, and index readiness retention hardening", (
     const projectInvitesSql = sqls.find((sql) => sql.includes("DELETE FROM project_invites"));
     expect(projectInvitesSql).toContain("COALESCE(accepted_at, canceled_at, expires_at)");
     expect(projectInvitesSql).toContain("interval '90 days'");
+    expect(projectInvitesSql).toContain("project_merge_participants");
 
     for (const usageTable of [
       "alert_delivery_usage",
@@ -680,6 +681,32 @@ describe("operational, availability, and index readiness retention hardening", (
       const usageSql = sqls.find((sql) => sql.includes(`DELETE FROM ${usageTable}`));
       expect(usageSql, usageTable).toContain("accounted_at < $1::timestamptz - interval '90 days'");
     }
+  });
+
+  it("scopes transaction-local deletion origins when pruning expired invites on consolidated projects", async () => {
+    const consolidatedProjectId = "00000000-0000-4000-8000-000000000099";
+    const query = vi.fn().mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM project_invites pi") && sql.includes("JOIN project_legacy_bindings")) {
+        return { rows: [{ project_id: consolidatedProjectId }] };
+      }
+      if (sql.includes("DELETE FROM project_invites")) {
+        return { rows: [{ deleted: 1 }] };
+      }
+      return { rows: [] };
+    });
+
+    const maxDeleted = await pruneExpiredOperationalRecords(
+      { query },
+      { now: "2026-12-31T12:00:00.000Z", limit: 100 }
+    );
+    expect(maxDeleted).toBe(1);
+
+    const setConfigCalls = query.mock.calls.filter(([sql]) =>
+      String(sql).includes("debugbundle.project_deletion_origins")
+    );
+    expect(setConfigCalls).toHaveLength(2);
+    expect(setConfigCalls[0]?.[1]).toEqual([[consolidatedProjectId]]);
+    expect(setConfigCalls[1]?.[1]).toEqual([]);
   });
 
   it("bounds availability_check_results purge to 1000 rows ordered by completed_at", async () => {

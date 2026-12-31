@@ -6,6 +6,13 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.44.2] - 2026-12-31
+
+### Fixed
+
+- Wrap `POST /v1/analytics/flows/:id/:key/withdraw` in `flowError` handling (`apps/api/src/routes/analytics-flows.ts`) so non-existent flow keys return `404 analytics_flow_not_found` (matching `start`, `step`, `handoff`, and `arrive`) instead of throwing uncaught `500` `not_found` backend exceptions.
+- Prune >90-day-old `project_invites` rows across both active and consolidated legacy projects inside a scoped transaction in `pruneExpiredOperationalRecords` (`packages/storage/src/operational-retention.ts`), skipping active project merges and temporarily scoping transaction-local `debugbundle.project_deletion_origins` only for expired consolidated invite origins so `cleanup-retention` no longer trips `project_consolidated` while preserving the consolidation guard for normal writes and deletes.
+
 ## [1.44.1] - 2026-12-31
 
 ### Fixed

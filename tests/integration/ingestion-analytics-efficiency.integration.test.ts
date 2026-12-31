@@ -257,4 +257,52 @@ runIntegration("ingestion and analytics efficiency integration", () => {
     expect(purgedAvailability).toBeGreaterThanOrEqual(0);
     expect(purgedAvailability).toBeLessThanOrEqual(1000);
   });
+
+  it("prunes expired project_invites on consolidated legacy projects without tripping project_consolidated", async () => {
+    const f = await seedConsolidationProjects(pool, db);
+    const expiredSourceInviteId = randomUUID();
+    const recentSourceInviteId = randomUUID();
+    const expiredTargetInviteId = randomUUID();
+
+    // Seed historical accepted invites on the source project before consolidation,
+    // plus an expired invite on the active target project.
+    await pool.query(
+      `INSERT INTO project_invites(id, project_id, email, role, invited_by_user_id, invite_token_hash, accepted_at, expires_at, created_at)
+       VALUES
+         ($1::uuid, $2::uuid, 'old-source@example.test', 'member', $3::uuid, $4, '2026-06-01T00:00:00.000Z', '2026-06-08T00:00:00.000Z', '2026-05-31T00:00:00.000Z'),
+         ($5::uuid, $2::uuid, 'recent-source@example.test', 'member', $3::uuid, $6, '2026-12-15T00:00:00.000Z', '2026-12-22T00:00:00.000Z', '2026-12-14T00:00:00.000Z'),
+         ($7::uuid, $8::uuid, 'old-target@example.test', 'member', $3::uuid, $9, '2026-06-01T00:00:00.000Z', '2026-06-08T00:00:00.000Z', '2026-05-31T00:00:00.000Z')`,
+      [
+        expiredSourceInviteId,
+        f.source,
+        f.userId,
+        `hash-${expiredSourceInviteId}`,
+        recentSourceInviteId,
+        `hash-${recentSourceInviteId}`,
+        expiredTargetInviteId,
+        f.target,
+        `hash-${expiredTargetInviteId}`
+      ]
+    );
+
+    await f.consolidate();
+
+    // Operational retention must prune expired invites on both consolidated legacy and active
+    // projects while keeping recent invites intact and preserving the consolidation guard.
+    await pruneExpiredOperationalRecords(db, {
+      now: "2026-12-31T12:00:00.000Z",
+      limit: 200
+    });
+
+    const remaining = await pool.query<{ id: string }>(
+      "SELECT id FROM project_invites WHERE id = ANY($1::uuid[]) ORDER BY id",
+      [[expiredSourceInviteId, recentSourceInviteId, expiredTargetInviteId]]
+    );
+    expect(remaining.rows).toEqual([{ id: recentSourceInviteId }]);
+
+    // Direct deletion against the consolidated legacy project remains blocked by the guard trigger.
+    await expect(
+      pool.query("DELETE FROM project_invites WHERE id = $1::uuid", [recentSourceInviteId])
+    ).rejects.toThrow(/project_consolidated/u);
+  });
 });

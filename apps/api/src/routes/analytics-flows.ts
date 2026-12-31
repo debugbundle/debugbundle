@@ -213,8 +213,12 @@ async function capture(
     now: new Date().toISOString()
   };
   if (operation === "withdraw") {
-    await store.withdraw(input);
-    return { withdrawn: true };
+    try {
+      await store.withdraw(input);
+      return reply.status(200).send({ withdrawn: true });
+    } catch (error) {
+      return flowError(reply, error);
+    }
   }
   const requestUserAgent =
     typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"] : undefined;
