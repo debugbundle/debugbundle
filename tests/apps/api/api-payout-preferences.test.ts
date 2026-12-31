@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { createApiServer } from "../../../apps/api/src/server.js";
 import { createTokenApiServer } from "../../helpers/api-tokens.js";
 import { mockedObject } from "../../helpers/vitest.js";
 import type { ApiDependencies } from "../../../apps/api/src/api-types.js";
@@ -568,4 +569,94 @@ it("enforces evidence security, receipt upload/download/remove, v2 record/cancel
   });
   expect(removed.statusCode).toBe(200);
   expect(removed.json()).toEqual({ ok: true });
+});
+
+it("coexists with hosted OpenAI and Custom MCP application/octet-stream parsers", async () => {
+  const batchId = "33333333-3333-4333-8333-333333333333";
+  const pdfBytes = Buffer.from("%PDF-1.7\nhosted-coexistence-receipt");
+  const uploadEvidence = vi.fn().mockResolvedValue({
+    evidence_id: "44444444-4444-4444-8444-444444444444",
+    batch_id: batchId,
+    filename: "receipt.pdf",
+    content_type: "application/pdf",
+    byte_size: pdfBytes.length,
+    sha256: "b".repeat(64),
+    uploaded_at: "2026-12-31T10:00:00.000Z"
+  });
+  const deps = mockedObject<ApiDependencies>({
+    memberAuth: mockedObject<ApiDependencies["memberAuth"]>({
+      resolveMemberByTokenHash: vi.fn().mockResolvedValue({
+        member_id: user,
+        organization_id: "org_1"
+      })
+    }),
+    payoutPreferences: {
+      uploadEvidence
+    } as unknown as ApiDependencies["payoutPreferences"]
+  });
+
+  type ServerOptions = NonNullable<Parameters<typeof createApiServer>[1]>;
+  const app = createApiServer(deps, {
+    openAiMcp: {
+      expectedHost: "mcp.debugbundle.com",
+      resourceUrl: "https://mcp.debugbundle.com/mcp",
+      verifyAccessToken: vi.fn().mockResolvedValue(null),
+      listTools: () => [],
+      callTool: vi.fn()
+    } as unknown as NonNullable<ServerOptions["openAiMcp"]>,
+    openAiOAuth: {
+      issuer: "https://api.debugbundle.com",
+      consentUiBaseUrl: "https://app.debugbundle.com",
+      publicOrigin: "https://api.debugbundle.com",
+      provider: {
+        callback: () => (_req: unknown, res: { end(): void }) => res.end()
+      },
+      connectionStore: {},
+      reviewerStore: {}
+    } as unknown as NonNullable<ServerOptions["openAiOAuth"]>,
+    customMcp: {
+      resourceUrl: "https://mcp.debugbundle.com/custom",
+      issuerUrl: "https://api.debugbundle.com/custom-oauth",
+      store: {}
+    } as unknown as NonNullable<ServerOptions["customMcp"]>,
+    customOAuth: {
+      issuer: "https://api.debugbundle.com/custom-oauth",
+      consentUiBaseUrl: "https://app.debugbundle.com",
+      publicOrigin: "https://api.debugbundle.com",
+      store: {}
+    } as unknown as NonNullable<ServerOptions["customOAuth"]>
+  });
+  apps.push(app);
+  await expect(app.ready()).resolves.toBeDefined();
+
+  // Evidence upload still parses multi-byte application/octet-stream buffers cleanly.
+  const uploaded = await app.inject({
+    method: "POST",
+    url: `/v2/referrals/payouts/${batchId}/evidence?filename=receipt.pdf`,
+    headers: {
+      ...bearer,
+      "content-type": "application/octet-stream"
+    },
+    payload: pdfBytes
+  });
+  expect(uploaded.statusCode).toBe(200);
+  expect(uploadEvidence).toHaveBeenCalledWith(
+    user,
+    expect.objectContaining({ batch_id: batchId, buffer: pdfBytes, filename: "receipt.pdf" })
+  );
+
+  // Root /mcp application/octet-stream parser remains intact for OAuth discovery probes.
+  const mcpProbe = await app.inject({
+    method: "POST",
+    url: "/mcp",
+    headers: {
+      host: "mcp.debugbundle.com",
+      "x-forwarded-host": "mcp.debugbundle.com",
+      "x-forwarded-proto": "https",
+      "x-debugbundle-surface": "openai-mcp",
+      "content-type": "application/octet-stream"
+    },
+    payload: Buffer.alloc(0)
+  });
+  expect(mcpProbe.statusCode).toBe(401);
 });

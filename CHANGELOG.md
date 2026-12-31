@@ -6,6 +6,12 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.44.1] - 2026-12-31
+
+### Fixed
+
+- Remove inherited root `application/octet-stream` content-type parser inside the encapsulated `payout-evidence` Fastify plugin scope (`apps/api/src/routes/payout-evidence.ts`) before registering the multi-byte receipt upload parser so hosted API startup with OpenAI/Custom MCP enabled never throws `FST_ERR_CTP_ALREADY_PRESENT`, while preserving the root 1-byte `/mcp` and `/custom` OAuth discovery parser.
+
 ## [1.44.0] - 2026-12-31
 
 ### Added

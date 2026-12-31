@@ -51,6 +51,13 @@ export function registerPayoutEvidenceRoutes(
     // Magic bytes are authoritative in payout-evidence-store.ts; accept
     // application/octet-stream and image/jpg here so browsers that omit
     // File.type do not fail with 415 before binary validation runs.
+    // Hosted MCP registers a root 1-byte application/octet-stream parser for
+    // /mcp and /custom; remove the inherited parser within this encapsulated
+    // plugin scope so Fastify does not throw FST_ERR_CTP_ALREADY_PRESENT while
+    // keeping the root MCP parser intact.
+    if (scope.hasContentTypeParser("application/octet-stream")) {
+      scope.removeContentTypeParser("application/octet-stream");
+    }
     scope.addContentTypeParser(
       [...ALLOWED_PAYOUT_EVIDENCE_CONTENT_TYPES, "application/octet-stream", "image/jpg"],
       { parseAs: "buffer", bodyLimit: MAX_PAYOUT_EVIDENCE_BYTES },
