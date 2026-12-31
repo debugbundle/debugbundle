@@ -52,11 +52,11 @@ importers:
         specifier: 2.10.0
         version: 2.10.0
       '@debugbundle/sdk-node':
-        specifier: 3.7.5
-        version: 3.7.5
+        specifier: 3.8.1
+        version: 3.8.1
       '@debugbundle/shared-types':
-        specifier: 3.17.0
-        version: 3.17.0
+        specifier: 3.18.0
+        version: 3.18.0
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
         version: 1.32.1(zod@4.6.7)
@@ -232,8 +232,8 @@ importers:
   apps/web:
     dependencies:
       '@debugbundle/sdk-browser':
-        specifier: 3.7.5
-        version: 3.7.5
+        specifier: 3.8.1
+        version: 3.8.1
       '@fontsource-variable/geist':
         specifier: ^5.2.8
         version: 5.2.8
@@ -695,14 +695,14 @@ packages:
   '@debugbundle/redaction@2.10.0':
     resolution: {integrity: sha512-V5C5qv4QUaa4X4I5lrlRfz0AeUQ9lrn2XaLR2xSi3D38b1mrM757+7x0eT5AXJ7blYR+Nm9zsflyQ0xvQcT4zw==}
 
-  '@debugbundle/sdk-browser@3.7.5':
-    resolution: {integrity: sha512-jyAODhQrQRJpOriQynJXHAVokjnZLTFaUK61svlG07X/YpzJZZPlKPEPyS8553Jiq5BUDJARvf5nOEfKkk9eXw==}
+  '@debugbundle/sdk-browser@3.8.1':
+    resolution: {integrity: sha512-gVwzabc/+mzWKZxDvODeJrxSO396EELoQuN8E0D94s75RJEsQVKFd6NruPNoDij+9qF3PWSX1QMzt9NS0DPvvQ==}
 
-  '@debugbundle/sdk-node@3.7.5':
-    resolution: {integrity: sha512-HvQPAZqfYYsKgEWwZVZdQjWjvyjziioqrk0Iu7eVCYF/Le4c3wVoqYJFUykYT/M+8pcJ//ZZjDpORZFL7UBFOw==}
+  '@debugbundle/sdk-node@3.8.1':
+    resolution: {integrity: sha512-N2aNvBwHvv58gEIhk5vj8MBLLS/8eInNLsXS6DMcRr+S8+i9KwFgUWaWUlU3ZFHK8Am84LZgHYUuYjKEf2XmLg==}
 
-  '@debugbundle/shared-types@3.17.0':
-    resolution: {integrity: sha512-rE4hnFMdJoImL+V6VnpMa5IcuKhUM0h3oI3fF1vW7Ag3wAqrp4hCvKP+PKd+5KkFMiHBUf6ABEze3Kc9ENswfA==}
+  '@debugbundle/shared-types@3.18.0':
+    resolution: {integrity: sha512-RFIF0rjFPat45X/Q4ZrZ5Cy/03AqBy5PoLFY5F5Hj2A9pt81HCg5JFyJ1EOB0qTLy2TceCrOgcQV91rGIR67mw==}
 
   '@earendil-works/pi-tui@1.4.0':
     resolution: {integrity: sha512-4obPOjgOD7g4mGSlngIvxyujC1UPdmyI9zdVthbr8GufacFEX+Ce0+scPgHg++k2xj5+QjESM2d5TxvIuzCVmg==}
@@ -6611,18 +6611,18 @@ snapshots:
 
   '@debugbundle/redaction@2.10.0': {}
 
-  '@debugbundle/sdk-browser@3.7.5':
+  '@debugbundle/sdk-browser@3.8.1':
     dependencies:
       '@debugbundle/redaction': 2.10.0
-      '@debugbundle/shared-types': 3.17.0
+      '@debugbundle/shared-types': 3.18.0
 
-  '@debugbundle/sdk-node@3.7.5':
+  '@debugbundle/sdk-node@3.8.1':
     dependencies:
       '@debugbundle/redaction': 2.10.0
-      '@debugbundle/shared-types': 3.17.0
+      '@debugbundle/shared-types': 3.18.0
       zod: 4.6.7
 
-  '@debugbundle/shared-types@3.17.0':
+  '@debugbundle/shared-types@3.18.0':
     dependencies:
       zod: 4.6.7
 
