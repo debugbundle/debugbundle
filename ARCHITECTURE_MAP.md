@@ -83,9 +83,12 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 3. `apps/worker` claims Postgres `worker_jobs` (plus throttled legacy Redis fallback), prefetches S3 raw objects outside DB transactions, runs `event-normalizer`, indexes contextual events in `incident_context_events`, enforces capture-rule and Noise Shield rolling-window thresholds, groups incidents (with `v5` aliases, stale-client regression guard, and deploy-only handling), triggers `bundle-engine` + embedded `repro-engine` v2 + `request-security`, writes artifacts to S3, and enqueues delivery jobs in an independent lane.
 4. `scripts/build-runtime.mjs` compiles `apps/api`, `apps/worker`, `scripts/migrate-storage.ts`, `report-pdf-child.ts`, and `alert-outbound-guard.ts` into `dist/runtime/*.mjs` for lean multi-stage Docker runtime images.
 
-### Official OpenAI MCP & Custom Remote MCP Flows
+### Official OpenAI MCP Flow
 
 - **Official OpenAI Plugin (`https://mcp.debugbundle.com/mcp`):** Hosted OAuth 2.1/OIDC (`apps/api/src/openai-oauth-http.ts`, backed by `oidc-provider` + Postgres adapter + Redis `jti`/rate coordination) issues audience-bound tokens exclusively for `https://mcp.debugbundle.com`. `apps/api/src/openai-mcp-http.ts` hosts the isolated Streamable HTTP endpoint using shared handlers in `packages/mcp-core` (**never imports `apps/mcp` into `apps/api`**), enforcing the frozen read-only catalog and strict field allowlists (`contracts/openai-plugin-v1-data-map.md`). Member/project tokens are rejected on `/mcp`; OpenAI OAuth tokens are rejected on ordinary API routes.
+
+### Custom Remote MCP Flow
+
 - **Custom Remote MCP (`https://mcp.debugbundle.com/custom`, `CUSTOM_MCP_ENABLED`):** Isolated Streamable HTTP endpoint (`apps/api/src/custom-mcp-http.ts`) and dedicated OAuth 2.1 server (`apps/api/src/custom-oauth-http.ts`, issuer `https://api.debugbundle.com/custom-oauth`, backed by `custom_oauth_*` tables in `packages/storage`) supporting RFC 7591 bounded DCR, user-owned manual confidential OAuth clients, per-project consent scoping (`/oauth/custom-consent`), 90-day sliding refresh rotation with replay revocation, and scoped `dbundle_mem_*` / single-project `dbundle_agent_*` Bearer tokens. Managed in the dashboard via `/mcp` (`apps/web/src/pages/mcp-page.tsx`) and `apps/api/src/routes/custom-mcp-management.ts`.
 
 ### Local Development & Preview Tooling
