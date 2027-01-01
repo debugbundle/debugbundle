@@ -7,7 +7,7 @@ type AuditLogRow = {
   audit_log_id: string;
   organization_id: string | null;
   actor_user_id: string | null;
-  actor_type: "anonymous" | "browser_session" | "member_token" | "system";
+  actor_type: "anonymous" | "browser_session" | "member_token" | "custom_oauth" | "system";
   action: string;
   target_type: string;
   target_id: string | null;

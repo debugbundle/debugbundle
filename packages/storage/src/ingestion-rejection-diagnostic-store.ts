@@ -1,3 +1,4 @@
+import { sanitizeUnicodeText } from "../../event-normalizer/src/unicode-safety.js";
 import { runInTransaction } from "./transaction.js";
 import type { Queryable } from "./types.js";
 
@@ -115,12 +116,12 @@ function normalizeDiagnosticText(candidate: string | null | undefined, maxLength
     return "";
   }
 
-  const normalized = candidate.replace(/\s+/g, " ").trim();
+  const normalized = sanitizeUnicodeText(candidate).replace(/\s+/g, " ").trim();
   if (normalized.length === 0) {
     return "";
   }
 
-  return normalized.slice(0, maxLength);
+  return sanitizeUnicodeText(normalized.slice(0, maxLength));
 }
 
 function toCount(value: string | number): number {

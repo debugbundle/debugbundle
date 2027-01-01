@@ -287,7 +287,7 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
     null,
     2
   );
-  const cliSnippet = `npx @debugbundle/cli login\nnpx @debugbundle/cli projects list`;
+  const cliSnippet = `npx @debugbundle/cli setup\nnpx @debugbundle/cli login\nnpx @debugbundle/cli projects list`;
   const bearerHeaderSnippet = `Authorization: Bearer dbundle_mem_your_token_here`;
 
   return (
@@ -300,7 +300,7 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge variant="secondary">Streamable HTTP</Badge>
                 <Badge variant="outline">OAuth 2.1</Badge>
-                <Badge variant="outline">Read-only hosted</Badge>
+                <Badge variant="outline">Read or manage</Badge>
               </div>
             ) : (
               <Badge variant="outline">Local stdio &amp; CLI</Badge>
@@ -324,16 +324,17 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
               copyLabel="Copy MCP Server URL"
               successMessage="MCP Server URL copied."
             />
-            <Notice title="Read-only hosted access">
-              Remote MCP connections on <code>{mcpUrl}</code> are read-only (projects, incidents,
-              bundles, improvements, health, aggregate analytics, and eligible saved reports) and
-              can be scoped to specific projects at consent time. For write operations or CI
-              automation, use the local CLI or <code>@debugbundle/mcp</code> stdio server with a
-              scoped{" "}
+            <Notice title="Read-only by default, full cloud management on consent">
+              Remote MCP connections on <code>{mcpUrl}</code> cover your entire DebugBundle cloud
+              stack (projects, incidents, logs, security findings, alerts, webhooks, GitHub
+              automation, health checks, status pages, improvements, analytics, and reports). Choose{" "}
+              <strong>Read-only</strong> or opt into <strong>Full management</strong> and specific
+              projects during OAuth consent, or authenticate headless tools with a scoped{" "}
               <Link to="/access-tokens" className="underline underline-offset-4">
                 access token
               </Link>
-              .
+              . Use the local CLI or <code>@debugbundle/mcp</code> stdio server only when you also
+              need local repository setup commands.
             </Notice>
           </>
         ) : (
@@ -354,7 +355,7 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
               {remoteEnabled ? <TabsTrigger value="chatgpt">ChatGPT</TabsTrigger> : null}
               <TabsTrigger value="claude-code">Claude Code</TabsTrigger>
               <TabsTrigger value="codex">Codex</TabsTrigger>
-              <TabsTrigger value="cursor-vscode">Cursor / VS Code</TabsTrigger>
+              <TabsTrigger value="cursor-vscode">Antigravity / Cursor / VS Code</TabsTrigger>
               <TabsTrigger value="cli-rest">CLI / REST</TabsTrigger>
             </TabsList>
           </TabsScrollArea>
@@ -365,8 +366,8 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
                 steps={[
                   "In Gemini, open Settings and choose Connectors (or Extensions / Custom MCP).",
                   "Choose Add custom MCP server and paste the Remote MCP Server URL above.",
-                  "Leave OAuth authentication enabled. When prompted, sign in to DebugBundle and choose which projects and read-only scopes to allow.",
-                  "Ask Gemini to inspect your active incidents, endpoint health, or recent regressions."
+                  "Leave OAuth authentication enabled. When prompted, sign in to DebugBundle and choose Read-only or Full management access plus which projects to allow.",
+                  "Ask Gemini to investigate incidents, review security findings, or update alerts and health checks."
                 ]}
               />
               <CopyableCodeBlock
@@ -383,11 +384,11 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
                 steps={[
                   "In Claude web or Claude Desktop, open Settings → Connectors.",
                   "Click Add custom connector and paste the Remote MCP Server URL above.",
-                  "Click Connect to complete OAuth 2.1 sign-in and choose your organization projects and scopes."
+                  "Click Connect to complete OAuth 2.1 sign-in and choose Read-only or Full management access plus your projects."
                 ]}
               />
               <CopyableCodeBlock
-                label="Claude Desktop (optional local stdio for full read + write)"
+                label="Claude Desktop (optional local stdio)"
                 code={claudeDesktopLocalSnippet}
                 language="json"
               />
@@ -402,7 +403,7 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
                   <div className="flex flex-col gap-3">
                     <p>
                       For standard ChatGPT and Codex accounts, install the official DebugBundle
-                      plugin directly from the ChatGPT directory (backed by{" "}
+                      plugin directly from the ChatGPT directory (read-only, backed by{" "}
                       <code>{config.openai_mcp_url}</code>).
                     </p>
                     <div>
@@ -420,7 +421,7 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
                 steps={[
                   "If you prefer adding DebugBundle as a Custom MCP connector in ChatGPT Developer Mode, open Settings → Connectors → Create.",
                   "Paste the Remote MCP Server URL above and choose OAuth authentication.",
-                  "Complete consent in DebugBundle to choose specific projects or read-only scopes."
+                  "Complete consent in DebugBundle to choose specific projects and Read-only or Full management scopes."
                 ]}
               />
               <ManualOAuthClientDisclosure
@@ -433,12 +434,12 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
           <TabsContent value="claude-code" className="flex flex-col gap-4">
             {remoteEnabled ? (
               <CopyableCodeBlock
-                label="Remote MCP (OAuth 2.1, read-only)"
+                label="Remote MCP (OAuth 2.1, read or full management)"
                 code={`claude mcp add --transport http debugbundle ${mcpUrl}`}
               />
             ) : null}
             <CopyableCodeBlock
-              label="Local stdio MCP (full CLI + read/write capabilities)"
+              label="Local stdio MCP (optional, includes local repo commands)"
               code={`claude mcp add debugbundle -- npx -y @debugbundle/mcp`}
             />
             <p className="text-sm text-muted-foreground">
@@ -450,7 +451,7 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
           <TabsContent value="codex" className="flex flex-col gap-4">
             {remoteEnabled ? (
               <CopyableCodeBlock
-                label="~/.codex/config.toml (remote read-only)"
+                label="~/.codex/config.toml (remote OAuth 2.1)"
                 code={codexRemoteSnippet}
               />
             ) : null}
@@ -473,19 +474,24 @@ export function McpConnectCard({ config, onClientCreated }: McpConnectCardProps)
                     if (next === "remote" || next === "local") setIdeMode(next);
                   }}
                 >
-                  <ToggleGroupItem value="remote">Remote OAuth (read-only)</ToggleGroupItem>
-                  <ToggleGroupItem value="local">Local stdio (full access)</ToggleGroupItem>
+                  <ToggleGroupItem value="remote">Remote OAuth (recommended)</ToggleGroupItem>
+                  <ToggleGroupItem value="local">Local stdio</ToggleGroupItem>
                 </ToggleGroup>
               </div>
             ) : null}
             <CopyableCodeBlock
-              label=".cursor/mcp.json or .vscode/mcp.json"
+              label="MCP config (Antigravity, .cursor/mcp.json, or .vscode/mcp.json)"
               code={ideSnippet}
               language="json"
             />
           </TabsContent>
 
           <TabsContent value="cli-rest" className="flex flex-col gap-4">
+            <p className="text-sm text-muted-foreground">
+              Choose the CLI in terminal-capable coding agents for lower prompt-token overhead (via{" "}
+              <code>.agents/skills/debugbundle/</code>) and local repository setup, log processing,
+              and source-map workflows.
+            </p>
             <CopyableCodeBlock label="DebugBundle CLI quickstart" code={cliSnippet} />
             {remoteEnabled ? (
               <div className="flex flex-col gap-2">

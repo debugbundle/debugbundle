@@ -1,19 +1,13 @@
 import { z } from "zod";
-import { validateCustomOAuthRedirectUri } from "../../packages/auth/src/index.js";
+import {
+  CUSTOM_MCP_READ_SCOPES,
+  CUSTOM_MCP_WRITE_SCOPES,
+  validateCustomOAuthRedirectUri
+} from "../../packages/auth/src/index.js";
 import type { createDevMockFixtures, MockRecord } from "./fixtures.js";
 import type { MockResponse } from "./api.js";
 
 const reply = (body: unknown, status = 200): MockResponse => ({ status, body });
-
-const SCOPES = [
-  "debugbundle:projects:read",
-  "debugbundle:incidents:read",
-  "debugbundle:artifacts:read",
-  "debugbundle:improvements:read",
-  "debugbundle:analytics:read",
-  "debugbundle:health:read",
-  "debugbundle:reports:read"
-] as const;
 
 /** Synthetic Custom MCP & OAuth preview state for local dev-mock. Never contacts live services. */
 export function createCustomMcpMocks(
@@ -30,6 +24,26 @@ export function createCustomMcpMocks(
 
   const customConnections: MockRecord[] = [
     {
+      grant_id: "10000000-0000-4000-8000-000000000003",
+      client_id: "dbundle_oc_mock_antigravity",
+      client_name: "Antigravity",
+      client_type: "dcr",
+      organization_name: orgName,
+      product_scopes: [
+        ...CUSTOM_MCP_READ_SCOPES,
+        "debugbundle:incidents:write",
+        "debugbundle:security:write",
+        "debugbundle:monitoring:write",
+        "debugbundle:automation:write",
+        "debugbundle:reports:write"
+      ],
+      project_ids: null,
+      consented_at: new Date(nowMs - 2 * 86_400_000).toISOString(),
+      expires_at: new Date(nowMs + 88 * 86_400_000).toISOString(),
+      revoked_at: null,
+      status: "active"
+    },
+    {
       grant_id: "10000000-0000-4000-8000-000000000001",
       client_id: "dbundle_oc_mock_gemini_web",
       client_name: "Gemini Web",
@@ -39,6 +53,7 @@ export function createCustomMcpMocks(
         "debugbundle:projects:read",
         "debugbundle:incidents:read",
         "debugbundle:artifacts:read",
+        "debugbundle:security:read",
         "debugbundle:health:read"
       ],
       project_ids: [firstProjectId],
@@ -53,7 +68,7 @@ export function createCustomMcpMocks(
       client_name: "Claude Desktop (Previous)",
       client_type: "dcr",
       organization_name: orgName,
-      product_scopes: [...SCOPES],
+      product_scopes: [...CUSTOM_MCP_READ_SCOPES],
       project_ids: null,
       consented_at: new Date(nowMs - 32 * 86_400_000).toISOString(),
       expires_at: new Date(nowMs + 58 * 86_400_000).toISOString(),
@@ -79,7 +94,11 @@ export function createCustomMcpMocks(
                 client_name: "Gemini Web",
                 client_type: "dcr",
                 redirect_host: "gemini.google.com",
-                requested_scopes: [...SCOPES],
+                requested_scopes: [...CUSTOM_MCP_READ_SCOPES],
+                available_scopes: {
+                  read: [...CUSTOM_MCP_READ_SCOPES],
+                  write: [...CUSTOM_MCP_WRITE_SCOPES]
+                },
                 expires_at: new Date(Date.now() + 600_000).toISOString(),
                 authentication_required: true
               }
@@ -92,7 +111,11 @@ export function createCustomMcpMocks(
               client_type: "dcr",
               redirect_host: "gemini.google.com",
               organization_name: orgName,
-              requested_scopes: [...SCOPES],
+              requested_scopes: [...CUSTOM_MCP_READ_SCOPES],
+              available_scopes: {
+                read: [...CUSTOM_MCP_READ_SCOPES],
+                write: [...CUSTOM_MCP_WRITE_SCOPES]
+              },
               projects: data.projects.map((project) => ({
                 project_id: typeof project["project_id"] === "string" ? project["project_id"] : "",
                 name: typeof project["name"] === "string" ? project["name"] : "Project",
@@ -120,7 +143,7 @@ export function createCustomMcpMocks(
               client_name: "Gemini Web",
               client_type: "dcr",
               organization_name: orgName,
-              product_scopes: parsed.data.scopes ?? [...SCOPES],
+              product_scopes: parsed.data.scopes ?? [...CUSTOM_MCP_READ_SCOPES],
               project_ids: parsed.data.project_ids ?? null,
               consented_at: new Date().toISOString(),
               expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString(),
@@ -128,7 +151,6 @@ export function createCustomMcpMocks(
               status: "active"
             });
           }
-          // In dev-mock, redirect back to /mcp so the user sees the newly created connection.
           return reply({ redirect_url: "/mcp" });
         }
       }

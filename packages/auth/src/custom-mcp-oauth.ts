@@ -31,10 +31,39 @@ export const CUSTOM_OAUTH_REFRESH_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60;
 export const CUSTOM_OAUTH_REFRESH_ROTATION_THRESHOLD_PERCENT = 33;
 export const CUSTOM_OAUTH_MAX_MANUAL_CLIENTS_PER_USER = 25;
 
-export const CUSTOM_MCP_SCOPES = [...OPENAI_HOSTED_MCP_SCOPES] as const;
+export const CUSTOM_MCP_READ_SCOPES = [
+  ...OPENAI_HOSTED_MCP_SCOPES,
+  "debugbundle:security:read",
+  "debugbundle:automation:read"
+] as const;
+export type CustomMcpReadScope = (typeof CUSTOM_MCP_READ_SCOPES)[number];
+
+export const CUSTOM_MCP_WRITE_SCOPES = [
+  "debugbundle:incidents:write",
+  "debugbundle:security:write",
+  "debugbundle:monitoring:write",
+  "debugbundle:automation:write",
+  "debugbundle:reports:write"
+] as const;
+export type CustomMcpWriteScope = (typeof CUSTOM_MCP_WRITE_SCOPES)[number];
+
+export const CUSTOM_MCP_SCOPES = [...CUSTOM_MCP_READ_SCOPES, ...CUSTOM_MCP_WRITE_SCOPES] as const;
 export type CustomMcpScope = (typeof CUSTOM_MCP_SCOPES)[number];
 
 const ALLOWED_SCOPE_SET = new Set<string>(CUSTOM_MCP_SCOPES);
+const WRITE_SCOPE_SET = new Set<string>(CUSTOM_MCP_WRITE_SCOPES);
+const ORG_WIDE_SCOPE_SET = new Set<string>([
+  "debugbundle:reports:read",
+  "debugbundle:reports:write"
+]);
+
+export function isCustomMcpWriteScope(scope: string): scope is CustomMcpWriteScope {
+  return WRITE_SCOPE_SET.has(scope);
+}
+
+export function isCustomMcpOrgWideScope(scope: string): boolean {
+  return ORG_WIDE_SCOPE_SET.has(scope);
+}
 const IGNORED_CLIENT_HINT_SCOPES = new Set(["openid", "email", "profile", "offline_access"]);
 const PKCE_VALUE_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/;
 
@@ -155,7 +184,7 @@ export function validateCustomOAuthRedirectUri(value: string): string | null {
 
 export function parseRequestedCustomScopes(rawScope: string | undefined): CustomMcpScope[] | null {
   if (rawScope === undefined || rawScope.trim().length === 0) {
-    return [...CUSTOM_MCP_SCOPES];
+    return [...CUSTOM_MCP_READ_SCOPES];
   }
   const tokens = rawScope
     .trim()
@@ -173,9 +202,9 @@ export function parseRequestedCustomScopes(rawScope: string | undefined): Custom
     return null;
   }
   // If a client only passed standard OIDC/offline hints (e.g. "openid email"),
-  // offer the full read-only DebugBundle scope set for explicit user selection on consent.
+  // default to the read-only DebugBundle scope set; users can opt into write scopes on consent.
   if (selected.size === 0) {
-    return [...CUSTOM_MCP_SCOPES];
+    return [...CUSTOM_MCP_READ_SCOPES];
   }
   return CUSTOM_MCP_SCOPES.filter((scope) => selected.has(scope));
 }

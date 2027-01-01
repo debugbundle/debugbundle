@@ -673,6 +673,7 @@ export function createPostgresCustomMcpOAuthStore(db: Queryable): CustomMcpOAuth
         client_name: string;
         user_id: string;
         organization_id: string;
+        organization_role: "owner" | "admin" | "member";
         scopes: string[];
         project_ids: string[] | null;
         expires_at_epoch: number;
@@ -684,6 +685,7 @@ export function createPostgresCustomMcpOAuthStore(db: Queryable): CustomMcpOAuth
             cl.client_name,
             g.user_id::text AS user_id,
             g.organization_id::text AS organization_id,
+            om.role AS organization_role,
             at.scopes,
             g.project_ids::text[] AS project_ids,
             EXTRACT(EPOCH FROM at.expires_at)::integer AS expires_at_epoch
@@ -715,6 +717,7 @@ export function createPostgresCustomMcpOAuthStore(db: Queryable): CustomMcpOAuth
         clientName: row.client_name,
         userId: row.user_id,
         organizationId: row.organization_id,
+        organizationRole: row.organization_role,
         scopes: row.scopes,
         projectIds: row.project_ids,
         expiresAt: row.expires_at_epoch

@@ -9,7 +9,8 @@ import { resetBrowserSessionClientState } from "../../../apps/web/src/lib/api.js
 import { jsonResponse, requestUrl } from "./web-test-helpers.js";
 import { offerDefinition, offerClaim } from "../../helpers/offer-fixtures.js";
 const id = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`,
-  date = "2026-11-16T00:00:00.000Z";
+  date = "2026-11-16T00:00:00.000Z",
+  futureDate = new Date(Date.now() + 30 * 86_400_000).toISOString();
 afterEach(() => {
   resetBrowserSessionClientState();
   vi.unstubAllGlobals();
@@ -50,7 +51,7 @@ it("pages code ownership and switches to minimal claim and grant support histori
               legacy_referral: true,
               status: "saved",
               claimed_at: date,
-              redeem_by: "2027-01-01T00:00:00.000Z"
+              redeem_by: futureDate
             }
           ]
         });
@@ -64,7 +65,7 @@ it("pages code ownership and switches to minimal claim and grant support histori
             operator_user_id: id(100),
             reason: "Verified customer request",
             created_at: date,
-            expires_at: "2027-01-01T00:00:00.000Z",
+            expires_at: futureDate,
             revoked_at: null,
             admitted_checkout: true
           }

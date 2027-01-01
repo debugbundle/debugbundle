@@ -14,10 +14,29 @@ export {
 export { createOpenAiSdkServer } from "./openai-sdk-server.js";
 export {
   AGENT_READ_HOSTED_TOOL_NAMES,
+  CustomMcpToolError,
   createCustomHostedMcpServer,
   type AgentReadHostedToolName,
-  type CustomHostedAgentOperations
+  type CustomHostedAgentOperations,
+  type CustomHostedExtendedOperation,
+  type CustomHostedExtendedOperations
 } from "./custom-mcp-server.js";
+export {
+  CUSTOM_ALL_HOSTED_TOOL_NAMES,
+  CUSTOM_EXTENDED_READ_TOOL_NAMES,
+  CUSTOM_EXTENDED_TOOL_CATALOG,
+  CUSTOM_EXTENDED_TOOL_NAMES,
+  CUSTOM_EXTENDED_WRITE_TOOL_NAMES,
+  customExtendedToolToSdkTool,
+  getCustomExtendedTool,
+  isCustomExtendedArtifactTool,
+  isCustomExtendedWriteTool,
+  type CustomExtendedReadToolName,
+  type CustomExtendedToolDefinition,
+  type CustomExtendedToolName,
+  type CustomExtendedWriteToolName,
+  type CustomHostedToolName
+} from "./custom-mcp-catalog.js";
 export { openAiMcpInvalidTokenChallenge } from "./openai-auth-challenge.js";
 export {
   createOpenAiHostedToolHandlers,

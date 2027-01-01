@@ -505,7 +505,12 @@ export interface MemberTokenRecord {
   expires_at: string | null;
 }
 
-export type AuditLogActorType = "anonymous" | "browser_session" | "member_token" | "system";
+export type AuditLogActorType =
+  | "anonymous"
+  | "browser_session"
+  | "member_token"
+  | "custom_oauth"
+  | "system";
 
 export type AuditLogStatus = "success" | "failure";
 
@@ -826,6 +831,7 @@ export interface MetadataStore {
     user_id?: string;
     project_id?: string;
     origin_project_ids?: string[];
+    include_organization_grants?: boolean;
   }): Promise<IncidentRetrievalRecord | null>;
   resolveIncidentForOrganization(
     input: ResolveIncidentForOrganizationInput
@@ -904,6 +910,7 @@ export interface ImprovementRetrievalStore {
     user_id?: string;
     project_id?: string;
     origin_project_ids?: string[];
+    include_organization_grants?: boolean;
   }): Promise<ImprovementRetrievalRecord | null>;
   resolveImprovementForOrganization(
     input: ResolveImprovementForOrganizationInput

@@ -199,11 +199,13 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
       user_id?: string;
       project_id?: string;
       origin_project_ids?: string[];
+      include_organization_grants?: boolean;
     }): Promise<IncidentRetrievalRecord | null>;
     resolveIncidentForOrganization?(input: {
       organization_id: string;
       incident_id: string;
       user_id?: string;
+      include_organization_grants?: boolean;
       resolved_by_member_id: string;
       resolved_at: string;
     }): Promise<IncidentRetrievalRecord | null>;
@@ -211,6 +213,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
       organization_id: string;
       incident_ids: string[];
       user_id?: string;
+      include_organization_grants?: boolean;
       resolved_by_member_id: string;
       resolved_at: string;
     }): Promise<IncidentRetrievalRecord[]>;
@@ -218,11 +221,13 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
       organization_id: string;
       incident_id: string;
       user_id?: string;
+      include_organization_grants?: boolean;
     }): Promise<IncidentRetrievalRecord | null>;
     reopenIncidentsForOrganization?(input: {
       organization_id: string;
       incident_ids: string[];
       user_id?: string;
+      include_organization_grants?: boolean;
     }): Promise<IncidentRetrievalRecord[]>;
     getBundleFailureReasonForOrganization?(input: {
       organization_id: string;
@@ -248,6 +253,7 @@ export interface ApiDependencies extends ApiAnalyticsDependencies, ApiManagement
       organization_id: string;
       user_id?: string;
       incident_id: string;
+      include_organization_grants?: boolean;
       level?: string;
       cursor?: { occurred_at: string; event_id: string };
       limit: number;

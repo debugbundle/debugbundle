@@ -121,3 +121,36 @@ it("handles empty backlog summaries and propagates maintenance failures for oper
   query.mockRejectedValue(new Error("database_unavailable"));
   await expect(store.maintain()).rejects.toThrow("database_unavailable");
 });
+
+it("sanitizes NUL bytes and unpaired UTF-16 surrogates in job payloads before Postgres jsonb writes", async () => {
+  const query = vi.fn().mockResolvedValue({ rows: [] });
+  const store = createWorkerJobStore({ query });
+  const jobId = await store.enqueue("group-incident", {
+    project_id: projectId,
+    normalized_message: "bad\u0000msg \ud800 🚀 \udc00",
+    occurrence_context: { ["key\u0000name"]: "val\ud83d" }
+  });
+  expect(jobId).toMatch(/^[a-f0-9]{64}$/);
+  const serialized = query.mock.calls[0]?.[1]?.[3] as string;
+  expect(serialized).not.toMatch(/\\u0000|\\u[dD][89a-fA-F][0-9a-fA-F]{2}/);
+  expect(JSON.parse(serialized)).toEqual({
+    project_id: projectId,
+    normalized_message: "badmsg \uFFFD 🚀 \uFFFD",
+    occurrence_context: { keyname: "val\uFFFD" }
+  });
+
+  // Batch enqueue applies the same sanitization and produces deterministic identical IDs.
+  const [batchId] = await store.enqueueBatch!([
+    {
+      name: "group-incident",
+      input: {
+        project_id: projectId,
+        normalized_message: "bad\u0000msg \ud800 🚀 \udc00",
+        occurrence_context: { ["key\u0000name"]: "val\ud83d" }
+      }
+    }
+  ]);
+  expect(batchId).toBe(jobId);
+  const batchSerialized = (query.mock.calls[1]?.[1]?.[3] as string[])[0];
+  expect(batchSerialized).toBe(serialized);
+});

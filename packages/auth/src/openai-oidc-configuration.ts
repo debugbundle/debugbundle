@@ -280,7 +280,7 @@ export function buildOpenAiOidcConfiguration(
         defaultResource: () => OPENAI_MCP_RESOURCE,
         getResourceServerInfo: (_ctx: unknown, resource: string) => {
           if (resource !== OPENAI_MCP_RESOURCE) {
-            throw new Error("invalid_target");
+            throw new errors.InvalidTarget("Resource indicator is not allowed.");
           }
           return {
             scope: OPENAI_HOSTED_MCP_SCOPES.join(" "),

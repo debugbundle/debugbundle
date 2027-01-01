@@ -65,7 +65,7 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 - `packages/email` — Provider-agnostic email abstraction (SES/SMTP/local) and templates (`alert-emails.ts`, `index.ts`) for auth, invites, alerts, digests (with conditional noise-management footer), security, billing, Smart Reports, and creator notifications.
 - `packages/billing` — Stripe catalog/config (`stripe-config.ts`), checkout admission, upgrade/plan-change quotes & schedules, and webhook transaction orchestration.
 - `packages/referrals` — Browser-safe commercial/programme policy schemas, signed offer quotes, offer-selection comparison, cash/ledger rules, payout preferences (IBAN, Wise, Revolut, PayPal, US ACH), proof-of-payment evidence contracts, and payout email delivery.
-- `packages/mcp-core` — Shared MCP tool registry, schemas, bounded projections, and OpenAI-safe read-only handlers (used by both `apps/mcp` and `apps/api` without cross-app imports).
+- `packages/mcp-core` — Shared MCP tool registry, schemas, bounded projections, frozen OpenAI read-only handlers, and full-stack Custom Remote MCP catalog/server (52 cloud tools across 9 read + 5 opt-in write scopes, used by both `apps/mcp` and `apps/api` without cross-app imports).
 
 ### Shared Clients & Developer Tooling
 
@@ -89,7 +89,7 @@ Ignored local companion directories (not committed to core): `sdks/` (standalone
 
 ### Custom Remote MCP Flow
 
-- **Unified & Custom Remote MCP (`https://mcp.debugbundle.com/mcp`, alias `/custom`, `CUSTOM_MCP_ENABLED`):** When `CUSTOM_MCP_ENABLED=true` (and `UNIFIED_MCP_AUTH_ENABLED` is not `"false"`), `https://api.debugbundle.com/oauth/*` multiplexes by `client_id` / token prefix (OpenAI CIMD → `oidc-provider`; DCR/manual `dbundle_oc_*` clients → `apps/api/src/custom-oauth-http.ts` + `custom_oauth_*` tables in `packages/storage`) and `POST https://mcp.debugbundle.com/mcp` dispatches by Bearer token prefix (OpenAI JWT → OpenAI verifier; `dbundle_oauth_*` / scoped `dbundle_mem_*` / single-project `dbundle_agent_*` → `apps/api/src/custom-mcp-http.ts`). The `/custom` and `/custom-oauth/*` paths remain live as backwards-compatible aliases. Managed in the dashboard via `/mcp` (`apps/web/src/pages/mcp-page.tsx`) and `apps/api/src/routes/custom-mcp-management.ts`.
+- **Unified & Custom Remote MCP (`https://mcp.debugbundle.com/mcp`, alias `/custom`, `CUSTOM_MCP_ENABLED`):** When `CUSTOM_MCP_ENABLED=true` (and `UNIFIED_MCP_AUTH_ENABLED` is not `"false"`), `https://api.debugbundle.com/oauth/*` multiplexes by `client_id` / token prefix (OpenAI CIMD → `oidc-provider`; DCR/manual `dbundle_oc_*` clients → `apps/api/src/custom-oauth-http.ts` + `custom_oauth_*` tables in `packages/storage`) and `POST https://mcp.debugbundle.com/mcp` dispatches by Bearer token prefix (OpenAI JWT → OpenAI verifier; `dbundle_oauth_*` / scoped `dbundle_mem_*` / single-project `dbundle_agent_*` → `apps/api/src/custom-mcp-http.ts` + modular `custom-mcp-read-operations.ts` / `custom-mcp-write-*.ts`). Custom Remote MCP supports 9 read scopes (39 read tools, default on consent) plus 5 opt-in write scopes (13 consolidated management tools, 52 total), enforcing live role/policy checks, `SEC-27` SSRF guardrails, `SEC-24` audit logs, and live `custom_oauth` `ProjectJobInitiator` verification in workers. The `/custom` and `/custom-oauth/*` paths remain live as backwards-compatible aliases. Managed in the dashboard via `/mcp` (`apps/web/src/pages/mcp-page.tsx`) and `apps/api/src/routes/custom-mcp-management.ts`.
 
 ### Local Development & Preview Tooling
 

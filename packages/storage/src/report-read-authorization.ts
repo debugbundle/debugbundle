@@ -12,23 +12,14 @@ import { isOpenAiOAuthGrantActive } from "./openai-oauth-store.js";
 import { isCustomOAuthGrantActive } from "./custom-mcp-oauth-store-types.js";
 import type { Queryable } from "./types.js";
 
-/** OAuth readers stay distinct from browser sessions/member credentials and
- * never become report initiators, recipients or durable job authorities. */
+/** OpenAI OAuth readers stay distinct from durable job authorities. Custom OAuth
+ * read checks still enforce active grant + unscoped project boundaries. */
 export const ReportReadInitiatorSchema = z.union([
   ProjectJobInitiatorSchema,
   z
     .object({
       version: z.literal(1),
       kind: z.literal("openai_oauth"),
-      user_id: z.uuid(),
-      grant_id: z.uuid(),
-      organization_id: z.uuid()
-    })
-    .strict(),
-  z
-    .object({
-      version: z.literal(1),
-      kind: z.literal("custom_oauth"),
       user_id: z.uuid(),
       grant_id: z.uuid(),
       organization_id: z.uuid()

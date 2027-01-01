@@ -1,3 +1,7 @@
+import {
+  sanitizeNullableUnicodeText,
+  sanitizeUnicodeText
+} from "../../event-normalizer/src/unicode-safety.js";
 import { defineStorageSchemaMigration } from "./schema-migration-definition.js";
 import type { Queryable } from "./types.js";
 
@@ -121,7 +125,10 @@ const DEFAULT_CONTEXT_EVENT_TTL_DAYS = 14;
 export function createIncidentContextEventStore(db: Queryable): IncidentContextEventStore {
   return {
     async record(input): Promise<void> {
-      const ttlDays = Math.max(1, Math.min(90, Math.trunc(input.ttl_days ?? DEFAULT_CONTEXT_EVENT_TTL_DAYS)));
+      const ttlDays = Math.max(
+        1,
+        Math.min(90, Math.trunc(input.ttl_days ?? DEFAULT_CONTEXT_EVENT_TTL_DAYS))
+      );
       const occurredMs = Date.parse(input.occurred_at);
       const baseMs = Number.isFinite(occurredMs) ? occurredMs : Date.now();
       const expiresAt = new Date(baseMs + ttlDays * 86_400_000).toISOString();
@@ -145,12 +152,12 @@ export function createIncidentContextEventStore(db: Queryable): IncidentContextE
         [
           input.event_id,
           input.project_id,
-          input.environment,
-          input.service_name,
-          input.event_type,
-          input.trace_id ?? null,
-          input.request_id ?? null,
-          input.object_key,
+          sanitizeUnicodeText(input.environment),
+          sanitizeUnicodeText(input.service_name),
+          sanitizeUnicodeText(input.event_type),
+          sanitizeNullableUnicodeText(input.trace_id),
+          sanitizeNullableUnicodeText(input.request_id),
+          sanitizeUnicodeText(input.object_key),
           input.occurred_at,
           expiresAt
         ]

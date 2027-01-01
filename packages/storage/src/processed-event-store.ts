@@ -1,3 +1,4 @@
+import { sanitizeUnicodeText } from "../../event-normalizer/src/unicode-safety.js";
 import type { Queryable } from "./types.js";
 
 export interface ProcessedEventStore {
@@ -33,9 +34,9 @@ export function createProcessedEventStore(db: Queryable): ProcessedEventStore {
         [
           input.event_id,
           input.project_id,
-          input.event_type,
-          input.fingerprint,
-          input.normalized_message
+          sanitizeUnicodeText(input.event_type),
+          sanitizeUnicodeText(input.fingerprint),
+          sanitizeUnicodeText(input.normalized_message)
         ]
       );
       return { inserted: result.rows.length > 0 };

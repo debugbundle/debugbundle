@@ -50,6 +50,7 @@ export interface VerifiedCustomOAuthAccessToken {
   clientName: string;
   userId: string;
   organizationId: string;
+  organizationRole?: "owner" | "admin" | "member";
   scopes: string[];
   projectIds: string[] | null;
   expiresAt: number;

@@ -1,3 +1,4 @@
+import { sanitizeUnicodeText } from "../../event-normalizer/src/unicode-safety.js";
 import { normalizeResourceRoute } from "../../shared-types/src/browser-resource-routes.js";
 import { runInTransaction } from "./transaction.js";
 import { randomUUID } from "node:crypto";
@@ -37,11 +38,20 @@ export function createMetadataGrouping(
 > {
   return {
     async upsertIncident(input: UpsertIncidentInput): Promise<UpsertIncidentResult> {
+      const safeServiceName = sanitizeUnicodeText(input.service_name);
+      const safeEnvironment = sanitizeUnicodeText(input.environment);
+      const safeFingerprint = sanitizeUnicodeText(input.fingerprint);
+      const safeFingerprintVersion = sanitizeUnicodeText(input.fingerprint_version);
+      const safeTitle = sanitizeUnicodeText(input.title);
+      const safeEventReleaseVersion =
+        typeof input.event_release_version === "string"
+          ? sanitizeUnicodeText(input.event_release_version)
+          : input.event_release_version;
       const serviceId = await getOrCreateServiceId(
         db,
         input.project_id,
-        input.service_name,
-        input.environment
+        safeServiceName,
+        safeEnvironment
       );
 
       if (input.event_type === "deploy_metadata" && input.deploy_metadata !== undefined) {
@@ -50,17 +60,17 @@ export function createMetadataGrouping(
           event_id: input.event_id,
           project_id: input.project_id,
           service_id: serviceId,
-          environment: input.environment,
-          commit_sha: input.deploy_metadata.commit_sha,
-          version: input.deploy_metadata.version,
-          branch: input.deploy_metadata.branch,
+          environment: safeEnvironment,
+          commit_sha: sanitizeUnicodeText(input.deploy_metadata.commit_sha),
+          version: sanitizeUnicodeText(input.deploy_metadata.version),
+          branch: sanitizeUnicodeText(input.deploy_metadata.branch),
           deployed_at: input.deploy_metadata.deployed_at
         });
       }
 
       const matchedFields =
         input.matched_fields !== undefined && input.matched_fields.length > 0
-          ? input.matched_fields
+          ? input.matched_fields.map((field) => sanitizeUnicodeText(field))
           : ["normalized_message"];
       const existingIncidentResult = await db.query<{
         id: string;
@@ -85,11 +95,11 @@ export function createMetadataGrouping(
             AND fingerprint = $4
           LIMIT 1
         `,
-        [input.project_id, input.environment, serviceId, input.fingerprint]
+        [input.project_id, safeEnvironment, serviceId, safeFingerprint]
       );
 
       let existingIncident = existingIncidentResult.rows[0] ?? null;
-      let effectiveFingerprint = input.fingerprint;
+      let effectiveFingerprint = safeFingerprint;
 
       // Cross-version alias continuity: when a newer fingerprint version rolls out,
       // attach to an existing incident matching a legacy fingerprint alias instead
@@ -99,9 +109,10 @@ export function createMetadataGrouping(
         input.fingerprint_aliases !== undefined &&
         input.fingerprint_aliases.length > 0
       ) {
-        const aliases = input.fingerprint_aliases.filter(
-          (alias) => typeof alias === "string" && alias.length > 0 && alias !== input.fingerprint
-        );
+        const aliases = input.fingerprint_aliases
+          .filter((alias) => typeof alias === "string")
+          .map((alias) => sanitizeUnicodeText(alias))
+          .filter((alias) => alias.length > 0 && alias !== safeFingerprint);
         if (aliases.length > 0) {
           const aliasResult = await db.query<{
             id: string;
@@ -127,7 +138,7 @@ export function createMetadataGrouping(
               ORDER BY last_seen_at DESC, id DESC
               LIMIT 1
             `,
-            [input.project_id, input.environment, serviceId, aliases]
+            [input.project_id, safeEnvironment, serviceId, aliases]
           );
           if (aliasResult.rows[0] !== undefined) {
             existingIncident = aliasResult.rows[0];
@@ -220,9 +231,9 @@ export function createMetadataGrouping(
         !duplicateEvent &&
         typeof existingIncident.last_resolved_deploy_version === "string" &&
         existingIncident.last_resolved_deploy_version.length > 0 &&
-        typeof input.event_release_version === "string" &&
-        input.event_release_version.length > 0 &&
-        input.event_release_version !== existingIncident.last_resolved_deploy_version &&
+        typeof safeEventReleaseVersion === "string" &&
+        safeEventReleaseVersion.length > 0 &&
+        safeEventReleaseVersion !== existingIncident.last_resolved_deploy_version &&
         typeof existingIncident.resolved_at === "string" &&
         existingIncident.resolved_at.length > 0
       ) {
@@ -241,8 +252,8 @@ export function createMetadataGrouping(
           [
             input.project_id,
             serviceId,
-            input.environment,
-            input.event_release_version,
+            safeEnvironment,
+            safeEventReleaseVersion,
             existingIncident.resolved_at
           ]
         );
@@ -261,7 +272,7 @@ export function createMetadataGrouping(
             db,
             project_id: input.project_id,
             service_id: serviceId,
-            environment: input.environment,
+            environment: safeEnvironment,
             occurred_at: input.occurred_at
           })
         : null;
@@ -390,10 +401,10 @@ export function createMetadataGrouping(
           randomUUID(),
           input.project_id,
           serviceId,
-          input.environment,
+          safeEnvironment,
           effectiveFingerprint,
-          input.fingerprint_version,
-          input.title,
+          safeFingerprintVersion,
+          safeTitle,
           input.severity,
           input.occurred_at,
           regressionDeploy?.deployment_id ?? null,
@@ -516,12 +527,14 @@ export function createMetadataGrouping(
         [
           input.incident_id,
           input.event_id,
-          input.event_type,
+          sanitizeUnicodeText(input.event_type),
           input.event_class ?? "context_signal",
           input.occurred_at,
           input.is_sampled,
-          input.level ?? null,
-          normalizeResourceRoute(input.resource_route)
+          input.level == null ? null : sanitizeUnicodeText(input.level),
+          normalizeResourceRoute(
+            input.resource_route == null ? null : sanitizeUnicodeText(input.resource_route)
+          )
         ]
       );
     },

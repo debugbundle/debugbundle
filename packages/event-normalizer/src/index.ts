@@ -33,6 +33,12 @@ import {
 export { sanitizeEvent } from "./event-privacy.js";
 export { protectAnalyticsEvent } from "./analytics-privacy.js";
 export { parseStoredEvent } from "./stored-event.js";
+export {
+  sanitizeNullableUnicodeText,
+  sanitizeUnicodeText,
+  sanitizeUnicodeValue
+} from "./unicode-safety.js";
+import { sanitizeUnicodeText } from "./unicode-safety.js";
 import { deriveNormalizedIncidentTitle } from "./incident-title.js";
 export {
   deriveIncidentTitle,
@@ -516,12 +522,13 @@ function normalizeMessage(
   version: FingerprintVersion,
   errorType: string | null = null
 ): string {
-  const knownDatabaseMessage = normalizeKnownDatabaseMessage(message);
+  const cleanMessage = sanitizeUnicodeText(message);
+  const knownDatabaseMessage = normalizeKnownDatabaseMessage(cleanMessage);
   if (knownDatabaseMessage !== null) {
     return knownDatabaseMessage;
   }
 
-  const base = version === "v1" ? message : normalizeJavaTimerMessage(message);
+  const base = version === "v1" ? cleanMessage : normalizeJavaTimerMessage(cleanMessage);
   const engineNormalized =
     version === CROSS_RUNTIME_FINGERPRINT_VERSION
       ? normalizeCrossEngineJsMessage(errorType, base)
@@ -705,7 +712,10 @@ export function normalizeEvent(
   }
 
   if (event.event_type === "request_event") {
-    const routeTemplate = normalizeRoute(event.payload.route_template ?? event.payload.path, version);
+    const routeTemplate = normalizeRoute(
+      event.payload.route_template ?? event.payload.path,
+      version
+    );
     const normalizedMessage = `request ${event.payload.method} ${routeTemplate ?? "/"}`;
     const incidentTitle = deriveNormalizedIncidentTitle({
       event,
@@ -773,7 +783,10 @@ export function normalizeEvent(
       browserEvent?.opaque === true
         ? []
         : isV5
-          ? selectCrossRuntimeTopFrames(event.payload.stack, runtime === "unknown" ? "browser" : runtime)
+          ? selectCrossRuntimeTopFrames(
+              event.payload.stack,
+              runtime === "unknown" ? "browser" : runtime
+            )
           : selectTopFrames(event.payload.stack);
     const resource = describeBrowserResource(browserEvent);
     const concreteResource =

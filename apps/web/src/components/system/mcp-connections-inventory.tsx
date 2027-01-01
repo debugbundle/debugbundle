@@ -7,10 +7,12 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import type { OpenAiConnectionRecord, OpenAiProductScope } from "../../lib/api-types.js";
-import type {
-  CustomMcpConnectionRecord,
-  CustomMcpOAuthClientRecord
+import type { OpenAiConnectionRecord } from "../../lib/api-types.js";
+import {
+  isCustomMcpWriteScope,
+  type CustomMcpConnectionRecord,
+  type CustomMcpOAuthClientRecord,
+  type CustomMcpScope
 } from "../../lib/custom-mcp-api.js";
 import {
   AlertDialog,
@@ -32,14 +34,21 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { TablePlaceholder } from "./loading-placeholders.js";
 import { ResourceEmptyState } from "./resource-empty-state.js";
 
-const SCOPE_NAMES: Record<OpenAiProductScope, string> = {
+const SCOPE_NAMES: Record<CustomMcpScope, string> = {
   "debugbundle:projects:read": "Projects",
   "debugbundle:incidents:read": "Incidents",
   "debugbundle:artifacts:read": "Artifacts",
   "debugbundle:improvements:read": "Improvements",
   "debugbundle:analytics:read": "Analytics",
   "debugbundle:reports:read": "Saved reports",
-  "debugbundle:health:read": "Health"
+  "debugbundle:health:read": "Health",
+  "debugbundle:security:read": "Security",
+  "debugbundle:automation:read": "Automation",
+  "debugbundle:incidents:write": "Manage incidents & probes",
+  "debugbundle:security:write": "Triage security",
+  "debugbundle:monitoring:write": "Manage monitoring",
+  "debugbundle:automation:write": "Manage automation",
+  "debugbundle:reports:write": "Manage reports"
 };
 
 export interface UnifiedAssistantConnection {
@@ -47,7 +56,7 @@ export interface UnifiedAssistantConnection {
   grant_id: string;
   client_name: string;
   organization_name: string;
-  product_scopes: OpenAiProductScope[];
+  product_scopes: CustomMcpScope[];
   project_ids: string[] | null;
   consented_at: string;
   expires_at: string;
@@ -58,10 +67,57 @@ function formatDate(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(value));
 }
 
-function scopeSummary(scopes: OpenAiProductScope[]): string {
-  return scopes.length === 0
-    ? "Identity only"
-    : scopes.map((scope) => SCOPE_NAMES[scope]).join(", ");
+function hasWriteAccess(scopes: readonly CustomMcpScope[]): boolean {
+  return scopes.some((scope) => isCustomMcpWriteScope(scope));
+}
+
+function splitScopeLabels(scopes: CustomMcpScope[]): {
+  readLabels: string[];
+  writeLabels: string[];
+} {
+  return {
+    readLabels: scopes
+      .filter((scope) => !isCustomMcpWriteScope(scope))
+      .map((scope) => SCOPE_NAMES[scope] ?? scope),
+    writeLabels: scopes
+      .filter((scope) => isCustomMcpWriteScope(scope))
+      .map((scope) => SCOPE_NAMES[scope] ?? scope)
+  };
+}
+
+function ScopeAccessDetails({
+  scopes,
+  projectIds
+}: {
+  scopes: CustomMcpScope[];
+  projectIds: string[] | null;
+}): JSX.Element {
+  const { readLabels, writeLabels } = splitScopeLabels(scopes);
+  return (
+    <div className="flex flex-col gap-0.5">
+      {readLabels.length === 0 && writeLabels.length === 0 ? (
+        <p>Identity only</p>
+      ) : (
+        <>
+          {readLabels.length > 0 ? (
+            <p>
+              {writeLabels.length > 0 ? (
+                <span className="font-medium text-muted-foreground">Read: </span>
+              ) : null}
+              {readLabels.join(", ")}
+            </p>
+          ) : null}
+          {writeLabels.length > 0 ? (
+            <p>
+              <span className="font-medium text-muted-foreground">Manage: </span>
+              {writeLabels.join(", ")}
+            </p>
+          ) : null}
+        </>
+      )}
+      <p className="text-xs text-muted-foreground">{projectScopeLabel(projectIds)}</p>
+    </div>
+  );
 }
 
 function projectScopeLabel(projectIds: string[] | null): string {
@@ -103,8 +159,11 @@ function RevokeConnectionDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Revoke {connection.client_name} access?</AlertDialogTitle>
           <AlertDialogDescription>
-            This immediately stops {connection.client_name} from reading DebugBundle data using this
-            connection. It does not delete any DebugBundle records.
+            This immediately stops {connection.client_name} from{" "}
+            {hasWriteAccess(connection.product_scopes)
+              ? "reading or managing DebugBundle data"
+              : "reading DebugBundle data"}{" "}
+            using this connection. It does not delete any DebugBundle records.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -209,14 +268,21 @@ function ConnectionRows({
                       <Badge variant="outline">
                         {connection.source === "openai" ? "OpenAI Plugin" : "Custom MCP"}
                       </Badge>
+                      <Badge
+                        variant={
+                          hasWriteAccess(connection.product_scopes) ? "secondary" : "outline"
+                        }
+                      >
+                        {hasWriteAccess(connection.product_scopes) ? "Read & manage" : "Read-only"}
+                      </Badge>
                     </div>
                     <p className="text-muted-foreground">{connection.organization_name}</p>
                   </TableCell>
                   <TableCell className="max-w-64 whitespace-normal">
-                    <p>{scopeSummary(connection.product_scopes)}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {projectScopeLabel(connection.project_ids)}
-                    </p>
+                    <ScopeAccessDetails
+                      scopes={connection.product_scopes}
+                      projectIds={connection.project_ids}
+                    />
                   </TableCell>
                   <TableCell>
                     <p>{formatDate(connection.consented_at)}</p>
@@ -258,6 +324,11 @@ function ConnectionRows({
                     <Badge variant="outline">
                       {connection.source === "openai" ? "OpenAI Plugin" : "Custom MCP"}
                     </Badge>
+                    <Badge
+                      variant={hasWriteAccess(connection.product_scopes) ? "secondary" : "outline"}
+                    >
+                      {hasWriteAccess(connection.product_scopes) ? "Read & manage" : "Read-only"}
+                    </Badge>
                   </div>
                   <p className="text-muted-foreground">{connection.organization_name}</p>
                 </div>
@@ -267,8 +338,10 @@ function ConnectionRows({
                 <div>
                   <dt className="text-muted-foreground">Access</dt>
                   <dd>
-                    {scopeSummary(connection.product_scopes)} &middot;{" "}
-                    {projectScopeLabel(connection.project_ids)}
+                    <ScopeAccessDetails
+                      scopes={connection.product_scopes}
+                      projectIds={connection.project_ids}
+                    />
                   </dd>
                 </div>
                 <div>

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sanitizeUnicodeText } from "../../event-normalizer/src/unicode-safety.js";
 import {
   EvidenceReferenceSchema,
   type EventClass,
@@ -97,14 +98,9 @@ export function createEvidenceContextStore(db: Queryable): {
       const sessionHash = hash(projectId, "session", event.correlation?.session_id);
       const traceHash = hash(projectId, "trace", event.correlation?.trace_id);
       if (scope.kind === "page" && sessionHash === null) return;
-      await lock(db, [
-        projectId,
-        event.service.name,
-        event.service.environment,
-        failureHash,
-        scope.kind,
-        scopeHash
-      ]);
+      const serviceName = sanitizeUnicodeText(event.service.name);
+      const environment = sanitizeUnicodeText(event.service.environment);
+      await lock(db, [projectId, serviceName, environment, failureHash, scope.kind, scopeHash]);
       const kind = diagnostic?.kind ?? "failure";
       const result = await db.query<{ event_id: string }>(
         `INSERT INTO evidence_context_events
@@ -114,8 +110,8 @@ export function createEvidenceContextStore(db: Queryable): {
         [
           event.event_id,
           projectId,
-          event.service.name,
-          event.service.environment,
+          serviceName,
+          environment,
           kind,
           event.occurred_at,
           receivedAt,
@@ -137,8 +133,8 @@ export function createEvidenceContextStore(db: Queryable): {
       ORDER BY occurred_at,event_id OFFSET $8)`,
         [
           projectId,
-          event.service.name,
-          event.service.environment,
+          serviceName,
+          environment,
           failureHash,
           scope.kind,
           scopeHash,
@@ -171,8 +167,8 @@ export function createEvidenceContextStore(db: Queryable): {
       ORDER BY i.id LIMIT 50`,
         [
           projectId,
-          event.service.name,
-          event.service.environment,
+          serviceName,
+          environment,
           failureHash,
           scope.kind,
           scopeHash,

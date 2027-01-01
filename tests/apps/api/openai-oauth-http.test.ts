@@ -926,4 +926,72 @@ describe("OpenAI OAuth HTTP boundary", () => {
     expect(completed.statusCode).toBe(400);
     expect(completed.json()).toEqual({ error: "oauth_interaction_invalid" });
   });
+
+  it("returns invalid_target instead of HTTP 500 when /oauth/authorize receives a disallowed resource", async () => {
+    const pair = await generateKeyPair("RS256", { extractable: true });
+    const privateJwk = await exportJWK(pair.privateKey);
+    const memory = createInMemoryProviderAdapter();
+    const monitor = vi.fn();
+    const authorizationProvider = createOpenAiOidcProvider({
+      adapter: memory.Adapter,
+      cimdCache: {
+        getOpenAiCimdResponse: vi.fn(async () => undefined),
+        setOpenAiCimdResponse: vi.fn(async () => undefined)
+      },
+      jwks: { keys: [{ ...privateJwk, kid: "provider-key", alg: "RS256", use: "sig" }] },
+      cookieKeys: [
+        "new-cookie-key-at-least-thirty-two-bytes",
+        "old-cookie-key-at-least-thirty-two-bytes"
+      ],
+      findVerifiedAccount: vi.fn(),
+      claimClientAssertionJti: vi.fn(async () => true),
+      resolveGrantClaims: vi.fn(),
+      fetchImpl: vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              client_id: "https://chatgpt.com/oauth/client.json",
+              redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+              token_endpoint_auth_method: "private_key_jwt",
+              grant_types: ["authorization_code", "refresh_token"],
+              response_types: ["code"],
+              client_name: "ChatGPT",
+              token_endpoint_auth_signing_alg: "RS256",
+              jwks_uri: "https://chatgpt.com/oauth/jwks.json"
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          )
+      ) as typeof fetch
+    });
+    const app = Fastify();
+    apps.push(app);
+    registerOpenAiOAuthHttpRoutes(app, {
+      expectedHost: "api.debugbundle.com",
+      provider: authorizationProvider,
+      operationalMonitor: monitor
+    });
+    const query = new URLSearchParams({
+      client_id: "https://chatgpt.com/oauth/client.json",
+      response_type: "code",
+      redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+      scope: "openid email debugbundle:projects:read",
+      resource: "https://mcp.debugbundle.com/mcp",
+      code_challenge: "a".repeat(43),
+      code_challenge_method: "S256",
+      state: "disallowed-resource-state"
+    });
+    const response = await app.inject({
+      method: "GET",
+      url: `/oauth/authorize?${query.toString()}`,
+      headers: CANONICAL_HEADERS
+    });
+    expect(response.statusCode).toBe(303);
+    const redirected = new URL(response.headers.location!);
+    expect(`${redirected.origin}${redirected.pathname}`).toBe(
+      "https://chatgpt.com/connector_platform_oauth_redirect"
+    );
+    expect(redirected.searchParams.get("error")).toBe("invalid_target");
+    expect(redirected.searchParams.get("state")).toBe("disallowed-resource-state");
+    expect(monitor).not.toHaveBeenCalled();
+  });
 });

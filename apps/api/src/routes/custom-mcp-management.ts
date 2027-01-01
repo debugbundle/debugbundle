@@ -2,9 +2,13 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import {
+  CUSTOM_MCP_READ_SCOPES,
   CUSTOM_MCP_RESOURCE,
   CUSTOM_MCP_SCOPES,
+  CUSTOM_MCP_WRITE_SCOPES,
   UNIFIED_MCP_ENDPOINT,
+  isCustomMcpOrgWideScope,
+  isCustomMcpWriteScope,
   validateCustomOAuthRedirectUri
 } from "../../../../packages/auth/src/index.js";
 import type { CustomMcpOAuthStore } from "../../../../packages/storage/src/index.js";
@@ -300,6 +304,10 @@ export function registerCustomMcpManagementRoutes(
           client_type: interaction.clientType,
           redirect_host: redirectHostOf(interaction.redirectUri),
           requested_scopes: interaction.scopes,
+          available_scopes: {
+            read: [...CUSTOM_MCP_READ_SCOPES],
+            write: [...CUSTOM_MCP_WRITE_SCOPES]
+          },
           expires_at: interaction.expiresAt,
           authentication_required: true
         }
@@ -324,7 +332,8 @@ export function registerCustomMcpManagementRoutes(
       (await dependencies.projectManagement?.listProjectsForUser?.({
         user_id: session.user_id,
         now: new Date().toISOString(),
-        limit: 200
+        limit: 200,
+        include_organization_grants: true
       })) ?? [];
     const projects = listedProjects
       .filter(
@@ -346,6 +355,10 @@ export function registerCustomMcpManagementRoutes(
         redirect_host: redirectHostOf(interaction.redirectUri),
         organization_name: organizationName,
         requested_scopes: interaction.scopes,
+        available_scopes: {
+          read: [...CUSTOM_MCP_READ_SCOPES],
+          write: [...CUSTOM_MCP_WRITE_SCOPES]
+        },
         projects,
         expires_at: interaction.expiresAt,
         authentication_required: false
@@ -406,15 +419,6 @@ export function registerCustomMcpManagementRoutes(
       return reply.status(403).send({ error: "custom_oauth_client_owner_mismatch" });
     }
 
-    const requestedScopes = body.data.scopes ?? interaction.scopes;
-    const allowedRequested = new Set(interaction.scopes);
-    const selectedScopes = [...new Set(requestedScopes)].filter((scope) =>
-      allowedRequested.has(scope)
-    );
-    if (selectedScopes.length === 0) {
-      return reply.status(400).send({ error: "custom_oauth_scopes_invalid" });
-    }
-
     let approvedProjectIds: string[] | null = null;
     if (body.data.project_ids !== undefined && body.data.project_ids !== null) {
       const uniqueIds = [...new Set(body.data.project_ids)];
@@ -425,7 +429,8 @@ export function registerCustomMcpManagementRoutes(
       for (const projectId of uniqueIds) {
         const access = await projectManagement.resolveProjectAccessForUser({
           user_id: session.user_id,
-          project_id: projectId
+          project_id: projectId,
+          include_organization_grants: true
         });
         if (
           access === null ||
@@ -436,6 +441,16 @@ export function registerCustomMcpManagementRoutes(
         }
       }
       approvedProjectIds = uniqueIds;
+    }
+
+    const validScopeSet = new Set<string>(CUSTOM_MCP_SCOPES);
+    const chosenScopes = body.data.scopes ?? interaction.scopes;
+    const selectedScopes = [...new Set(chosenScopes)].filter(
+      (scope) =>
+        validScopeSet.has(scope) && (approvedProjectIds === null || !isCustomMcpOrgWideScope(scope))
+    );
+    if (selectedScopes.length === 0) {
+      return reply.status(400).send({ error: "custom_oauth_scopes_invalid" });
     }
 
     const approved = await store.consumeInteractionAndApprove({
@@ -461,6 +476,7 @@ export function registerCustomMcpManagementRoutes(
       metadata: {
         client_type: interaction.clientType,
         scope_count: selectedScopes.length,
+        write_scope_count: selectedScopes.filter((scope) => isCustomMcpWriteScope(scope)).length,
         project_scoped: approvedProjectIds !== null
       }
     });

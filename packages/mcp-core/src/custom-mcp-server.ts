@@ -9,8 +9,10 @@ import { z } from "zod";
 
 import {
   customMcpBearerChallenge,
-  isAllowedCustomMcpResource
+  isAllowedCustomMcpResource,
+  isCustomMcpWriteScope
 } from "../../auth/src/custom-mcp-oauth.js";
+import { sanitizeTelemetry } from "../../redaction/src/index.js";
 import {
   OPENAI_TOOL_CATALOG,
   getOpenAiToolSchemas,
@@ -26,6 +28,12 @@ import {
   type OpenAiMcpPrincipal
 } from "./openai-hosted-handlers.js";
 import { isOpenAiReportTool } from "./openai-report-contract.js";
+import {
+  CUSTOM_EXTENDED_TOOL_CATALOG,
+  customExtendedToolToSdkTool,
+  getCustomExtendedTool,
+  type CustomExtendedToolName
+} from "./custom-mcp-catalog.js";
 
 export const AGENT_READ_HOSTED_TOOL_NAMES = [
   "agent_project_summary",
@@ -44,6 +52,30 @@ export type CustomHostedAgentOperations = Record<
     input: Record<string, unknown>;
   }) => Promise<Record<string, unknown>>
 >;
+
+export type CustomHostedExtendedOperation = (input: {
+  principal: OpenAiMcpPrincipal;
+  input: Record<string, unknown>;
+}) => Promise<Record<string, unknown>>;
+
+export type CustomHostedExtendedOperations = Partial<
+  Record<CustomExtendedToolName, CustomHostedExtendedOperation>
+>;
+
+/** Structured safe domain error surfaced as a sanitized MCP tool error code. */
+export class CustomMcpToolError extends Error {
+  readonly code: string;
+  readonly detail?: string;
+
+  constructor(code: string, detail?: string) {
+    super(detail ?? code);
+    this.name = "CustomMcpToolError";
+    this.code = code;
+    if (detail !== undefined) {
+      this.detail = detail;
+    }
+  }
+}
 
 const projectIdSchema = z.string().guid();
 const incidentIdSchema = z.string().guid();
@@ -80,6 +112,8 @@ const AGENT_READ_ANNOTATIONS = {
   destructiveHint: false,
   idempotentHint: true
 } as const;
+
+const MAX_EXTENDED_OUTPUT_BYTES = 512 * 1024;
 
 function parseAllowedProjectIds(raw: unknown): readonly string[] | null {
   if (raw === undefined || raw === null) {
@@ -158,11 +192,12 @@ function customAuthChallengeForError(error: unknown, metadataUrl?: string): stri
   return undefined;
 }
 
-function toolError(code: string, authChallenge?: string): CallToolResult {
+function toolError(code: string, authChallenge?: string, detail?: string): CallToolResult {
+  const payload = detail === undefined ? { error: code } : { error: code, message: detail };
   return {
     isError: true,
     ...(authChallenge === undefined ? {} : { _meta: { "mcp/www_authenticate": [authChallenge] } }),
-    content: [{ type: "text", text: JSON.stringify({ error: code }) }]
+    content: [{ type: "text", text: JSON.stringify(payload) }]
   };
 }
 
@@ -188,20 +223,29 @@ function wrapWithTimeout<TArgs extends unknown[], TResult>(
   };
 }
 
+function buildServerInstructions(hasWriteScopes: boolean): string {
+  if (hasWriteScopes) {
+    return "Hosted DebugBundle MCP server (read and management enabled for approved scopes). Prefer sequential calls; at most 2 concurrent calls per connection. Inspect projects, incidents, security findings, health checks, or settings before mutating state. All management actions enforce your role permissions and are audit logged. On HTTP 429 or 503 honor Retry-After and reduce concurrency.";
+  }
+  return "Read-only hosted DebugBundle MCP server. Prefer sequential calls; at most 2 concurrent calls per connection. Start with list_projects and list_incidents, then get_incident_context for selected incidents; avoid fetching duplicate evidence with get_bundle or get_reproduction unless needed. On HTTP 429 or 503 honor Retry-After and reduce concurrency.";
+}
+
 export function createCustomHostedMcpServer(input: {
   mode: "oauth_or_member" | "agent_read";
   operations: OpenAiHostedOperations;
+  extendedOperations?: CustomHostedExtendedOperations;
   agentOperations?: CustomHostedAgentOperations;
   challengeMetadataUrl?: string;
   operationTimeoutMs?: number;
+  grantedScopes?: readonly string[];
   onToolError?: () => void;
 }): Server {
+  const hasWriteScopes = (input.grantedScopes ?? []).some((scope) => isCustomMcpWriteScope(scope));
   const server = new Server(
-    { name: "debugbundle-remote-mcp", version: "1.0.0" },
+    { name: "debugbundle-remote-mcp", version: "2.0.0" },
     {
       capabilities: { tools: {} },
-      instructions:
-        "Read-only hosted DebugBundle MCP server. Prefer sequential calls; at most 2 concurrent calls per connection. Start with list_projects and list_incidents, then get_incident_context for selected incidents; avoid fetching duplicate evidence with get_bundle or get_reproduction unless needed. On HTTP 429 or 503 honor Retry-After and reduce concurrency."
+      instructions: buildServerInstructions(input.mode === "oauth_or_member" && hasWriteScopes)
     }
   );
   const operationTimeoutMs = input.operationTimeoutMs ?? 24_000;
@@ -277,18 +321,37 @@ export function createCustomHostedMcpServer(input: {
   ) as OpenAiHostedOperations;
   const handlers = createOpenAiHostedToolHandlers({ operations: wrappedOperations });
 
+  const wrappedExtended = Object.fromEntries(
+    Object.entries(input.extendedOperations ?? {}).map(([name, operation]) => [
+      name,
+      operation === undefined ? undefined : wrapWithTimeout(operation, operationTimeoutMs)
+    ])
+  ) as CustomHostedExtendedOperations;
+
   server.setRequestHandler(ListToolsRequestSchema, (_request, extra) => {
     const principal = requireCustomPrincipal(extra.authInfo);
     const hasProjectSubset =
       principal.allowedProjectIds !== undefined && principal.allowedProjectIds !== null;
-    const tools = OPENAI_TOOL_CATALOG.filter((tool) => {
+
+    const baseTools = OPENAI_TOOL_CATALOG.filter((tool) => {
       if (isOpenAiReportTool(tool.name) && hasProjectSubset) {
         return false;
       }
       const required = tool.securitySchemes.flatMap((scheme) => scheme.scopes);
       return required.every((scope) => principal.scopes.includes(scope));
     }).map(toolContractToCustomSdkTool);
-    return { tools };
+
+    const extendedTools = CUSTOM_EXTENDED_TOOL_CATALOG.filter((tool) => {
+      if (wrappedExtended[tool.name] === undefined) {
+        return false;
+      }
+      if (tool.orgWideOnly === true && hasProjectSubset) {
+        return false;
+      }
+      return tool.requiredScopes.every((scope) => principal.scopes.includes(scope));
+    }).map(customExtendedToolToSdkTool);
+
+    return { tools: [...baseTools, ...extendedTools] };
   });
 
   server.setRequestHandler(
@@ -296,31 +359,79 @@ export function createCustomHostedMcpServer(input: {
     async (request, extra): Promise<CallToolResult> => {
       try {
         const principal = requireCustomPrincipal(extra.authInfo);
-        const name = request.params.name as OpenAiToolName;
-        const handler = handlers[name];
-        if (handler === undefined) {
+        const rawName = request.params.name;
+        const hasProjectSubset =
+          principal.allowedProjectIds !== undefined && principal.allowedProjectIds !== null;
+
+        const baseHandler = handlers[rawName as OpenAiToolName];
+        if (baseHandler !== undefined) {
+          if (isOpenAiReportTool(rawName) && hasProjectSubset) {
+            input.onToolError?.();
+            return toolError("custom_mcp_reports_project_scoped_denied");
+          }
+          const result = await baseHandler({
+            principal,
+            input: request.params.arguments ?? {}
+          });
+          return {
+            content: result.content,
+            structuredContent: result.structuredContent
+          };
+        }
+
+        const extendedDef = getCustomExtendedTool(rawName);
+        const extendedOp = wrappedExtended[rawName as CustomExtendedToolName];
+        if (extendedDef === undefined || extendedOp === undefined) {
           input.onToolError?.();
           return toolError("custom_mcp_unknown_tool");
         }
+
+        if (extendedDef.orgWideOnly === true && hasProjectSubset) {
+          input.onToolError?.();
+          return toolError("custom_mcp_org_wide_scope_required");
+        }
+        for (const requiredScope of extendedDef.requiredScopes) {
+          if (!principal.scopes.includes(requiredScope)) {
+            throw new OpenAiMcpInsufficientScopeError(requiredScope);
+          }
+        }
+
+        const parsed = extendedDef.inputSchema.safeParse(request.params.arguments ?? {});
+        if (!parsed.success) {
+          input.onToolError?.();
+          return toolError("custom_mcp_invalid_input");
+        }
+
+        const rawOutput = await extendedOp({
+          principal,
+          input: parsed.data as Record<string, unknown>
+        });
+        const sanitized = sanitizeTelemetry(rawOutput, {
+          maxTotalBytes: MAX_EXTENDED_OUTPUT_BYTES
+        });
         if (
-          isOpenAiReportTool(name) &&
-          principal.allowedProjectIds !== undefined &&
-          principal.allowedProjectIds !== null
+          !sanitized.ok ||
+          sanitized.value === null ||
+          typeof sanitized.value !== "object" ||
+          Array.isArray(sanitized.value)
         ) {
           input.onToolError?.();
-          return toolError("custom_mcp_reports_project_scoped_denied");
+          return toolError("custom_mcp_output_redaction_failed");
         }
-        const result = await handler({
-          principal,
-          input: request.params.arguments ?? {}
-        });
+        const structuredContent = sanitized.value as Record<string, unknown>;
         return {
-          content: result.content,
-          structuredContent: result.structuredContent
+          content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+          structuredContent
         };
       } catch (error) {
         input.onToolError?.();
-        return toolError("custom_mcp_tool_error", customAuthChallengeForError(error));
+        if (error instanceof CustomMcpToolError) {
+          return toolError(error.code, undefined, error.detail);
+        }
+        return toolError(
+          "custom_mcp_tool_error",
+          customAuthChallengeForError(error, input.challengeMetadataUrl)
+        );
       }
     }
   );

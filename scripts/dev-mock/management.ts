@@ -6,6 +6,7 @@ import type { createDevMockFixtures, MockRecord } from "./fixtures.js";
 import type { MockResponse } from "./api.js";
 import { base } from "./base.js";
 import { createCustomMcpMocks } from "./custom-mcp.js";
+import { checkoutId, resourceId } from "./storefront.js";
 
 const reply = (body: unknown, status = 200): MockResponse => ({ status, body });
 const missing = (): MockResponse => reply({ error: "mock_record_not_found" }, 404);
@@ -226,6 +227,60 @@ export function createManagementMocks(
       updated_at: now
     }
   ];
+  const alertGroups: Array<{ group: MockRecord; members: MockRecord[] }> = [
+    {
+      group: {
+        group_id: "40000000-0000-4000-8000-000000000001",
+        kind: "direct",
+        project_id: "00000000-0000-4000-8000-000000000001",
+        alert_id: null,
+        root_incident_id: checkoutId,
+        channel: "slack",
+        status: "delivered",
+        member_count: 2,
+        created_at: new Date(Date.parse(now) - 3 * 60000).toISOString(),
+        delivered_at: new Date(Date.parse(now) - 2 * 60000).toISOString()
+      },
+      members: [
+        {
+          incident_id: checkoutId,
+          condition_type: "severity_threshold",
+          created_at: new Date(Date.parse(now) - 3 * 60000).toISOString()
+        },
+        {
+          incident_id: resourceId,
+          condition_type: "severity_threshold",
+          created_at: new Date(Date.parse(now) - 3 * 60000).toISOString()
+        }
+      ]
+    },
+    {
+      group: {
+        group_id: "40000000-0000-4000-8000-000000000002",
+        kind: "email_digest",
+        project_id: "00000000-0000-4000-8000-000000000001",
+        alert_id: null,
+        root_incident_id: checkoutId,
+        channel: "email",
+        status: "delivered",
+        member_count: 2,
+        created_at: new Date(Date.parse(now) - 48 * 60000).toISOString(),
+        delivered_at: new Date(Date.parse(now) - 45 * 60000).toISOString()
+      },
+      members: [
+        {
+          incident_id: checkoutId,
+          condition_type: "new_incident",
+          created_at: new Date(Date.parse(now) - 48 * 60000).toISOString()
+        },
+        {
+          incident_id: resourceId,
+          condition_type: "new_incident",
+          created_at: new Date(Date.parse(now) - 46 * 60000).toISOString()
+        }
+      ]
+    }
+  ];
   const connections: MockRecord[] = [
     {
       grant_id: "mock_openai",
@@ -277,7 +332,23 @@ export function createManagementMocks(
       }
       return missing();
     }
-    if (read && path === "/v1/alert-groups") return reply({ groups: [], next_cursor: null });
+    if (read && path === "/v1/alert-groups") {
+      const matched = projectId
+        ? alertGroups.filter((entry) => entry.group["project_id"] === projectId)
+        : alertGroups;
+      return reply({ groups: matched.map((entry) => entry.group), next_cursor: null });
+    }
+    const alertGroupDetail = /^\/v1\/alert-groups\/(direct|email_digest)\/([^/]+)$/.exec(path);
+    if (read && alertGroupDetail) {
+      const entry = alertGroups.find(
+        (candidate) =>
+          candidate.group["kind"] === alertGroupDetail[1] &&
+          candidate.group["group_id"] === alertGroupDetail[2] &&
+          (!projectId || candidate.group["project_id"] === projectId)
+      );
+      if (!entry) return missing();
+      return reply({ group: entry.group, members: entry.members, next_cursor: null });
+    }
     if (read && path === "/v1/auth/session")
       return reply({ session: signedIn ? data.session : null });
     if (method === "POST" && path === "/v1/auth/logout") {

@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 import {
   AGENT_TOKEN_PREFIX,
+  CUSTOM_MCP_READ_SCOPES,
   CUSTOM_MCP_RESOURCE,
   CUSTOM_MCP_RESOURCE_METADATA_URL,
   CUSTOM_MCP_SCOPES,
@@ -13,13 +14,17 @@ import {
   MEMBER_TOKEN_PREFIX,
   buildCustomMcpProtectedResourceMetadata,
   customMcpBearerChallenge,
+  isCustomMcpOrgWideScope,
   requireMemberToken,
   validateAgentToken
 } from "../../../packages/auth/src/index.js";
 import { createOpenAiAdmissionGate } from "../../../packages/mcp-core/src/openai-admission.js";
 import {
-  OPENAI_TOOL_NAMES,
+  AGENT_READ_HOSTED_TOOL_NAMES,
+  CUSTOM_ALL_HOSTED_TOOL_NAMES,
   createCustomHostedMcpServer,
+  isCustomExtendedArtifactTool,
+  isCustomExtendedWriteTool,
   parseOpenAiToolInput,
   projectOpenAiToolOutput,
   type CustomHostedAgentOperations,
@@ -27,9 +32,14 @@ import {
   type OpenAiToolName
 } from "../../../packages/mcp-core/src/index.js";
 import { sanitizeTelemetry } from "../../../packages/redaction/src/index.js";
-import type { CustomMcpOAuthStore } from "../../../packages/storage/src/index.js";
+import type { MemberTokenPolicy } from "../../../packages/shared-types/src/index.js";
+import type {
+  CustomMcpOAuthStore,
+  ResolveMemberResult
+} from "../../../packages/storage/src/index.js";
 
 import type { ApiDependencies } from "./api-types.js";
+import { createCustomMcpExtendedOperations } from "./custom-mcp-extended-operations.js";
 import {
   createOpenAiHostedOperations,
   type OpenAiHostedReadDependencies
@@ -54,12 +64,8 @@ export interface CustomMcpHttpOptions {
 }
 
 const KNOWN_TOOL_NAMES = new Set<string>([
-  ...OPENAI_TOOL_NAMES,
-  "agent_project_summary",
-  "agent_list_incidents",
-  "agent_get_incident",
-  "agent_get_incident_context",
-  "agent_get_bundle"
+  ...CUSTOM_ALL_HOSTED_TOOL_NAMES,
+  ...AGENT_READ_HOSTED_TOOL_NAMES
 ]);
 const ARTIFACT_TOOL_NAMES = new Set<string>([
   "get_incident_context",
@@ -252,6 +258,10 @@ interface ResolvedCustomMcpAuth {
   grantId: string;
   clientId: string;
   agentOriginProjectIds?: string[];
+  memberTokenId?: string;
+  memberTokenPolicy?: MemberTokenPolicy;
+  memberRole?: "owner" | "admin" | "member";
+  memberEmail?: string;
 }
 
 async function resolveCustomMcpBearer(
@@ -270,6 +280,7 @@ async function resolveCustomMcpBearer(
       userId: verified.userId,
       grantId: verified.grantId,
       clientId: verified.clientId,
+      ...(verified.organizationRole === undefined ? {} : { memberRole: verified.organizationRole }),
       authInfo: {
         token,
         clientId: verified.clientId,
@@ -288,17 +299,23 @@ async function resolveCustomMcpBearer(
   }
 
   if (token.startsWith(MEMBER_TOKEN_PREFIX)) {
+    let resolvedMember: ResolveMemberResult | null = null;
     const result = await requireMemberToken({
       authorizationHeader: `Bearer ${token}`,
-      resolveByTokenHash: (hash) => dependencies.memberAuth.resolveMemberByTokenHash(hash)
+      resolveByTokenHash: async (hash) => {
+        resolvedMember = await dependencies.memberAuth.resolveMemberByTokenHash(hash);
+        return resolvedMember;
+      }
     });
     if (!result.ok) {
       return null;
     }
     const member = result.context;
+    const memberDetails = resolvedMember as ResolveMemberResult | null;
     const policy = member.token_policy;
     let allowedProjectIds: string[] | null = null;
     let organizationId = member.organization_id;
+    let scopes: string[];
     if (policy !== undefined) {
       const canRead =
         policy.permissions.includes("project:read") ||
@@ -307,22 +324,32 @@ async function resolveCustomMcpBearer(
       if (!canRead) {
         return null;
       }
+      const canWrite =
+        policy.permissions.includes("project:write") ||
+        policy.permissions.includes("project:admin");
       if (policy.mode === "projects") {
         allowedProjectIds = policy.projects.map((project) => project.project_id);
       } else {
         organizationId = policy.organization_id;
       }
+      const candidate = canWrite ? [...CUSTOM_MCP_SCOPES] : [...CUSTOM_MCP_READ_SCOPES];
+      scopes =
+        allowedProjectIds === null
+          ? candidate
+          : candidate.filter((scope) => !isCustomMcpOrgWideScope(scope));
+    } else {
+      scopes = [...CUSTOM_MCP_SCOPES];
     }
     const grantId = member.token_id ?? member.member_id;
-    const scopes =
-      allowedProjectIds === null
-        ? [...CUSTOM_MCP_SCOPES]
-        : CUSTOM_MCP_SCOPES.filter((scope) => scope !== "debugbundle:reports:read");
     return {
       mode: "oauth_or_member",
       userId: member.member_id,
       grantId,
       clientId: "member_bearer_token",
+      ...(member.token_id === undefined ? {} : { memberTokenId: member.token_id }),
+      ...(policy === undefined ? {} : { memberTokenPolicy: policy }),
+      ...(memberDetails?.role === undefined ? {} : { memberRole: memberDetails.role }),
+      ...(memberDetails?.email === undefined ? {} : { memberEmail: memberDetails.email }),
       authInfo: {
         token,
         clientId: "member_bearer_token",
@@ -451,7 +478,10 @@ export function createCustomMcpPostHandler(
       return sendCustomBearerChallenge(reply, profile.challengeMetadataUrl);
     }
 
-    const isArtifactTool = toolName !== undefined && ARTIFACT_TOOL_NAMES.has(toolName);
+    const isArtifactTool =
+      toolName !== undefined &&
+      (ARTIFACT_TOOL_NAMES.has(toolName) || isCustomExtendedArtifactTool(toolName));
+    const isWriteTool = toolName !== undefined && isCustomExtendedWriteTool(toolName);
     try {
       const claims = [
         {
@@ -477,6 +507,20 @@ export function createCustomMcpPostHandler(
             bucket: "custom-mcp-artifact-grant",
             subject: pseudonymousOpenAiSubject("grant", resolved.grantId),
             limit: 20
+          }
+        );
+      }
+      if (isWriteTool) {
+        claims.push(
+          {
+            bucket: "custom-mcp-write-user",
+            subject: pseudonymousOpenAiSubject("user", resolved.userId),
+            limit: 30
+          },
+          {
+            bucket: "custom-mcp-write-grant",
+            subject: pseudonymousOpenAiSubject("grant", resolved.grantId),
+            limit: 30
           }
         );
       }
@@ -557,6 +601,28 @@ export function createCustomMcpPostHandler(
       server = createCustomHostedMcpServer({
         mode: resolved.mode,
         operations: options.operations,
+        ...(resolved.mode === "oauth_or_member"
+          ? {
+              extendedOperations: createCustomMcpExtendedOperations({
+                dependencies,
+                dashboardBaseUrl: options.dashboardBaseUrl,
+                requestContext: {
+                  ipAddress: request.ip ?? null,
+                  ...(resolved.memberTokenId === undefined
+                    ? {}
+                    : { memberTokenId: resolved.memberTokenId }),
+                  ...(resolved.memberTokenPolicy === undefined
+                    ? {}
+                    : { memberTokenPolicy: resolved.memberTokenPolicy }),
+                  ...(resolved.memberRole === undefined ? {} : { memberRole: resolved.memberRole }),
+                  ...(resolved.memberEmail === undefined
+                    ? {}
+                    : { memberEmail: resolved.memberEmail })
+                }
+              }),
+              grantedScopes: resolved.authInfo.scopes
+            }
+          : {}),
         challengeMetadataUrl: profile.challengeMetadataUrl,
         ...(resolved.mode === "agent_read"
           ? {

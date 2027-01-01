@@ -5,6 +5,7 @@ import {
   OPENAI_MCP_ISSUER,
   OPENAI_MCP_RESOURCE
 } from "./openai-oauth-constants.js";
+import { CUSTOM_MCP_SCOPES } from "./custom-mcp-oauth.js";
 
 export function buildOpenAiProtectedResourceMetadata(): Record<string, unknown> {
   return {
@@ -20,7 +21,7 @@ export function buildOpenAiMcpPathProtectedResourceMetadata(): Record<string, un
     resource: `${OPENAI_MCP_RESOURCE}/mcp`,
     authorization_servers: [OPENAI_MCP_ISSUER],
     bearer_methods_supported: ["header"],
-    scopes_supported: [...OPENAI_HOSTED_MCP_SCOPES],
+    scopes_supported: [...CUSTOM_MCP_SCOPES],
     resource_documentation: "https://debugbundle.com/docs/mcp"
   };
 }

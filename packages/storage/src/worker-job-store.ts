@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { sanitizeUnicodeValue } from "../../event-normalizer/src/unicode-safety.js";
 import type { Queryable } from "./types.js";
 import { PROJECT_JOB_AUTHORITY_PROTOCOL } from "./project-job-authorization.js";
 
@@ -82,7 +83,7 @@ export function createWorkerJobStore(
   } {
     const jobName = WorkerJobNameSchema.parse(name);
     if (options.dedupeKey !== undefined) z.string().min(1).max(256).parse(options.dedupeKey);
-    const payload = z.record(z.string(), z.unknown()).parse(input);
+    const payload = sanitizeUnicodeValue(z.record(z.string(), z.unknown()).parse(input));
     const serialized = JSON.stringify(payload);
     if (Buffer.byteLength(serialized) > 2 * 1024 * 1024)
       throw new Error("worker_job_payload_too_large");

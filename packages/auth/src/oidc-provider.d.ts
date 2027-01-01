@@ -40,6 +40,11 @@ declare module "oidc-provider" {
 
   export const errors: {
     InvalidClientAuth: new (options?: unknown) => Error;
+    InvalidTarget: new (description?: string) => Error & {
+      statusCode: number;
+      expose: boolean;
+      allow_redirect: boolean;
+    };
   };
 
   export interface InteractionPolicyCheck {

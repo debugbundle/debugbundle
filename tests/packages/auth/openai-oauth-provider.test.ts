@@ -1,4 +1,5 @@
 import { exportJWK, generateKeyPair } from "jose";
+import { errors } from "oidc-provider";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -90,6 +91,17 @@ describe("OpenAI OAuth/OIDC provider profile", () => {
     expect(
       configuration.features.resourceIndicators.getResourceServerInfo({}, OPENAI_MCP_RESOURCE)
     ).toMatchObject({ scope: OPENAI_HOSTED_MCP_SCOPES.join(" ") });
+    for (const disallowedResource of [`${OPENAI_MCP_RESOURCE}/mcp`, "https://evil.example"]) {
+      let thrown: unknown;
+      try {
+        configuration.features.resourceIndicators.getResourceServerInfo({}, disallowedResource);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(errors.InvalidTarget);
+      expect((thrown as { statusCode?: number; expose?: boolean }).statusCode).toBe(400);
+      expect((thrown as { statusCode?: number; expose?: boolean }).expose).toBe(true);
+    }
     expect(configuration.routes.authorization).toBe("/oauth/authorize");
     const policy = configuration.interactions.policy;
     expect(policy.map((prompt) => prompt.name)).toEqual(["login"]);

@@ -1,6 +1,54 @@
 import { API_BASE, buildBrowserSessionHeaders, readJson } from "./api-client.js";
 import type { OpenAiProductScope } from "./api-types.js";
 
+export type CustomMcpReadScope =
+  | OpenAiProductScope
+  | "debugbundle:security:read"
+  | "debugbundle:automation:read";
+
+export type CustomMcpWriteScope =
+  | "debugbundle:incidents:write"
+  | "debugbundle:security:write"
+  | "debugbundle:monitoring:write"
+  | "debugbundle:automation:write"
+  | "debugbundle:reports:write";
+
+export type CustomMcpScope = CustomMcpReadScope | CustomMcpWriteScope;
+
+export const CUSTOM_MCP_READ_SCOPES: readonly CustomMcpReadScope[] = [
+  "debugbundle:projects:read",
+  "debugbundle:incidents:read",
+  "debugbundle:artifacts:read",
+  "debugbundle:improvements:read",
+  "debugbundle:analytics:read",
+  "debugbundle:health:read",
+  "debugbundle:reports:read",
+  "debugbundle:security:read",
+  "debugbundle:automation:read"
+];
+
+export const CUSTOM_MCP_WRITE_SCOPES: readonly CustomMcpWriteScope[] = [
+  "debugbundle:incidents:write",
+  "debugbundle:security:write",
+  "debugbundle:monitoring:write",
+  "debugbundle:automation:write",
+  "debugbundle:reports:write"
+];
+
+const WRITE_SCOPE_SET = new Set<string>(CUSTOM_MCP_WRITE_SCOPES);
+const ORG_WIDE_SCOPE_SET = new Set<string>([
+  "debugbundle:reports:read",
+  "debugbundle:reports:write"
+]);
+
+export function isCustomMcpWriteScope(scope: string): scope is CustomMcpWriteScope {
+  return WRITE_SCOPE_SET.has(scope);
+}
+
+export function isCustomMcpOrgWideScope(scope: string): boolean {
+  return ORG_WIDE_SCOPE_SET.has(scope);
+}
+
 export interface CustomMcpConfigRecord {
   custom_mcp_enabled: boolean;
   custom_mcp_url: string;
@@ -14,7 +62,7 @@ export interface CustomMcpConnectionRecord {
   client_name: string;
   client_type: "dcr" | "manual";
   organization_name: string;
-  product_scopes: OpenAiProductScope[];
+  product_scopes: CustomMcpScope[];
   project_ids: string[] | null;
   consented_at: string;
   expires_at: string;
@@ -46,7 +94,11 @@ export interface CustomMcpOAuthInteractionRecord {
   client_type: "dcr" | "manual";
   redirect_host: string;
   organization_name?: string;
-  requested_scopes: OpenAiProductScope[];
+  requested_scopes: CustomMcpScope[];
+  available_scopes?: {
+    read: CustomMcpReadScope[];
+    write: CustomMcpWriteScope[];
+  };
   projects?: CustomMcpOAuthInteractionProject[];
   expires_at: string;
   authentication_required: boolean;
@@ -125,7 +177,7 @@ export async function getCustomMcpOAuthInteraction(
 export async function submitCustomMcpOAuthConsent(input: {
   interactionId: string;
   decision: "allow" | "deny";
-  scopes?: OpenAiProductScope[];
+  scopes?: CustomMcpScope[];
   projectIds?: string[] | null;
 }): Promise<string> {
   const body = await readJson<{ redirect_url: string }>(

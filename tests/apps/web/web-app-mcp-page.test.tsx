@@ -52,6 +52,23 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
               expires_at: "2027-03-20T10:00:00.000Z",
               revoked_at: null,
               status: "active"
+            },
+            {
+              grant_id: "11111111-1111-4111-8111-111111111112",
+              client_id: "dbundle_oc_antigravity",
+              client_name: "Antigravity",
+              client_type: "dcr",
+              organization_name: "Acme Org",
+              product_scopes: [
+                "debugbundle:projects:read",
+                "debugbundle:incidents:read",
+                "debugbundle:incidents:write"
+              ],
+              project_ids: null,
+              consented_at: "2026-12-22T10:00:00.000Z",
+              expires_at: "2027-03-22T10:00:00.000Z",
+              revoked_at: null,
+              status: "active"
             }
           ]
         });
@@ -109,6 +126,9 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
     await user.click(screen.getByRole("tab", { name: /^gemini$/i }));
 
     expect((await screen.findAllByText("Gemini Web")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Antigravity").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Read & manage").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Read-only").length).toBeGreaterThan(0);
     expect(screen.getAllByText("ChatGPT and Codex").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: /need a manual oauth client id/i }));
@@ -240,7 +260,9 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
     render(<App initialEntries={[`/oauth/custom-consent?interaction=${interactionId}`]} />);
 
     expect(await screen.findByText("Acme Org")).toBeInTheDocument();
-    const reportsCheckbox = screen.getByRole("checkbox", { name: /read saved reports/i });
+    const reportsCheckbox = screen.getByRole("checkbox", {
+      name: /saved smart reports and schedules/i
+    });
     expect(reportsCheckbox).toBeEnabled();
 
     await user.click(screen.getByRole("radio", { name: /selected projects/i }));
@@ -258,6 +280,94 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
           project_ids: [PROJECT_A]
         }
       ]);
+    });
+  });
+
+  it("supports opting into Full management access on /oauth/custom-consent with warning notice and audit disclosure", async () => {
+    const user = userEvent.setup();
+    const interactionId = "dbundle_oint_fullmgmt1234567890";
+    const submittedBodies: unknown[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/v1/auth/session")) {
+          return jsonResponse(200, { session: createSession() });
+        }
+        if (
+          url.endsWith(`/v1/mcp/oauth/interaction/${interactionId}`) &&
+          (init?.method ?? "GET") === "GET"
+        ) {
+          return jsonResponse(200, {
+            interaction: {
+              interaction_id: interactionId,
+              client_name: "Antigravity",
+              client_type: "dcr",
+              redirect_host: "localhost:8787",
+              organization_name: "Acme Org",
+              requested_scopes: [
+                "debugbundle:projects:read",
+                "debugbundle:incidents:read",
+                "debugbundle:artifacts:read",
+                "debugbundle:improvements:read",
+                "debugbundle:analytics:read",
+                "debugbundle:health:read",
+                "debugbundle:reports:read",
+                "debugbundle:security:read",
+                "debugbundle:automation:read",
+                "debugbundle:incidents:write",
+                "debugbundle:security:write",
+                "debugbundle:monitoring:write",
+                "debugbundle:automation:write",
+                "debugbundle:reports:write"
+              ],
+              projects: [{ project_id: PROJECT_A, name: "Checkout API", color_tag: "blue" }],
+              expires_at: "2026-12-30T18:00:00.000Z",
+              authentication_required: false
+            }
+          });
+        }
+        if (url.endsWith(`/v1/mcp/oauth/interaction/${interactionId}`) && init?.method === "POST") {
+          submittedBodies.push(JSON.parse(typeof init.body === "string" ? init.body : "{}"));
+          return jsonResponse(200, {
+            redirect_url: "http://localhost:8787/callback?code=full"
+          });
+        }
+        return jsonResponse(200, {});
+      })
+    );
+    const assignMock = vi.fn();
+    Object.defineProperty(window, "location", {
+      value: { ...window.location, assign: assignMock },
+      writable: true
+    });
+
+    render(<App initialEntries={[`/oauth/custom-consent?interaction=${interactionId}`]} />);
+
+    // Defaults to read-only notice
+    expect(await screen.findByText(/read-only connection/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^allow access$/i })).toBeInTheDocument();
+
+    // Switching to Full management expands management scopes and displays warning notice
+    await user.click(screen.getByRole("radio", { name: /full management/i }));
+    expect(await screen.findByText(/management access enabled/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: /triage incidents, improvements, and remote probes/i })
+    ).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: /allow management access/i }));
+
+    await waitFor(() => {
+      expect(submittedBodies).toHaveLength(1);
+      const body = submittedBodies[0] as { decision: string; scopes: string[]; project_ids: null };
+      expect(body.decision).toBe("allow");
+      expect(body.project_ids).toBeNull();
+      expect(body.scopes).toContain("debugbundle:incidents:write");
+      expect(body.scopes).toContain("debugbundle:security:write");
+      expect(body.scopes).toContain("debugbundle:monitoring:write");
+      expect(body.scopes).toContain("debugbundle:automation:write");
+      expect(body.scopes).toContain("debugbundle:reports:write");
     });
   });
 });

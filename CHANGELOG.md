@@ -6,6 +6,21 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.45.0] - 2027-01-01
+
+### Added
+
+- Expand hosted **Custom Remote MCP** (`https://mcp.debugbundle.com/mcp`, alias `/custom`) to complete cloud read parity (39 read tools across 9 read scopes by default) plus opt-in full-stack management (+13 consolidated management tools across 5 write scopes: `incidents:write`, `security:write`, `monitoring:write`, `automation:write`, `reports:write`, 52 total tools) while keeping the official OpenAI ChatGPT plugin (25 read-only tools) and `dbundle_agent_*` tokens (5 read tools) strictly unchanged (`packages/auth`, `packages/mcp-core`, `packages/storage`, `apps/api`).
+- Add `custom_oauth` `ProjectJobInitiator` authorization in `packages/storage/src/project-job-authorization.ts` and `report-read-authorization.ts` so worker jobs queued from Custom Remote MCP fail closed if the grant is revoked, narrowed, or lacks required write/org-wide scopes or live project roles.
+- Enforce live RBAC and scoped `dbundle_mem_*` token-policy intersection (`SEC-25`), `SEC-27` SSRF guardrails on alerts, webhooks, and health checks, `SEC-23a` secret non-leakage on webhooks and probes, `SEC-24` audit logs (`actor_type: "custom_oauth" | "member_token"`), and `30/min` write rate limits (`SEC-35`) across all Custom Remote MCP management operations.
+- Update `/oauth/custom-consent` with a **Read-only** (default) vs **Full management** access-level toggle, collapsible opt-in management scopes, and dynamic risk disclosure, and update **AI & MCP** (`/mcp`) with **Read or manage** status, **Antigravity / Cursor / VS Code** remote OAuth setup, **Read & manage** vs **Read-only** connection badges, and CLI quickstart guidance (`apps/web`, `scripts/dev-mock/custom-mcp.ts`).
+
+### Fixed
+
+- Sanitize NUL code units (`U+0000`) and unpaired UTF-16 surrogates across event normalization, analytics privacy, evidence context, metadata grouping, processed events, ingestion diagnostics, and durable worker job payloads (`packages/event-normalizer/src/unicode-safety.ts`, `packages/storage`) so malformed Unicode never fails PostgreSQL UTF-8 or JSONB persistence.
+- Throw `oidc-provider`'s `errors.InvalidTarget` in `packages/auth/src/openai-oidc-configuration.ts` when an unauthorized OAuth `resource` indicator is requested so `/oauth/authorize` and `/oauth/token` return structured `400 invalid_target` responses instead of `500`.
+- Refine synthetic Storefront `dev-mock` alert rules and grouped delivery fixtures, replace expired `2027-01-01` fixture timestamps in `tests/apps/web/web-offer-inventories.test.tsx`, and sync `tests/infrastructure/rust-sdk-release.test.ts` with `sdks.json` Rust SDK `1.3.7`.
+
 ## [1.44.2] - 2026-12-31
 
 ### Fixed

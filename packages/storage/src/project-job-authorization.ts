@@ -3,6 +3,7 @@ import {
   canPerformProjectAction,
   tokenAllowsProject
 } from "../../auth/src/project-authorization.js";
+import { isCustomMcpWriteScope } from "../../auth/src/custom-mcp-oauth.js";
 import {
   isSelfHostMode,
   MemberTokenPolicySchema,
@@ -21,6 +22,15 @@ export const ProjectJobInitiatorSchema = z.discriminatedUnion("kind", [
       kind: z.literal("member_token"),
       user_id: z.uuid(),
       token_id: z.uuid()
+    })
+    .strict(),
+  z
+    .object({
+      version: z.literal(1),
+      kind: z.literal("custom_oauth"),
+      user_id: z.uuid(),
+      grant_id: z.uuid(),
+      organization_id: z.uuid()
     })
     .strict()
 ]);
@@ -80,8 +90,46 @@ export async function isProjectJobInitiatorAuthorized(
   if (!parsed.success || !origins.success || !z.uuid().safeParse(input.project_id).success)
     return false;
   const initiator = parsed.data;
+  const action = input.action ?? "write";
   let policy: z.infer<typeof MemberTokenPolicySchema> | undefined;
-  let inherited = initiator.kind === "browser_session";
+  let inherited = initiator.kind === "browser_session" || initiator.kind === "custom_oauth";
+  let oauthProjectIds: string[] | null | undefined;
+  if (initiator.kind === "custom_oauth") {
+    const grant = await db.query<{ scopes: string[]; project_ids: string[] | null }>(
+      `SELECT g.scopes, g.project_ids::text[] AS project_ids
+      FROM custom_oauth_grants g
+      JOIN custom_oauth_clients cl ON cl.id = g.client_id
+      JOIN organization_members om
+        ON om.organization_id = g.organization_id AND om.user_id = g.user_id
+      JOIN organizations o ON o.id = g.organization_id
+      WHERE g.id = $1::uuid
+        AND g.user_id = $2::uuid
+        AND g.organization_id = $3::uuid
+        AND g.revoked_at IS NULL
+        AND g.expires_at > now()
+        AND cl.revoked_at IS NULL
+        AND om.suspended_at IS NULL
+        AND o.suspended_at IS NULL
+      LIMIT 1`,
+      [initiator.grant_id, initiator.user_id, initiator.organization_id]
+    );
+    const activeGrant = grant.rows[0];
+    if (activeGrant === undefined) return false;
+    if (action === "manage_settings") {
+      if (
+        !activeGrant.scopes.includes("debugbundle:reports:write") ||
+        activeGrant.project_ids !== null
+      ) {
+        return false;
+      }
+    } else if (
+      action === "write" &&
+      !activeGrant.scopes.some((scope) => isCustomMcpWriteScope(scope))
+    ) {
+      return false;
+    }
+    oauthProjectIds = activeGrant.project_ids;
+  }
   if (initiator.kind === "member_token") {
     const token = await db.query<{ scope_policy: unknown }>(
       `SELECT mt.scope_policy FROM member_tokens mt
@@ -102,11 +150,12 @@ export async function isProjectJobInitiatorAuthorized(
     }
   }
   const result = await db.query<{
+    canonical_project_id: string;
     organization_id: string;
     role: string | null;
     origins_valid: boolean;
   }>(
-    `SELECT p.organization_id,
+    `SELECT p.id::text AS canonical_project_id, p.organization_id,
     debugbundle_project_actor_role(p.id,$2::uuid,$3::boolean,$4::boolean) AS role,
     ($5::uuid[] <@ debugbundle_project_origins(p.id) AND (NOT $6::boolean OR debugbundle_project_origins(p.id) <@ $5::uuid[])) AS origins_valid
     FROM projects p JOIN organizations o ON o.id=p.organization_id
@@ -122,15 +171,25 @@ export async function isProjectJobInitiatorAuthorized(
   );
   const row = result.rows[0];
   if (row === undefined || !row.origins_valid) return false;
+  if (initiator.kind === "custom_oauth") {
+    if (row.organization_id !== initiator.organization_id) return false;
+    if (
+      oauthProjectIds !== undefined &&
+      oauthProjectIds !== null &&
+      !oauthProjectIds.includes(row.canonical_project_id)
+    ) {
+      return false;
+    }
+  }
   const role = ProjectRoleSchema.safeParse(row.role);
   return (
     role.success &&
-    canPerformProjectAction(role.data, input.action ?? "write") &&
+    canPerformProjectAction(role.data, action) &&
     tokenAllowsProject(policy, {
       project_id: input.project_id,
       organization_id: row.organization_id,
       origin_project_ids: input.origin_project_ids,
-      action: input.action ?? "write"
+      action
     })
   );
 }

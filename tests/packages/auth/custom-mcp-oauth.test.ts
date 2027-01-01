@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   CUSTOM_MCP_ISSUER,
+  CUSTOM_MCP_READ_SCOPES,
   CUSTOM_MCP_RESOURCE,
   CUSTOM_MCP_RESOURCE_METADATA_URL,
   CUSTOM_MCP_SCOPES,
+  CUSTOM_MCP_WRITE_SCOPES,
   CUSTOM_OAUTH_ACCESS_TOKEN_PREFIX,
   CUSTOM_OAUTH_CLIENT_ID_PREFIX,
   CUSTOM_OAUTH_CODE_PREFIX,
@@ -86,14 +88,20 @@ describe("custom MCP OAuth helpers", () => {
     }
   });
 
-  it("parses requested custom MCP scopes with OIDC hint compatibility", () => {
-    expect(parseRequestedCustomScopes(undefined)).toEqual([...CUSTOM_MCP_SCOPES]);
+  it("parses requested custom MCP scopes with safe read-only defaults and opt-in write scopes", () => {
+    expect(parseRequestedCustomScopes(undefined)).toEqual([...CUSTOM_MCP_READ_SCOPES]);
     expect(parseRequestedCustomScopes("openid email offline_access")).toEqual([
-      ...CUSTOM_MCP_SCOPES
+      ...CUSTOM_MCP_READ_SCOPES
     ]);
     expect(
       parseRequestedCustomScopes("debugbundle:incidents:read debugbundle:projects:read openid")
     ).toEqual(["debugbundle:projects:read", "debugbundle:incidents:read"]);
+    expect(
+      parseRequestedCustomScopes("debugbundle:incidents:read debugbundle:incidents:write")
+    ).toEqual(["debugbundle:incidents:read", "debugbundle:incidents:write"]);
+    expect(parseRequestedCustomScopes(CUSTOM_MCP_WRITE_SCOPES.join(" "))).toEqual([
+      ...CUSTOM_MCP_WRITE_SCOPES
+    ]);
     expect(parseRequestedCustomScopes("debugbundle:admin:write")).toBeNull();
   });
 

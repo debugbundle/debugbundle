@@ -495,11 +495,13 @@ export interface ApiManagementDependencies {
           user_id?: string;
           project_id?: string;
           origin_project_ids?: string[];
+          include_organization_grants?: boolean;
         }): Promise<ImprovementRetrievalRecord | null>;
         resolveImprovementForOrganization?(input: {
           organization_id: string;
           improvement_id: string;
           user_id?: string;
+          include_organization_grants?: boolean;
           resolved_by_member_id: string;
           resolved_at: string;
         }): Promise<ImprovementRetrievalRecord | null>;
@@ -507,11 +509,13 @@ export interface ApiManagementDependencies {
           organization_id: string;
           improvement_id: string;
           user_id?: string;
+          include_organization_grants?: boolean;
         }): Promise<ImprovementRetrievalRecord | null>;
         snoozeImprovementForOrganization?(input: {
           organization_id: string;
           improvement_id: string;
           user_id?: string;
+          include_organization_grants?: boolean;
           snoozed_until: string;
         }): Promise<ImprovementRetrievalRecord | null>;
       }

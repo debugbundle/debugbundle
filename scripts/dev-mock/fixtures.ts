@@ -411,11 +411,79 @@ export function createDevMockFixtures(scenario: PreviewScenario = "storefront") 
     last_attempt_at: now,
     last_error: i === 4 ? null : "github_dispatch_http_error_422"
   }));
-  const alerts = repeat(base.alerts, 3, "alert_id", "alert").map((record, i) => ({
-    ...record,
-    cooldown_seconds: i === 1 ? 0 : 86400,
-    config: { to: "demo@example.test" }
-  }));
+  const storefrontProjectId = String(projects[0]!["project_id"]);
+  const storefrontScopeServices = [
+    { service_definition_id: "20000000-0000-4000-8000-000000000001", name: "checkout-api" },
+    { service_definition_id: "20000000-0000-4000-8000-000000000002", name: "storefront-web" },
+    { service_definition_id: "20000000-0000-4000-8000-000000000003", name: "catalog-api" }
+  ];
+  const allServicesScope = {
+    origin_project_ids: [storefrontProjectId],
+    covers_current_project: true,
+    services: storefrontScopeServices,
+    service_count: storefrontScopeServices.length,
+    service_filter: null
+  };
+  const checkoutServiceId = "30000000-0000-4000-8000-000000000001";
+  const checkoutServiceScope = {
+    origin_project_ids: [storefrontProjectId],
+    covers_current_project: true,
+    services: storefrontScopeServices,
+    service_count: storefrontScopeServices.length,
+    service_filter: {
+      service_definition_id: "20000000-0000-4000-8000-000000000001",
+      service_id: checkoutServiceId,
+      name: "checkout-api",
+      environment: "production"
+    }
+  };
+  const alerts: MockRecord[] = [
+    {
+      ...dated(base.alerts),
+      alert_id: "alert_0",
+      project_id: storefrontProjectId,
+      service_id: null,
+      channel: "email",
+      condition_type: "new_incident",
+      severity_min: "high",
+      severity_lifecycle_scope: null,
+      cooldown_seconds: 86400,
+      config: { to: "demo@example.test" },
+      environments: ["production"],
+      scope: allServicesScope,
+      is_enabled: true
+    },
+    {
+      ...dated(base.alerts),
+      alert_id: "alert_1",
+      project_id: storefrontProjectId,
+      service_id: null,
+      channel: "slack",
+      condition_type: "incident_regressed",
+      severity_min: "high",
+      severity_lifecycle_scope: null,
+      cooldown_seconds: 0,
+      config: { slack_destination_id: "slack_demo" },
+      environments: ["production"],
+      scope: allServicesScope,
+      is_enabled: true
+    },
+    {
+      ...dated(base.alerts),
+      alert_id: "alert_2",
+      project_id: storefrontProjectId,
+      service_id: checkoutServiceId,
+      channel: "webhook",
+      condition_type: "security_finding",
+      severity_min: "medium",
+      severity_lifecycle_scope: null,
+      cooldown_seconds: 3600,
+      config: { target_url: "https://ops.example.test/hooks" },
+      environments: ["production"],
+      scope: checkoutServiceScope,
+      is_enabled: true
+    }
+  ];
   const opportunities: MockRecord[] = repeat(
     base.opportunities,
     stress ? 23 : 1,

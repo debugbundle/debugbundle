@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { createDevMockApi } from "../../scripts/dev-mock/api.js";
 import {
+  AlertGroupListResponseSchema,
+  AlertGroupResponseSchema,
+  AlertListResponseSchema
+} from "../../packages/alert-client/src/index.js";
+import {
   AnalyticsUsageSeriesSchema,
   BundleV1Schema
 } from "../../packages/shared-types/src/index.js";
@@ -124,5 +129,33 @@ describe("default Storefront preview", () => {
         { sessions: 500, active_visitors: 420, pageviews: 1420, conversions: 82 }[key]
       );
     }
+  });
+  it("provides distinct, scoped alert rules and grouped delivery previews", () => {
+    const api = createDevMockApi();
+    const parsedAlerts = AlertListResponseSchema.parse(
+      api.handle("GET", "/v1/alerts?project_id=" + project).body
+    );
+    expect(parsedAlerts.alerts.map((rule) => rule.channel)).toEqual(["email", "slack", "webhook"]);
+    expect(parsedAlerts.alerts.map((rule) => rule.condition_type)).toEqual([
+      "new_incident",
+      "incident_regressed",
+      "security_finding"
+    ]);
+    for (const rule of parsedAlerts.alerts) {
+      expect(rule.scope).not.toBeNull();
+      expect(rule.scope?.covers_current_project).toBe(true);
+    }
+    const groups = AlertGroupListResponseSchema.parse(
+      api.handle("GET", "/v1/alert-groups?project_id=" + project + "&limit=20").body
+    );
+    expect(groups.groups).toHaveLength(2);
+    const first = groups.groups[0]!;
+    const detail = AlertGroupResponseSchema.parse(
+      api.handle(
+        "GET",
+        `/v1/alert-groups/${first.kind}/${first.group_id}?project_id=${project}&limit=20`
+      ).body
+    );
+    expect(detail.members).toHaveLength(2);
   });
 });
