@@ -393,12 +393,12 @@ Automation can use the HTTP API directly or the MCP server for agent workflows:
 - CLI log formats and conversion examples: [capture existing backend logs](spec/cli-log-formats.md)
 - MCP docs: <https://debugbundle.com/docs/mcp>
 - MCP distribution channels: <https://debugbundle.com/docs/mcp/distribution>
-- OpenAI Plugin candidate: <https://debugbundle.com/docs/mcp/openai-plugin>
+- Official ChatGPT plugin: [Install DebugBundle in ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6ac3a285ec848191a61ae75159bc7bba) ([guide](https://debugbundle.com/docs/mcp/openai-plugin/))
 - Bundle schema: <https://debugbundle.com/docs/bundles/schema>
 
 Marketplace-managed MCP clients can run `npx @debugbundle/mcp` and provide `DEBUGBUNDLE_MEMBER_TOKEN` in the MCP server environment. The official MCP Registry name is `com.debugbundle/mcp`; project tokens are SDK write-only ingestion credentials and must not be used for MCP retrieval or management.
 
-A separate OpenAI Plugin candidate pairs a debugging skill with an OAuth-protected, read-only remote MCP connection. It is available for owner-approved Developer Mode validation and is not yet publicly installable. See the [OpenAI Plugin guide](https://debugbundle.com/docs/mcp/openai-plugin) for candidate capabilities and validation status.
+DebugBundle `1.1.0` is also published in the ChatGPT plugin directory as an [official ChatGPT plugin](https://chatgpt.com/plugins/plugin_asdk_app_6ac3a285ec848191a61ae75159bc7bba) pairing a debugging skill with an OAuth-protected, read-only remote MCP connection (`https://mcp.debugbundle.com/mcp`). See the [DebugBundle for ChatGPT guide](https://debugbundle.com/docs/mcp/openai-plugin/) for hosted tools, OAuth scopes, and privacy boundaries.
 
 ## AnalyticsBundle
 

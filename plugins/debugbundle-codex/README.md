@@ -2,7 +2,7 @@
 
 Give Codex runtime error reports, incidents, deterministic debug bundles, reproductions, endpoint health, and product analytics while it works in your repository.
 
-This developer integration uses the existing `@debugbundle/mcp` stdio server with the opt-in `--local-auth` profile, including authorized management tools. This profile removes per-tool credential arguments and uses the server's saved CLI login or explicitly forwarded environment. MCP 1.9.0 is the minimum version; older releases can reject hosted calls before applying saved auth. It is separate from the read-only [OpenAI plugin for ChatGPT and Codex](https://debugbundle.com/docs/mcp/openai-plugin/), which is not publicly installable yet. No hosted OAuth change is required for the developer integration.
+This developer integration uses the existing `@debugbundle/mcp` stdio server with the opt-in `--local-auth` profile, including authorized management tools. This profile removes per-tool credential arguments and uses the server's saved CLI login or explicitly forwarded environment. MCP 1.9.0 is the minimum version; older releases can reject hosted calls before applying saved auth. It is separate from the published read-only [DebugBundle for ChatGPT and Codex plugin](https://debugbundle.com/docs/mcp/openai-plugin/). No hosted OAuth change is required for the developer integration.
 
 Plugin 1.17.0 keeps the local CLI as the primary interface for supported DebugBundle operations, with explicit user interface choices and MCP-only hosts preserved. Its MCP server pin is the published 1.39.0. Authorization, exact project scope, and readback apply to every write.
 

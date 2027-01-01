@@ -100,7 +100,8 @@ describe("Codex developer plugin distribution", () => {
     ]) {
       expect(readme).toContain(command);
     }
-    expect(readme).toContain("not publicly installable");
+    expect(readme).toContain("published read-only");
+    expect(readme).not.toContain("not publicly installable");
     expect(readme).toContain("fresh");
     expect(readme).toContain('source: "local"');
     expect(readme).not.toContain("${user_config.");

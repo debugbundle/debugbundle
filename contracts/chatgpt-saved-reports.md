@@ -1,6 +1,6 @@
 # ChatGPT saved-report reads
 
-FR-BUS-08 / AC-BUS-10; local OpenAI plugin candidate 1.1.0. The frozen v1
+FR-BUS-08 / AC-BUS-10; published OpenAI plugin 1.1.0. The frozen v1
 twenty-three declarations and JSON schemas remain unchanged. The two additive
 declarations are in `packages/mcp-core/src/contracts/report-tool-contracts.json`;
 their portable JSON schemas are generated into `report-schemas.json` and checked

@@ -224,7 +224,7 @@ For analytics questions, use direct aggregate tools first and generate an Analyt
 - Agent workflows: https://debugbundle.com/docs/agent-workflows
 - LLM index: https://debugbundle.com/llms.txt
 - MCP tool schema: https://debugbundle.com/schemas/mcp-tools.json
-- OpenAI Plugin candidate: https://debugbundle.com/docs/mcp/openai-plugin
+- DebugBundle for ChatGPT (official plugin): https://debugbundle.com/docs/mcp/openai-plugin/
 - Official MCP Registry metadata: https://github.com/debugbundle/debugbundle/blob/main/apps/mcp/server.json
 
 ## Security And Trust
