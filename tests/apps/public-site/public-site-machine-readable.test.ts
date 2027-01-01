@@ -222,6 +222,7 @@ describe("public site machine-readable artifacts", () => {
     const content = llmsArtifact!.content;
 
     expect(lines[0]).toBe("# DebugBundle");
+    expect(content).toContain("European (Malta-operated, AWS Frankfurt EU-hosted) error tracking");
     expect(content).toMatch(/\[.+\]\(.+\)/);
     expect(content).toContain("## Start here");
     expect(content).toContain("- [Primary documentation](https://debugbundle.com/docs/)");
@@ -232,6 +233,12 @@ describe("public site machine-readable artifacts", () => {
     );
     expect(content).toContain(
       "- [Connect to Cloud](https://debugbundle.com/docs/project-setup/connect-to-cloud/)"
+    );
+    expect(content).toContain(
+      "- [Self-hosting with Docker Compose](https://debugbundle.com/docs/self-hosting/)"
+    );
+    expect(content).toContain(
+      "- [Migrating from Sentry](https://debugbundle.com/docs/migrations/from-sentry/)"
     );
     expect(content).toContain("- [SDK overview](https://debugbundle.com/docs/sdks/)");
     expect(content).toContain(
@@ -276,6 +283,12 @@ describe("public site machine-readable artifacts", () => {
     expect(content).toContain("## Trust, privacy, and pricing");
     expect(content).toContain(
       "- [Security, EU hosting, GDPR, and subprocessors](https://debugbundle.com/security/)"
+    );
+    expect(content).toContain(
+      "- [European Sentry alternative and EU-hosted error tracking](https://debugbundle.com/european-sentry-alternative/)"
+    );
+    expect(content).toContain(
+      "- [Sentry alternative comparison](https://debugbundle.com/sentry-alternative/)"
     );
     expect(content).toContain("- [Privacy policy](https://debugbundle.com/privacy/)");
     expect(content).toContain(

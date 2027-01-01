@@ -1,6 +1,6 @@
 # DebugBundle
 
-Production debugging bundles for AI agents, with runtime error reporting and incident response.
+Open-source European error tracking and production debugging bundles for developers and AI coding agents.
 
 ![CI](https://img.shields.io/github/actions/workflow/status/debugbundle/debugbundle/ci.yml?branch=main&label=ci)
 ![CLI](https://img.shields.io/npm/v/%40debugbundle%2Fcli?label=cli&color=blue)
@@ -8,9 +8,9 @@ Production debugging bundles for AI agents, with runtime error reporting and inc
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 [![Community](https://img.shields.io/badge/community-GitHub-blue)](https://github.com/debugbundle/debugbundle/issues)
 
-DebugBundle provides runtime error reporting, crash reporting, incident response, endpoint health checks, and product analytics for humans and AI agents. It captures runtime failures, groups them into incidents, and publishes deterministic debug bundles. Its monitoring scope is customer-facing runtime behavior and endpoint health, not generic infrastructure metrics.
+DebugBundle is an Apache-2.0 error tracking and production debugging platform operated from Malta (EU) and hosted on AWS EU (Frankfurt, `eu-central-1`), with local-only and self-hosted Docker Compose options. It provides runtime error reporting, crash reporting, incident response, endpoint health checks, application security signals, and opt-in product analytics for humans and AI coding agents. It captures runtime failures, groups them into incidents, and publishes deterministic, redacted debug bundles. Its monitoring scope is customer-facing runtime behavior and endpoint health, not generic infrastructure metrics.
 
-Works with AI coding agents including Codex, Claude Code, and Gemini CLI, as well as Cursor and GitHub Copilot. See the dedicated [Codex](https://debugbundle.com/docs/mcp/codex/), [Claude Code](https://debugbundle.com/docs/mcp/claude-code/), and [Gemini CLI](https://debugbundle.com/docs/mcp/gemini/) setup guides for native packages and direct MCP connections.
+Works with AI coding agents including Codex, Claude Code, and Gemini CLI, as well as Cursor and GitHub Copilot. Teams using Antigravity or custom remote MCP clients can connect directly through the hosted MCP endpoint or local CLI. See the dedicated [Codex](https://debugbundle.com/docs/mcp/codex/), [Claude Code](https://debugbundle.com/docs/mcp/claude-code/), and [Gemini CLI](https://debugbundle.com/docs/mcp/gemini/) setup guides, or compare [DebugBundle vs. Sentry](https://debugbundle.com/sentry-alternative/) and [EU-hosted error tracking options](https://debugbundle.com/european-sentry-alternative/).
 
 ## Why DebugBundle?
 
