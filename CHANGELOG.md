@@ -6,6 +6,13 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [1.45.1] - 2027-01-01
+
+### Changed
+
+- Streamline the **AI & MCP** (`/mcp`) connection card (`apps/web/src/components/system/mcp-connect-card.tsx`) by placing client tabs first, removing the persistent bordered OAuth notice banner, scoping the Remote MCP Server URL and 1-line read-only default helper to browser-connector tabs (`Gemini`, `Claude`, `ChatGPT`), and keeping `CLI / REST` and `Local stdio` free of OAuth consent clutter.
+- Upgrade Storefront `dev-mock` checkout evidence (`scripts/dev-mock/checkout.json`, `scripts/dev-mock/incident-bundles.ts`) to observed SDK throw-site exception evidence with retained inputs and probe context, and replace the periodic analytics chart series (`scripts/dev-mock/analytics.ts`) with a realistic non-periodic 30-day traffic pattern.
+
 ## [1.45.0] - 2027-01-01
 
 ### Added

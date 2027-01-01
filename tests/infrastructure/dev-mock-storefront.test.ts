@@ -7,7 +7,8 @@ import {
 } from "../../packages/alert-client/src/index.js";
 import {
   AnalyticsUsageSeriesSchema,
-  BundleV1Schema
+  BundleV1Schema,
+  interpretBundleEvidence
 } from "../../packages/shared-types/src/index.js";
 import {
   IncidentContextSchema,
@@ -49,6 +50,11 @@ describe("default Storefront preview", () => {
     });
     expect(read(path + "/reproduction")).toEqual(bundle.reproduction);
     expect(bundle.reproduction.possible).toBe(true);
+    expect(interpretBundleEvidence(bundle)).toMatchObject({
+      status: "observed",
+      retained_event_count: 18,
+      recovery: "persisted"
+    });
     IncidentContextSchema.parse(read(path + "/context"));
     const logs = LogsResponseSchema.parse(read("/v1/logs?incident_id=" + checkout));
     expect(logs.logs).toMatchObject([{ level: "warn" }]);

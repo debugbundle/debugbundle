@@ -33,20 +33,48 @@ export function incidentBundle(row: MockRecord): BundleV1 {
   if (bundle.context.deploy && bundle.context.logs) {
     bundle.context.deploy.deployed_at = new Date(Date.parse(seen) - 37 * 60000).toISOString();
     bundle.context.logs.items[0]!.timestamp = new Date(Date.parse(seen) - 100).toISOString();
-  } else if (event) {
-    bundle.sdk = checkout.sdk;
-    bundle.summary.error_type = bundle.context.error.name = "HttpError";
-    bundle.context.request.method = event.method;
-    bundle.context.request.path = bundle.context.request.route_template = event.path;
-    bundle.context.response.status_code = event.httpStatus;
-    bundle.summary.description =
-      event.method + " " + event.path + " returned HTTP " + event.httpStatus;
-    bundle.summary.likely_cause = title;
-    bundle.summary.recommended_action =
-      "Check the response and recent changes to " + event.service + ".";
-    bundle.summary.signals.new_deploy = false;
   }
-  return BundleV1Schema.parse(bundle);
+  const parsed = BundleV1Schema.parse(bundle);
+  if (parsed.context.evidence) {
+    const seenMs = Date.parse(seen);
+    parsed.context.evidence.retained_event_count = Number(row["occurrence_count"]);
+    parsed.context.evidence.retained_first_at = String(row["first_seen_at"]);
+    parsed.context.evidence.retained_last_at = seen;
+    const [excObs, probeObs, recObs] = parsed.context.evidence.observations;
+    if (excObs) excObs.occurred_at = seen;
+    if (probeObs) probeObs.occurred_at = new Date(seenMs - 50).toISOString();
+    if (recObs) recObs.occurred_at = new Date(seenMs + 250).toISOString();
+  }
+  const firstRecoveryObs = parsed.context.recovery?.attempts[0]?.observations[0];
+  if (firstRecoveryObs) {
+    firstRecoveryObs.occurred_at = new Date(Date.parse(seen) + 250).toISOString();
+  }
+  const firstProbe = parsed.context.probe_data?.items[0];
+  if (firstProbe) {
+    firstProbe.timestamp = new Date(Date.parse(seen) - 50).toISOString();
+  }
+  if (!parsed.context.deploy || !parsed.context.logs) {
+    if (event) {
+      parsed.sdk = checkout.sdk;
+      if (parsed.summary && parsed.context.error) {
+        parsed.summary.error_type = parsed.context.error.name = "HttpError";
+      }
+      if (parsed.context.request) {
+        parsed.context.request.method = event.method;
+        parsed.context.request.path = parsed.context.request.route_template = event.path;
+      }
+      if (parsed.context.response) {
+        parsed.context.response.status_code = event.httpStatus;
+      }
+      parsed.summary.description =
+        event.method + " " + event.path + " returned HTTP " + event.httpStatus;
+      parsed.summary.likely_cause = title;
+      parsed.summary.recommended_action =
+        "Check the response and recent changes to " + event.service + ".";
+      parsed.summary.signals.new_deploy = false;
+    }
+  }
+  return BundleV1Schema.parse(parsed);
 }
 
 export function incidentLogs(row: MockRecord, level: string | null) {

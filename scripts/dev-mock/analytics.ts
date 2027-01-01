@@ -59,14 +59,15 @@ export function mockUsageSeries(range: {
     });
   }
   if (range.granularity === "day") {
+    // Realistic non-periodic traffic: quiet baselines, release spikes, and uneven tails (Storefront sums to 500).
     const sessions = isSecondaryProject
       ? [
-          8, 12, 14, 9, 11, 15, 13, 10, 14, 16, 11, 9, 13, 15, 12, 16, 14, 11, 13, 15, 10, 12, 17,
-          14, 11, 13, 15, 12, 14, 11
+          4, 5, 4, 6, 5, 8, 12, 9, 6, 5, 6, 7, 18, 11, 9, 7, 6, 6, 7, 14, 22, 19, 13, 9, 11, 24, 29,
+          25, 19, 15
         ]
       : [
-          13, 16, 11, 18, 19, 12, 14, 17, 9, 14, 19, 17, 14, 19, 22, 14, 16, 20, 15, 17, 21, 17, 13,
-          17, 22, 15, 20, 25, 16, 18
+          5, 6, 6, 7, 6, 10, 7, 8, 8, 6, 13, 19, 11, 7, 39, 16, 18, 5, 17, 8, 8, 8, 9, 35, 18, 27,
+          46, 51, 43, 33
         ];
     const visitorTarget = isSecondaryProject ? 290 : 420;
     const pageviewTarget = isSecondaryProject ? 960 : 1420;

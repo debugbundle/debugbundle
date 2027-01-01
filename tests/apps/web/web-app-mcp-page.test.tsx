@@ -93,6 +93,12 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
         return jsonResponse(200, { clients: [] });
       }
       if (url.endsWith("/v1/mcp/oauth-clients") && init?.method === "POST") {
+        const parsedBody = JSON.parse(typeof init.body === "string" ? init.body : "{}") as {
+          redirect_uri?: string;
+        };
+        if (parsedBody.redirect_uri === "https://invalid.example.test/cb") {
+          return jsonResponse(400, { error: "invalid_redirect_uri" });
+        }
         return jsonResponse(201, {
           client: {
             client_id: "dbundle_oc_manual123456",
@@ -123,6 +129,29 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
       "href",
       "https://chatgpt.com/plugins/plugin_asdk_app_6ac3a285ec848191a61ae75159bc7bba"
     );
+
+    // CLI / REST tab stays scoped to CLI and Bearer auth without Remote MCP OAuth banner or URL field
+    await user.click(screen.getByRole("tab", { name: /cli \/ rest/i }));
+    expect(screen.queryByLabelText(/remote mcp server url/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/oauth defaults to read-only/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/npx @debugbundle\/cli setup/i)).toBeInTheDocument();
+
+    // Antigravity / Cursor / VS Code tab switches cleanly between Remote OAuth and Local stdio
+    await user.click(screen.getByRole("tab", { name: /cursor \/ vs code/i }));
+    expect(screen.getByText(/oauth defaults to read-only/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /local stdio/i }));
+    expect(screen.queryByText(/oauth defaults to read-only/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/@debugbundle\/mcp/i)).toBeInTheDocument();
+
+    // Copy button copies the snippet cleanly
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true
+    });
+    await user.click(screen.getByRole("button", { name: /^copy$/i }));
+    expect(writeText).toHaveBeenCalledTimes(1);
+
     await user.click(screen.getByRole("tab", { name: /^gemini$/i }));
 
     expect((await screen.findAllByText("Gemini Web")).length).toBeGreaterThan(0);
@@ -132,10 +161,27 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
     expect(screen.getAllByText("ChatGPT and Codex").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: /need a manual oauth client id/i }));
-    await user.type(
-      screen.getByLabelText(/oauth callback \/ redirect url/i),
-      "https://gemini.google.com/oauth2/callback"
-    );
+    const nameInput = screen.getByLabelText(/client name/i);
+    const redirectInput = screen.getByLabelText(/oauth callback \/ redirect url/i);
+    // Whitespace client name with valid URL exercises inline empty-field validation
+    await user.clear(nameInput);
+    await user.type(nameInput, "   ");
+    await user.type(redirectInput, "https://invalid.example.test/cb");
+    await user.click(screen.getByRole("button", { name: /generate oauth credentials/i }));
+    expect(
+      await screen.findByText(/enter a client name and the exact https callback url/i)
+    ).toBeInTheDocument();
+
+    // Server invalid_redirect_uri error displays inline guidance
+    await user.clear(nameInput);
+    await user.type(nameInput, "Gemini");
+    await user.click(screen.getByRole("button", { name: /generate oauth credentials/i }));
+    expect(
+      await screen.findByText(/callback url must be a valid public https url/i)
+    ).toBeInTheDocument();
+
+    await user.clear(redirectInput);
+    await user.type(redirectInput, "https://gemini.google.com/oauth2/callback");
     await user.click(screen.getByRole("button", { name: /generate oauth credentials/i }));
 
     expect(await screen.findByText("dbundle_ocs_onetime_secret_value")).toBeInTheDocument();
