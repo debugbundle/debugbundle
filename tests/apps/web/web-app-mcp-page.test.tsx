@@ -356,6 +356,14 @@ describe("web app - AI & MCP onboarding and custom OAuth consent", () => {
       screen.getByRole("checkbox", { name: /triage incidents, improvements, and remote probes/i })
     ).toBeChecked();
 
+    // Switching back to Read-only clears management scopes and restores standard button label
+    await user.click(screen.getByRole("radio", { name: /read-only/i }));
+    expect(await screen.findByText(/read-only connection/i)).toBeInTheDocument();
+
+    // Opt back into Full management and submit
+    await user.click(screen.getByRole("radio", { name: /full management/i }));
+    expect(await screen.findByText(/management access enabled/i)).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: /allow management access/i }));
 
     await waitFor(() => {
